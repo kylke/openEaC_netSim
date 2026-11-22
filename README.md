@@ -34,7 +34,7 @@ plays every ECU but the ECU under test on the bus of each `--channel`. Periodic 
 netsim trace --network ... --channel Body=<socket>
 ```
 
-only listens: each Frame the ECU sends, decoded into Signals, with its ECU time:
+only listens: it prints each Frame the ECU sends, decoded into Signals, with its ECU time. `rest-of-bus` prints the same Trace, plus the Frames it sends:
 
 ```
 ecu     100000 us  rx Body 0x120 DoorStatus  DoorOpen=closed DoorLocked=1 DoorAngle=291 DoorTemp=21 degC

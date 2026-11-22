@@ -4,7 +4,7 @@ status: accepted
 
 # Python, reading network files by path with starlark-rust
 
-The Network Simulator is the Bus Side of openEaC's Bus Channels (openEaC adr/0008, adr/0010). It starts from the Python code of openEaC's Black-box Tests, which loaded networks, encoded Signals, spoke the Bus Channel protocol, ran ECU Applications and played the Rest of Bus. That code was free of openEaC specifics and moved here. The network model is openEaC's `domains/communication/network.star`, pure Starlark that any reader evaluates (openEaC adr/0008, adr/0009). This tool is one such reader.
+The Network Simulator is the Bus Side of openEaC's Bus Channels (openEaC adr/0008, adr/0010). It starts from the Python code of openEaC's Black-box Tests, which loaded networks, encoded Signals, spoke the Bus Channel protocol, ran ECU Applications and played the Rest of Bus. That code was free of openEaC specifics and was copied here. openEaC's Black-box Tests still use their own copy. The network model is openEaC's `domains/communication/network.star`, pure Starlark that any reader evaluates (openEaC adr/0008, adr/0009). This tool is one such reader.
 
 ## Decisions
 
