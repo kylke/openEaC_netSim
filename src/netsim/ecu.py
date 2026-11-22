@@ -1,0 +1,90 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Runs an ECU Application: the command that starts its emulator (e.g. the run
+script openEaC's build generates), its Bus Channels and its console."""
+import os
+import queue
+import re
+import subprocess
+import threading
+import time
+
+from .channel import BusChannel
+
+
+class Ecu:
+    """command: the command starting the ECU (a path, or a list of arguments);
+    channels: bus name -> Unix socket path of the Bus Channel of the controller
+    connected to that bus, in the order of the controllers (the emulator serves
+    them in that order)."""
+
+    def __init__(self, command, channels, connect_timeout=5.0, cwd=None):
+        self.command = [command] if isinstance(command, (str, os.PathLike)) else list(command)
+        self.channel_paths = dict(channels)
+        self.connect_timeout = connect_timeout
+        self.cwd = cwd
+        self.channels = {}
+        self.console = []
+        self._lines = queue.Queue()
+        self.process = None
+
+    def start(self):
+        for path in self.channel_paths.values():
+            if os.path.exists(path):
+                os.unlink(path)
+        self.process = subprocess.Popen(
+            self.command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=self.cwd
+        )
+        threading.Thread(target=self._read_console, daemon=True).start()
+        try:
+            # The emulator serves each channel in turn and starts the CPU once all are connected.
+            for bus, path in self.channel_paths.items():
+                self.channels[bus] = BusChannel(path, self.connect_timeout)
+            for channel in self.channels.values():
+                channel.expect_hello()
+        except BaseException:
+            self.stop()
+            raise
+        return self
+
+    def _read_console(self):
+        for line in self.process.stdout:
+            line = line.rstrip("\r\n")
+            self.console.append(line)
+            self._lines.put(line)
+
+    def wait_console(self, pattern, timeout=2.0):
+        """Waits for a console line matching the regular expression pattern, from now on."""
+        deadline = time.monotonic() + timeout
+        regex = re.compile(pattern)
+        while True:
+            try:
+                line = self._lines.get(timeout=max(0.0, deadline - time.monotonic()))
+            except queue.Empty:
+                raise AssertionError(f"no console line matching {pattern!r} within {timeout} s; console: {self.console}")
+            if regex.search(line):
+                return line
+
+    def drain_console(self):
+        while not self._lines.empty():
+            self._lines.get_nowait()
+
+    def stop(self):
+        for channel in self.channels.values():
+            channel.close()
+        if self.process is not None and self.process.poll() is None:
+            # SIGTERM first: a wrapper (a container run) can then stop what it started.
+            self.process.terminate()
+            try:
+                self.process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait()
+        for path in self.channel_paths.values():
+            if os.path.exists(path):
+                os.unlink(path)
+
+    def __enter__(self):
+        return self.start()
+
+    def __exit__(self, *exc):
+        self.stop()

@@ -1,0 +1,83 @@
+# Network Simulator
+
+A host-side tool that plays the Bus Side of the Bus Channels of emulated ECUs: it simulates the Rest of Bus from a network model and shows the Frames it sees. Terms marked _(openEaC)_ are reused unchanged from openEaC's `GLOSSARY.md`.
+
+## Network
+
+**Network Description** _(openEaC)_:
+The shared description of the buses, ECUs, Frames, PDUs and Signals of a vehicle network, delivered by the OEM and never edited by anyone else; Network Extensions add to it, and every reader sees the same result.
+_Avoid_: DBC, communication matrix, network config, system extract
+
+**OEM** _(openEaC)_:
+The vehicle maker; it owns the vehicle network and delivers its Network Description.
+_Avoid_: car maker, customer
+
+**Network Extension** _(openEaC)_:
+A file in which one Contributor adds to a Network Description or to another Network Extension; it never changes a fact already set.
+_Avoid_: layer, overlay, patch, ECU extract
+
+**Contributor** _(openEaC)_:
+The party that owns a Network Description or a Network Extension (the OEM, a supplier) and the ECUs it is responsible for.
+_Avoid_: layer, owner (alone), vendor
+
+**Network Language** _(openEaC)_:
+The version of the network model a Network Description or Network Extension is written for.
+_Avoid_: schema, format version
+
+**ECU** _(openEaC)_:
+A node of the network, owned by one Contributor.
+_Avoid_: node, controller, Application (when the network role is meant)
+
+**Sender**, **Receiver** _(openEaC)_:
+An ECU's end of a PDU or Signal; facts that belong to one ECU (such as a Receiver's timeout) sit on its Sender or Receiver.
+_Avoid_: port, node
+
+**Frame** _(openEaC)_:
+What one ECU puts on a bus: its identifier and length, carrying one PDU (Network Language 1).
+_Avoid_: message, L-PDU
+
+**PDU** _(openEaC)_:
+A unit the communication stack sends or receives, with its transmission mode (periodic, on change, mixed), placed in a Frame; it carries Signals.
+_Avoid_: I-PDU, message, Frame (when the PDU is meant)
+
+**Signal** _(openEaC)_:
+A named value packed at a fixed position in a PDU, with an optional Conversion to a physical value.
+_Avoid_: ComSignal, ISignal
+
+**Conversion** _(openEaC)_:
+The rule that turns a Signal's raw value into its physical value: linear (factor, offset, unit) or a table of named values.
+_Avoid_: CompuMethod, scaling, encoding
+
+## Bus
+
+**ECU Application** _(openEaC)_:
+An Application that implements one ECU of a Network Description and contains no test code; its buses leave the emulator through Bus Channels.
+_Avoid_: firmware, ECU image
+
+**Bus Channel** _(openEaC)_:
+The byte stream through which an emulated CAN controller's Frames leave the emulator, one per controller; it has a single client.
+_Avoid_: virtual bus, tunnel, CAN socket
+
+**Bus Side** _(openEaC)_:
+The program at the other end of a Bus Channel; this tool's role.
+_Avoid_: far end, peer
+
+**ECU time**:
+The ECU's own clock, carried by each Frame it sends (`time_us`); the only time in which its periods and timeouts are judged.
+_Avoid_: timestamp, arrival time, host time
+
+**ECU under test**:
+The ECU that an ECU Application plays on a Bus Channel, and that the Bus Side therefore leaves out of the Rest of Bus.
+_Avoid_: DUT, target, device
+
+**Rest of Bus** _(openEaC)_:
+The other ECUs of a network, simulated by the Bus Side of a Bus Channel.
+_Avoid_: residual bus, restbus, peer
+
+**Trace**:
+The Frames seen on a Bus Channel in order, both those the ECU under test sends and those the Rest of Bus sends, each decoded into its Signals.
+_Avoid_: log, dump, capture
+
+**Network Simulator**:
+This tool: the Bus Side that plays the Rest of Bus and shows the Trace, and later runs several ECU Applications on one simulated network.
+_Avoid_: rest-bus tool, harness, CANoe

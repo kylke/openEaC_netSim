@@ -1,0 +1,30 @@
+# CLAUDE.md
+
+## What this is
+
+The Network Simulator (`netsim`): the Bus Side of openEaC's CAN Bus Channels. It plays the Rest of Bus around an ECU Application running in openEaC's emulator, and shows the Trace. Vocabulary lives in `GLOSSARY.md` (terms marked _(openEaC)_ come unchanged from openEaC's), decisions in `adr/`. openEaC sits next to this repository (`../openEaC`, or `OPENEAC_DIR`). Read it, never edit it.
+
+```
+src/netsim/   channel (Bus Channel protocol v1), codec (Signals <-> bytes), network (Starlark networks),
+              rest_of_bus, trace, show, ecu (runs an ECU Application), cli (the netsim command)
+tests/        pytest; conftest.py finds openEaC and holds a fake ECU side (Unix socket server)
+spec/         bus-channel.md: openEaC's, copied verbatim (tests/test_spec_copy.py checks it)
+adr/          decisions (0001: Python, networks read by path with starlark-rust)
+```
+
+## Commands
+
+```
+uv sync                       # .venv with netsim and pytest
+uv run pytest                 # every test; openEaC-dependent ones skip without it
+uv run netsim show --network ../openEaC/testbed/networks/oem/body.star
+```
+
+## Rules
+
+- Never copy or reimplement openEaC's `network.star`: networks are evaluated from their file's path (adr/0001). The one exception is `codec.signal_bits`, checked against the original by `tests/test_codec.py`.
+- `spec/bus-channel.md` is never edited here. When openEaC's changes, copy it again under the same header.
+- Judge an ECU's periods and timeouts in ECU time (`time_us`), never in arrival time.
+- One client per Bus Channel: anything that must see a channel goes through the one connection (the Trace is printed by `rest-of-bus` for that reason).
+- Keep it working on Linux and WSL 2. Python 3.11+, no dependency besides `starlark-pyo3` (pinned to openEaC's container version).
+- Project files carry an `SPDX-License-Identifier: Apache-2.0` header.
