@@ -1,6 +1,6 @@
 # Network Simulator (`netsim`)
 
-The Bus Side of the CAN Bus Channels of emulated ECUs: it plays the Rest of Bus of a network around an ECU Application running in [openEaC](../openEaC)'s emulator, and shows the Trace of what goes over the bus. Vocabulary: [GLOSSARY.md](GLOSSARY.md); decisions: [adr/](adr/); the protocol: [spec/bus-channel.md](spec/bus-channel.md) (openEaC's).
+The Bus Side of the CAN Bus Channels of emulated ECUs: it plays the Rest of Bus of a network around an ECU Application running in [openEaC](https://github.com/kylke/openEaC)'s emulator, and shows the Trace of what goes over the bus. Vocabulary: [GLOSSARY.md](GLOSSARY.md); decisions: [adr/](adr/); the protocol: [spec/bus-channel.md](spec/bus-channel.md) (openEaC's).
 
 Works on Linux and WSL 2. Bus Channels are Unix sockets, so on WSL keep them on the Linux file system, not under `/mnt/c`.
 
@@ -51,4 +51,4 @@ Exit status: 0 when stopped or when the ECU closed a channel, 1 when a channel c
 uv run pytest
 ```
 
-Tests that need openEaC (its `network.star`, example networks and spec) find it through `OPENEAC_DIR` (default `../openEaC`), and are skipped without it. Two end-to-end tests run openEaC's Door ECU (`testbed/build/mps2-an386/apps/door/`) through openEaC's `tools/dev`, in its dev container. They are skipped when the Door is not built, or when podman or the container image is missing.
+Tests that need openEaC (its `network.star`, example networks and spec) find it through `OPENEAC_DIR` (default `../openEaC`, or `../..` when this is openEaC's `tools/netsim` submodule), and are skipped without it. Two end-to-end tests run openEaC's Door ECU (`testbed/build/mps2-an386/apps/door/`) through openEaC's `tools/dev`, in its dev container. They are skipped when the Door is not built, or when podman or the container image is missing.

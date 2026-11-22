@@ -4,6 +4,8 @@
 
 The Network Simulator (`netsim`): the Bus Side of openEaC's CAN Bus Channels. It plays the Rest of Bus around an ECU Application running in openEaC's emulator, and shows the Trace. Vocabulary lives in `GLOSSARY.md` (terms marked _(openEaC)_ come unchanged from openEaC's), decisions in `adr/`. openEaC sits next to this repository (`../openEaC`, or `OPENEAC_DIR`). Read it, never edit it.
 
+openEaC's Black-box Tests use netsim: what `openEaC/testbed/blackbox/tests/` calls (`Ecu` with its `channels` and console, `RestOfBus`, `load_network`, `decode`) is an API, and changing it breaks them once openEaC moves to the new commit. openEaC holds this repository as the submodule `tools/netsim`, pinned at a commit: work here, in this clone, never in that copy (run from there, the tests find openEaC around it, at `../..`). openEaC's dev image installs `starlark-pyo3` for netsim, so keep it the only dependency.
+
 ```
 src/netsim/   channel (Bus Channel protocol v1), codec (Signals <-> bytes), network (Starlark networks),
               rest_of_bus, trace, show, ecu (runs an ECU Application), cli (the netsim command)
@@ -26,5 +28,5 @@ uv run netsim show --network ../openEaC/testbed/networks/oem/body.star
 - `spec/bus-channel.md` is never edited here. When openEaC's changes, copy it again under the same header.
 - Judge an ECU's periods and timeouts in ECU time (`time_us`), never in arrival time.
 - One client per Bus Channel: anything that must see a channel goes through the one connection (the Trace is printed by `rest-of-bus` for that reason).
-- Keep it working on Linux and WSL 2. Python 3.11+, no dependency besides `starlark-pyo3` (pinned to openEaC's container version).
+- Keep it working on Linux and WSL 2. Python 3.11+, no dependency besides `starlark-pyo3`, at openEaC's version (`STARLARK_PYO3_VERSION` of its Containerfile; `tests/test_openeac_pins.py` checks it).
 - Project files carry an `SPDX-License-Identifier: Apache-2.0` header.

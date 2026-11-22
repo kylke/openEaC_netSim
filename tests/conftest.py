@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Shared fixtures. Tests that need openEaC (its network.star and example
 networks, its spec, its built Door ECU) find it through OPENEAC_DIR (default:
-../openEaC next to this repository) and are skipped without it: nothing of the
-network model is copied here (adr/0001)."""
+../openEaC next to this repository, or ../.. when this is openEaC's tools/netsim
+submodule) and are skipped without it: nothing of the network model is copied
+here (adr/0001)."""
 import os
 import socket
 import threading
@@ -13,7 +14,18 @@ from netsim import load_network
 from netsim.channel import cobs_encode, frame_record
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OPENEAC_DIR = os.path.abspath(os.environ.get("OPENEAC_DIR", os.path.join(ROOT, "..", "openEaC")))
+
+
+def _openeac_dir():
+    if "OPENEAC_DIR" in os.environ:
+        return os.path.abspath(os.environ["OPENEAC_DIR"])
+    around = os.path.abspath(os.path.join(ROOT, "..", ".."))  # openEaC/tools/netsim
+    if os.path.exists(os.path.join(around, "domains", "communication", "network.star")):
+        return around
+    return os.path.abspath(os.path.join(ROOT, "..", "openEaC"))
+
+
+OPENEAC_DIR = _openeac_dir()
 NETWORK_STAR = os.path.join(OPENEAC_DIR, "domains", "communication", "network.star")
 BODY_STAR = os.path.join(OPENEAC_DIR, "testbed", "networks", "oem", "body.star")
 DOOR_STAR = os.path.join(OPENEAC_DIR, "testbed", "networks", "door-supplier", "door.star")
