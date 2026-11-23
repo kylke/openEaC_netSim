@@ -112,6 +112,7 @@ A receiver must drop each of these (section 5):
 | Vector | Why | On the wire |
 |---|---|---|
 | bad COBS | the code `05` announces 4 more bytes, 2 follow | `05 01 02 00` |
+| last group one byte short | a BcmCommand (`data=01341201`) that lost its last byte: the code `05` announces 4 more bytes, 3 follow | `02 01 02 02 01 01 02 04 01 01 01 05 01 34 12 00` |
 | unknown type | type `0x7f` | `03 7f 01 00` |
 | truncated frame | 3 bytes, a frame has at least 11 | `04 01 20 01 00` |
 | 9 data bytes | `length` above 8 | `02 01 02 01 01 01 02 09 01 01 01 0a 01 02 03 04 05 06 07 08 09 00` |

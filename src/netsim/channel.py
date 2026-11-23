@@ -47,7 +47,7 @@ def cobs_decode(data):
     i = 0
     while i < len(data):
         code = data[i]
-        if code == 0 or i + code > len(data) + 1:
+        if code == 0 or i + code > len(data):  # the last group ends at the end
             raise ValueError("malformed COBS record")
         out += data[i + 1 : i + code]
         i += code

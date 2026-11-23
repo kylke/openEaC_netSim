@@ -65,6 +65,12 @@ def test_dropped_vector(name, wire):
     assert parse_record(record) is None
 
 
+def test_a_group_longer_than_the_record_is_malformed():
+    """A record that lost its last byte must not decode one byte short."""
+    with pytest.raises(ValueError):
+        cobs_decode(bytes.fromhex("05 01 34 12"))
+
+
 def test_a_channel_starts_with_the_ecus_hello(ecu_side):
     side = ecu_side()
     channel = BusChannel(side.path)
