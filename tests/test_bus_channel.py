@@ -4,11 +4,13 @@ spec/bus-channel.md (the copy of openEaC's), read from the document itself so
 they cannot drift apart; and how a channel starts (spec section 2)."""
 import os
 import re
+import threading
+import time
 
 import pytest
 
 from conftest import frame_bytes, hello
-from netsim.channel import BusChannel, Frame, ProtocolError, cobs_decode, cobs_encode, frame_record, parse_record
+from netsim.channel import BusChannel, Frame, ProtocolError, cobs_decode, cobs_encode, frame_record, hello_request_record, parse_record
 
 SPEC = os.path.join(os.path.dirname(__file__), "..", "spec", "bus-channel.md")
 
@@ -35,6 +37,8 @@ def _fields(cell):
     fields = dict(item.split("=", 1) for item in cell.split())
     if fields["type"] == "hello":
         return ("hello", int(fields["version"]), int(fields["controller"]))
+    if fields["type"] == "hello_request":
+        return "hello_request"
     return Frame(int(fields["can_id"], 0), bytes.fromhex(fields["data"]), int(fields["time_us"], 0), fields["extended"] == "1")
 
 
@@ -49,6 +53,9 @@ def test_valid_vector(name, fields, record, wire):
     record, wire = _bytes(record), _bytes(wire)
     assert cobs_encode(record) == wire
     assert cobs_decode(wire[:-1]) == record
+    if expected == "hello_request":  # bus side -> ECU side: netsim only sends it
+        assert hello_request_record() == record
+        return
     assert parse_record(record) == expected
     if isinstance(expected, Frame):
         assert frame_record(expected.can_id, expected.data, expected.extended, expected.time_us) == record
@@ -76,7 +83,7 @@ def test_a_channel_starts_with_the_ecus_hello(ecu_side):
     channel = BusChannel(side.path)
     side.send(hello(controller=2) + frame_bytes(0x120, b"\x01", time_us=7))
     assert channel.start() == "hello"
-    assert channel.hello == (1, 2) and not channel.joined_running
+    assert channel.hello == (2, 2) and not channel.joined_running
     frame = channel.receive()
     assert (frame.can_id, frame.data, frame.time_us) == (0x120, b"\x01", 7)
     channel.close()
@@ -94,6 +101,41 @@ def test_joining_a_running_ecu_drops_up_to_the_first_zero(ecu_side):
     frame = channel.receive()
     assert (frame.can_id, frame.data, frame.time_us) == (0x121, b"\x02\x00", 1000)
     assert channel.receive(timeout=0.1) is None
+    assert side.hello_requests() == 1  # spec section 2: it asked for a hello
+    channel.close()
+
+
+def test_a_joined_channel_takes_the_hello_that_answers_its_request(ecu_side):
+    side = ecu_side()
+    channel = BusChannel(side.path)
+    side.send(frame_bytes(0x7FF, b""))  # the tail of a record: joined a running ECU
+    assert channel.start() == "running"
+    side.send(frame_bytes(0x120, b"\x05") + hello(controller=3))
+    assert channel.wait_hello(timeout=1)
+    assert channel.hello == (2, 3)
+    assert channel.receive().data == b"\x05"
+    channel.close()
+
+
+def test_request_hello_returns_the_controller_of_the_answer(ecu_side):
+    side = ecu_side()
+    channel = BusChannel(side.path)
+    side.send(hello(controller=1))
+    assert channel.start() == "hello"
+    threading.Thread(target=lambda: (time.sleep(0.05), side.send(hello(controller=1)))).start()
+    assert channel.request_hello(timeout=2) == 1
+    assert side.hello_requests() == 1
+    channel.close()
+
+
+def test_request_hello_fails_without_an_answer(ecu_side):
+    """An ECU of version 1 drops the request."""
+    side = ecu_side()
+    channel = BusChannel(side.path)
+    side.send(hello(version=1))
+    assert channel.start() == "hello"
+    with pytest.raises(ProtocolError, match="no hello"):
+        channel.request_hello(timeout=0.1)
     channel.close()
 
 
@@ -122,15 +164,15 @@ def test_a_late_hello_is_still_a_hello(ecu_side):
     assert channel.start(timeout=0.05) == "running"
     side.send(hello(controller=1) + frame_bytes(0x120, b"\x05"))
     assert channel.receive().data == b"\x05"
-    assert channel.hello == (1, 1)
+    assert channel.hello == (2, 1)
     channel.close()
 
 
 def test_an_unknown_protocol_version_is_refused(ecu_side):
     side = ecu_side()
     channel = BusChannel(side.path)
-    side.send(hello(version=2) + frame_bytes(0x120, b"\x01"))
-    with pytest.raises(ProtocolError, match="version 2"):
+    side.send(hello(version=3) + frame_bytes(0x120, b"\x01"))
+    with pytest.raises(ProtocolError, match="version 3"):
         channel.start()
     assert channel.closed.wait(1)
     assert channel.receive(timeout=0.1) is None  # nothing read on

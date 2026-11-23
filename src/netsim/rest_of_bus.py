@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Rest of Bus: the ECUs of a network other than the ECU under test, sending
 their Frames as the network says. The protocol gives the Bus Side no bus time
-(version 1), so periods run on the host clock."""
+(versions 1 and 2), so periods run on the host clock."""
 import threading
 import time
 

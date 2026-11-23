@@ -83,7 +83,7 @@ def test_netsim_rest_of_bus_plays_the_bcm_around_the_door():
         except subprocess.TimeoutExpired:
             door.kill()
     assert netsim.returncode == 0, err
-    assert "Bus Channel Body: controller 0, protocol version 1" in err
+    assert "Bus Channel Body: controller 0, protocol version 2" in err
     entries = [json.loads(line) for line in out.splitlines()]
     status = [e for e in entries if e["dir"] == "rx" and e["name"] == "DoorStatus"]
     assert len(status) >= 10, err

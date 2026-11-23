@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Bus Channels: the record stream between an emulated CAN controller and the
-Bus Side, protocol version 1 (spec/bus-channel.md). COBS-framed records, each
-followed by 0x00; a hello first, then frames."""
+Bus Side, protocol versions 1 and 2 (spec/bus-channel.md). COBS-framed records,
+each followed by 0x00; a hello first, then frames. A client that joins a running
+ECU asks for a hello (version 2)."""
 import queue
 import socket
 import struct
@@ -9,14 +10,16 @@ import threading
 import time
 from dataclasses import dataclass
 
-PROTOCOL_VERSION = 1
+PROTOCOL_VERSION = 2  # the latest this tool knows
+KNOWN_VERSIONS = (1, 2)
 RECORD_HELLO = 0x00
 RECORD_FRAME = 0x01
+RECORD_HELLO_REQUEST = 0x02
 FLAG_EXTENDED = 0x01
 FLAG_REMOTE = 0x02
 _FRAME_HEADER = struct.Struct("<BIBBI")  # type, can_id, flags, length, time_us
 MAX_LENGTH = 8  # classic CAN
-MAX_WIRE_RUN = 20  # longest record of version 1 (19 bytes) plus its COBS byte
+MAX_WIRE_RUN = 20  # longest record of versions 1 and 2 (19 bytes) plus its COBS byte
 
 
 class ProtocolError(Exception):
@@ -71,6 +74,11 @@ def frame_record(can_id, data, extended=False, time_us=0):
     return _FRAME_HEADER.pack(RECORD_FRAME, can_id, flags, len(data), time_us) + bytes(data)
 
 
+def hello_request_record():
+    """The hello request record (before COBS), bus side -> ECU side."""
+    return bytes([RECORD_HELLO_REQUEST])
+
+
 def parse_record(record, host_time=0.0):
     """A decoded record: ("hello", protocol_version, controller_id), a Frame, or
     None for a record a receiver drops (spec/bus-channel.md, Receiving)."""
@@ -90,7 +98,7 @@ class BusChannel:
     The first run of bytes the ECU side sends decides how the channel started:
     a hello (the ECU started with this client), or anything else (the client
     joined an ECU already running, spec section 2): that first run may be the
-    end of a record and is dropped."""
+    end of a record and is dropped, and the channel asks for a hello."""
 
     def __init__(self, path, connect_timeout=5.0, on_received=None, on_sent=None):
         """on_received, on_sent: listeners given here see every frame, from the
@@ -114,6 +122,8 @@ class BusChannel:
         self._started = threading.Event()  # first run of bytes seen
         self._records = queue.Queue()
         self._send_lock = threading.Lock()
+        self._hellos = threading.Condition()
+        self._hello_count = 0  # hellos received so far
         self._listeners = [on_received] if on_received else []
         self._sent_listeners = [on_sent] if on_sent else []
         self._thread = threading.Thread(target=self._read, daemon=True)
@@ -147,7 +157,7 @@ class BusChannel:
         if isinstance(record, tuple):
             self._hello(record)
         elif first and raw:
-            self.joined_running = True  # up to and including the first 0x00: dropped
+            self._join()  # up to and including the first 0x00: dropped
         elif isinstance(record, Frame):
             for listener in list(self._listeners):
                 listener(record)
@@ -155,28 +165,67 @@ class BusChannel:
         if raw:
             self._started.set()
 
+    def _join(self):
+        """The ECU was already running: ask for its hello (spec section 2). An ECU
+        of version 1 drops the request; its frames are read all the same."""
+        if not self.joined_running:
+            self.joined_running = True
+            self._send_hello_request()
+
+    def _send_hello_request(self):
+        try:
+            with self._send_lock:
+                self.sock.sendall(cobs_encode(hello_request_record()))
+        except OSError:
+            pass  # closed: the reader reports it
+
     def _hello(self, record):
         _, version, controller = record
         self.hello = (version, controller)
-        if version != PROTOCOL_VERSION:
+        if version not in KNOWN_VERSIONS:
             # Refuse it: close and report, without reading on (spec section 4).
-            self.error = ProtocolError(f"{self.path}: Bus Channel protocol version {version}, this tool knows {PROTOCOL_VERSION}")
+            known = ", ".join(str(v) for v in KNOWN_VERSIONS)
+            self.error = ProtocolError(f"{self.path}: Bus Channel protocol version {version}, this tool knows {known}")
             try:
                 self.sock.shutdown(socket.SHUT_RDWR)
             except OSError:
                 pass
+        with self._hellos:
+            self._hello_count += 1
+            self._hellos.notify_all()
+
+    def wait_hello(self, timeout=1.0):
+        """Waits until a hello has been received; True if one has."""
+        with self._hellos:
+            return self._hellos.wait_for(lambda: self._hello_count > 0 or self.closed.is_set(), timeout) and self.hello is not None
+
+    def request_hello(self, timeout=1.0):
+        """Sends a hello request and waits for the hello that answers it; returns
+        the controller id. Raises ProtocolError when none comes (an ECU of
+        version 1, or one whose queue was full) or the version is unknown."""
+        with self._hellos:
+            seen = self._hello_count
+        self._send_hello_request()
+        with self._hellos:
+            answered = self._hellos.wait_for(lambda: self._hello_count > seen or self.closed.is_set(), timeout)
+        if self.error is not None:
+            raise self.error
+        if not answered or self._hello_count == seen:
+            raise ProtocolError(f"{self.path}: no hello within {timeout} s of a hello request")
+        return self.hello[1]
 
     def start(self, timeout=1.0):
         """Waits for how the channel starts: returns "hello" when the ECU sent its
         hello, "running" when it joined an ECU already running (or nothing came
-        within timeout: the frames that come then are taken as version 1).
+        within timeout). When running, the channel has asked for a hello: wait_hello()
+        tells whether one came; without one the ECU is taken as version 1.
         Raises ProtocolError on a protocol version this tool does not know."""
         self._started.wait(timeout)
         if self.error is not None:
             raise self.error
         if self.hello is not None:
             return "hello"
-        self.joined_running = True
+        self._join()
         return "running"
 
     def expect_hello(self, timeout=5.0):

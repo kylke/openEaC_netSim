@@ -51,7 +51,7 @@ def door_network():
     return load_network(DOOR_STAR, "DOOR")
 
 
-def hello(version=1, controller=0):
+def hello(version=2, controller=0):
     return cobs_encode(bytes([0x00, version, controller]))
 
 
@@ -93,6 +93,10 @@ class FakeEcuSide:
     def send(self, data):
         assert self.connected.wait(5), "no client connected"
         self.client.sendall(data)
+
+    def hello_requests(self):
+        """How many hello requests the client sent."""
+        return [raw for raw in bytes(self.received).split(b"\0") if raw].count(b"\x02\x02")
 
     def frames(self):
         """The frame records the client sent, as (can_id, data)."""

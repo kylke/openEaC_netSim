@@ -112,7 +112,9 @@ def _session(args, network, ecu=None, quiet=False):
         for bus, channel in connected.items():
             if channel.start() == "hello":
                 _note(f"Bus Channel {bus}: controller {channel.hello[1]}, protocol version {channel.hello[0]}")
-            else:
+            elif channel.wait_hello(timeout=1.0):
+                _note(f"Bus Channel {bus}: joined a running ECU: controller {channel.hello[1]}, protocol version {channel.hello[0]}")
+            elif channel.error is None:
                 _note(f"Bus Channel {bus}: joined a running ECU, no hello: assuming protocol version 1")
         if trace is not None:
             trace.start = time.monotonic()  # host time of tx lines: from when the channels started

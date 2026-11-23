@@ -88,7 +88,7 @@ def test_trace_decodes_what_the_ecu_sends(ecu_side, capsys):
         "ecu    1000002 us  rx Body 0x120 DoorStatus  DoorOpen=open DoorLocked=0 DoorAngle=0 DoorTemp=0 degC  [length 1, expected 8]",
     ]
     assert "network BODY: oem" in captured.err
-    assert "Bus Channel Body: controller 0, protocol version 1" in captured.err
+    assert "Bus Channel Body: controller 0, protocol version 2" in captured.err
     assert "Bus Channel Body closed" in captured.err
 
 
@@ -130,7 +130,7 @@ def test_rest_of_bus_quiet(ecu_side, capsys):
 def test_an_unknown_protocol_version_exits_3(ecu_side, capsys):
     side = ecu_side()
     thread, result = run_in_thread(["trace", "--network", BODY_STAR, "--channel", f"Body={side.path}"])
-    side.send(hello(version=2))
+    side.send(hello(version=3))
     thread.join(5)
     assert result["code"] == 3
-    assert "protocol version 2, this tool knows 1" in capsys.readouterr().err
+    assert "protocol version 3, this tool knows 1, 2" in capsys.readouterr().err
