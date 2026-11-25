@@ -134,3 +134,19 @@ def test_an_unknown_protocol_version_exits_3(ecu_side, capsys):
     thread.join(5)
     assert result["code"] == 3
     assert "protocol version 3, this tool knows 1, 2" in capsys.readouterr().err
+
+
+def test_trace_of_a_silent_ecu_that_answers_the_hello_request(ecu_side, capsys):
+    """Nothing within 1 s: netsim asks for a hello and says only what it knows
+    (a running ECU with nothing to send, or one slow to start)."""
+    side = ecu_side()
+    thread, result = run_in_thread(["trace", "--network", BODY_STAR, "--channel", f"Body={side.path}"])
+    deadline = time.monotonic() + 5
+    while side.hello_requests() == 0 and time.monotonic() < deadline:
+        time.sleep(0.02)
+    side.send(hello(controller=0))
+    time.sleep(0.1)
+    side.close()
+    thread.join(5)
+    assert result["code"] == 0
+    assert "Bus Channel Body: nothing within 1 s, asked for a hello: controller 0, protocol version 2" in capsys.readouterr().err

@@ -110,12 +110,17 @@ def _session(args, network, ecu=None, quiet=False):
                 _note(f"Bus Channel {bus}: cannot connect to {path}: {error.strerror or error}")
                 return EXIT_CHANNEL
         for bus, channel in connected.items():
-            if channel.start() == "hello":
+            how = channel.start()
+            if how == "hello":
                 _note(f"Bus Channel {bus}: controller {channel.hello[1]}, protocol version {channel.hello[0]}")
-            elif channel.wait_hello(timeout=1.0):
-                _note(f"Bus Channel {bus}: joined a running ECU: controller {channel.hello[1]}, protocol version {channel.hello[0]}")
+                continue
+            # A silent channel may be an ECU slower to start than the timeout: its
+            # hello then answers the request as well, so say only what is known.
+            joined = "joined a running ECU" if how == "running" else "nothing within 1 s, asked for a hello"
+            if channel.wait_hello(timeout=1.0):
+                _note(f"Bus Channel {bus}: {joined}: controller {channel.hello[1]}, protocol version {channel.hello[0]}")
             elif channel.error is None:
-                _note(f"Bus Channel {bus}: joined a running ECU, no hello: assuming protocol version 1")
+                _note(f"Bus Channel {bus}: {joined}, no hello: assuming protocol version 1")
         if trace is not None:
             trace.start = time.monotonic()  # host time of tx lines: from when the channels started
         if ecu is not None:
