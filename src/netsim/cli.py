@@ -19,6 +19,7 @@ from .show import show_json, show_text
 from .trace import Trace
 
 EXIT_OK, EXIT_CHANNEL, EXIT_USAGE, EXIT_PROTOCOL = 0, 1, 2, 3
+START_S = 1.0  # how long a channel may stay silent at start, then how long its hello request may wait
 
 
 class UsageError(Exception):
@@ -110,14 +111,16 @@ def _session(args, network, ecu=None, quiet=False):
                 _note(f"Bus Channel {bus}: cannot connect to {path}: {error.strerror or error}")
                 return EXIT_CHANNEL
         for bus, channel in connected.items():
-            how = channel.start()
+            how = channel.start(timeout=START_S)
             if how == "hello":
                 _note(f"Bus Channel {bus}: controller {channel.hello[1]}, protocol version {channel.hello[0]}")
                 continue
+            if how == "closed":
+                continue  # reported below, as any channel that closes
             # A silent channel may be an ECU slower to start than the timeout: its
             # hello then answers the request as well, so say only what is known.
-            joined = "joined a running ECU" if how == "running" else "nothing within 1 s, asked for a hello"
-            if channel.wait_hello(timeout=1.0):
+            joined = "joined a running ECU" if how == "running" else f"nothing within {START_S:g} s, asked for a hello"
+            if channel.wait_hello(timeout=START_S):
                 _note(f"Bus Channel {bus}: {joined}: controller {channel.hello[1]}, protocol version {channel.hello[0]}")
             elif channel.error is None:
                 _note(f"Bus Channel {bus}: {joined}, no hello: assuming protocol version 1")

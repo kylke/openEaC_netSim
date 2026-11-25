@@ -150,3 +150,15 @@ def test_trace_of_a_silent_ecu_that_answers_the_hello_request(ecu_side, capsys):
     thread.join(5)
     assert result["code"] == 0
     assert "Bus Channel Body: nothing within 1 s, asked for a hello: controller 0, protocol version 2" in capsys.readouterr().err
+
+
+def test_a_channel_closed_at_once_is_only_reported_closed(ecu_side, capsys):
+    side = ecu_side()
+    thread, result = run_in_thread(["trace", "--network", BODY_STAR, "--channel", f"Body={side.path}"])
+    assert side.connected.wait(5)
+    side.close()
+    thread.join(5)
+    assert result["code"] == 0
+    err = capsys.readouterr().err
+    assert "Bus Channel Body closed" in err
+    assert "joined" not in err and "assuming" not in err
