@@ -1,0 +1,61 @@
+# SPDX-License-Identifier: Apache-2.0
+# netsim's tests on every pull request and push to main. openEaC (private) is
+# checked out next to netsim with a read-only deploy key (secret
+# OPENEAC_DEPLOY_KEY), as in a local clone: ../openEaC. Without the secret,
+# the tests that need openEaC skip; with it, they must run
+# (NETSIM_REQUIRE_OPENEAC). The end-to-end tests against openEaC's Door ECU
+# skip here: nothing builds its firmware.
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.14"]
+    env:
+      HAS_OPENEAC_KEY: ${{ secrets.OPENEAC_DEPLOY_KEY != '' }}
+    steps:
+      - name: Check out netsim
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: netsim
+
+      - name: Check out openEaC (main, without its Upstream submodules)
+        if: env.HAS_OPENEAC_KEY == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: kylke/openEaC
+          ssh-key: ${{ secrets.OPENEAC_DEPLOY_KEY }}
+          path: openEaC
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Install netsim and its locked dependencies
+        working-directory: netsim
+        run: uv sync --locked
+
+      - name: Run the tests
+        working-directory: netsim
+        env:
+          OPENEAC_DIR: ${{ github.workspace }}/openEaC
+          NETSIM_REQUIRE_OPENEAC: ${{ env.HAS_OPENEAC_KEY == 'true' && '1' || '' }}
+        run: uv run pytest -rs

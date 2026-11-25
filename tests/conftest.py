@@ -30,6 +30,15 @@ NETWORK_STAR = os.path.join(OPENEAC_DIR, "domains", "communication", "network.st
 BODY_STAR = os.path.join(OPENEAC_DIR, "testbed", "networks", "oem", "body.star")
 DOOR_STAR = os.path.join(OPENEAC_DIR, "testbed", "networks", "door-supplier", "door.star")
 
+
+
+def pytest_configure(config):
+    """NETSIM_REQUIRE_OPENEAC=1 (CI, when it can check openEaC out): a missing
+    openEaC fails the run instead of skipping the tests that need it."""
+    if os.environ.get("NETSIM_REQUIRE_OPENEAC") and not os.path.exists(NETWORK_STAR):
+        raise pytest.UsageError(f"NETSIM_REQUIRE_OPENEAC is set, but openEaC is not at {OPENEAC_DIR}")
+
+
 needs_openeac = pytest.mark.skipif(
     not os.path.exists(NETWORK_STAR), reason=f"openEaC not found at {OPENEAC_DIR} (set OPENEAC_DIR)"
 )
