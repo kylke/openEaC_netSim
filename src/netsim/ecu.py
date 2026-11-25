@@ -53,7 +53,12 @@ class Ecu:
             self._lines.put(line)
 
     def wait_console(self, pattern, timeout=2.0):
-        """Waits for a console line matching the regular expression pattern, from now on."""
+        """Waits for the next console line matching the regular expression
+        pattern, among the lines not read yet: each line is read once, by a
+        wait_console() (the lines before the match too) or by drain_console().
+        Lines printed before the call count, so an effect printed between an
+        action and this call is not missed; to ignore older lines, call
+        drain_console() before the action. Returns the line."""
         deadline = time.monotonic() + timeout
         regex = re.compile(pattern)
         while True:
@@ -65,6 +70,8 @@ class Ecu:
                 return line
 
     def drain_console(self):
+        """Marks every console line printed so far as read: the next
+        wait_console() only sees later lines."""
         while not self._lines.empty():
             self._lines.get_nowait()
 

@@ -139,6 +139,33 @@ def test_request_hello_fails_without_an_answer(ecu_side):
     channel.close()
 
 
+def test_request_hello_on_a_channel_that_closes(ecu_side):
+    side = ecu_side()
+    channel = BusChannel(side.path)
+    side.send(hello())
+    assert channel.start() == "hello"
+    threading.Thread(target=lambda: (time.sleep(0.05), side.close())).start()
+    with pytest.raises(ConnectionError, match="closed before a hello answered"):
+        channel.request_hello(timeout=2)
+    channel.close()
+
+
+def test_joining_sends_one_hello_request_even_when_both_sides_decide_it(ecu_side):
+    """The reader (a first run that is not a hello) and start() (its timeout)
+    may both find the ECU running at the same moment."""
+    for i in range(20):
+        side = ecu_side(f"join{i}.sock")
+        channel = BusChannel(side.path)
+        side.send(frame_bytes(0x120, b"\x05"))
+        channel.start(timeout=0)
+        assert channel.joined_running
+        time.sleep(0.05)
+        channel.close()
+        side._thread.join(1)
+        assert side.hello_requests() == 1
+        side.close()
+
+
 def test_a_lone_zero_is_not_the_first_run(ecu_side):
     side = ecu_side()
     channel = BusChannel(side.path)
@@ -152,7 +179,7 @@ def test_a_silent_running_ecu_is_taken_as_version_1(ecu_side):
     dropped (it may be the tail of a record), the next ones are frames."""
     side = ecu_side()
     channel = BusChannel(side.path)
-    assert channel.start(timeout=0.1) == "running"
+    assert channel.start(timeout=0.1) == "silent"
     side.send(frame_bytes(0x120, b"\x05") + frame_bytes(0x120, b"\x06"))
     assert channel.receive().data == b"\x06"
     channel.close()
@@ -161,7 +188,7 @@ def test_a_silent_running_ecu_is_taken_as_version_1(ecu_side):
 def test_a_late_hello_is_still_a_hello(ecu_side):
     side = ecu_side()
     channel = BusChannel(side.path)
-    assert channel.start(timeout=0.05) == "running"
+    assert channel.start(timeout=0.05) == "silent"
     side.send(hello(controller=1) + frame_bytes(0x120, b"\x05"))
     assert channel.receive().data == b"\x05"
     assert channel.hello == (2, 1)

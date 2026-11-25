@@ -122,6 +122,7 @@ class BusChannel:
         self._started = threading.Event()  # first run of bytes seen
         self._records = queue.Queue()
         self._send_lock = threading.Lock()
+        self._join_lock = threading.Lock()
         self._hellos = threading.Condition()
         self._hello_count = 0  # hellos received so far
         self._listeners = [on_received] if on_received else []
@@ -168,9 +169,11 @@ class BusChannel:
     def _join(self):
         """The ECU was already running: ask for its hello (spec section 2). An ECU
         of version 1 drops the request; its frames are read all the same."""
-        if not self.joined_running:
+        with self._join_lock:  # the reader and start() may both decide it: one request
+            if self.joined_running:
+                return
             self.joined_running = True
-            self._send_hello_request()
+        self._send_hello_request()
 
     def _send_hello_request(self):
         try:
@@ -202,31 +205,37 @@ class BusChannel:
     def request_hello(self, timeout=1.0):
         """Sends a hello request and waits for the hello that answers it; returns
         the controller id. Raises ProtocolError when none comes (an ECU of
-        version 1, or one whose queue was full) or the version is unknown."""
+        version 1, or one whose queue was full) or the version is unknown, and
+        ConnectionError when the channel closes first."""
         with self._hellos:
             seen = self._hello_count
         self._send_hello_request()
         with self._hellos:
-            answered = self._hellos.wait_for(lambda: self._hello_count > seen or self.closed.is_set(), timeout)
+            self._hellos.wait_for(lambda: self._hello_count > seen or self.closed.is_set(), timeout)
+            answered = self._hello_count > seen
         if self.error is not None:
             raise self.error
-        if not answered or self._hello_count == seen:
-            raise ProtocolError(f"{self.path}: no hello within {timeout} s of a hello request")
-        return self.hello[1]
+        if answered:
+            return self.hello[1]
+        if self.closed.is_set():
+            raise ConnectionError(f"{self.path}: the Bus Channel closed before a hello answered the hello request")
+        raise ProtocolError(f"{self.path}: no hello within {timeout} s of a hello request")
 
     def start(self, timeout=1.0):
         """Waits for how the channel starts: returns "hello" when the ECU sent its
-        hello, "running" when it joined an ECU already running (or nothing came
-        within timeout). When running, the channel has asked for a hello: wait_hello()
-        tells whether one came; without one the ECU is taken as version 1.
-        Raises ProtocolError on a protocol version this tool does not know."""
-        self._started.wait(timeout)
+        hello, "running" when it joined an ECU already running (it sent something
+        else first), "silent" when nothing came within timeout (a running ECU with
+        nothing to send, or one slower to start than timeout). Unless "hello", the
+        channel has asked for a hello: wait_hello() tells whether one came; without
+        one the ECU is taken as version 1. Raises ProtocolError on a protocol
+        version this tool does not know."""
+        came = self._started.wait(timeout)
         if self.error is not None:
             raise self.error
         if self.hello is not None:
             return "hello"
         self._join()
-        return "running"
+        return "running" if came else "silent"
 
     def expect_hello(self, timeout=5.0):
         """Waits for the ECU's hello and returns the controller id. Raises
