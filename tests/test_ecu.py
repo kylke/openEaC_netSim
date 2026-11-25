@@ -17,8 +17,17 @@ def ecu():
         yield ecu
 
 
+def printed(ecu, count=3, timeout=10):
+    """Waits until the stand-in printed count lines (read by the runner, not by
+    wait_console): no fixed sleep, a loaded machine starts Python slowly."""
+    deadline = time.monotonic() + timeout
+    while len(ecu.console) < count:
+        assert time.monotonic() < deadline, ecu.console
+        time.sleep(0.01)
+
+
 def test_a_line_printed_before_the_call_counts(ecu):
-    time.sleep(0.3)  # every line printed: the action's effect came before the wait
+    printed(ecu)  # every line printed: the action's effect came before the wait
     assert ecu.wait_console(r"^A") == "A 1"
 
 
@@ -31,7 +40,7 @@ def test_each_line_is_read_once(ecu):
 
 
 def test_drain_ignores_older_lines(ecu):
-    time.sleep(0.3)
+    printed(ecu)
     ecu.drain_console()
     with pytest.raises(AssertionError):
         ecu.wait_console(r"^A", timeout=0.1)

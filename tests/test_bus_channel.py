@@ -150,20 +150,54 @@ def test_request_hello_on_a_channel_that_closes(ecu_side):
     channel.close()
 
 
-def test_joining_sends_one_hello_request_even_when_both_sides_decide_it(ecu_side):
-    """The reader (a first run that is not a hello) and start() (its timeout)
-    may both find the ECU running at the same moment."""
-    for i in range(20):
-        side = ecu_side(f"join{i}.sock")
-        channel = BusChannel(side.path)
-        side.send(frame_bytes(0x120, b"\x05"))
-        channel.start(timeout=0)
-        assert channel.joined_running
-        time.sleep(0.05)
-        channel.close()
-        side._thread.join(1)
-        assert side.hello_requests() == 1
-        side.close()
+class SlowToDecide(BusChannel):
+    """A channel whose "asked already" flag takes 5 ms to read: it widens the
+    moment between looking at the flag and setting it, so that two callers
+    without a lock always both decide to ask."""
+
+    @property
+    def _asked(self):
+        value = self.__dict__.get("_asked_value", False)
+        time.sleep(0.005)  # read, then slow: the others read it meanwhile
+        return value
+
+    @_asked.setter
+    def _asked(self, value):
+        self.__dict__["_asked_value"] = value
+
+
+def test_one_hello_request_when_the_reader_and_start_decide_it_at_once(ecu_side):
+    """The reader (a first run that is not a hello) and start() (its timeout) may
+    both decide to ask for a hello at the same moment."""
+    side = ecu_side()
+    channel = SlowToDecide(side.path)
+    assert side.connected.wait(5)
+    barrier = threading.Barrier(4)
+    sent = []
+
+    def ask():
+        barrier.wait()
+        sent.append(channel._ask_hello_once())
+
+    threads = [threading.Thread(target=ask) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sent.count(True) == 1
+    channel.close()
+    side._thread.join(1)
+    assert side.hello_requests() == 1
+
+
+def test_a_channel_closed_before_anything_came(ecu_side):
+    side = ecu_side()
+    channel = BusChannel(side.path)
+    assert side.connected.wait(5)
+    side.close()
+    assert channel.start(timeout=2) == "closed"
+    assert not channel.joined_running and channel.hello is None
+    channel.close()
 
 
 def test_a_lone_zero_is_not_the_first_run(ecu_side):
@@ -192,6 +226,7 @@ def test_a_late_hello_is_still_a_hello(ecu_side):
     side.send(hello(controller=1) + frame_bytes(0x120, b"\x05"))
     assert channel.receive().data == b"\x05"
     assert channel.hello == (2, 1)
+    assert not channel.joined_running  # maybe only slow to start: not known to run
     channel.close()
 
 
