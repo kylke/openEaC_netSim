@@ -448,3 +448,29 @@ def test_the_network_gives_the_units_of_its_signals(gui, tmp_path):
     gui.ok("POST", "/api/ecus", {"manifest": write_manifest(tmp_path, {"Body": "door.sock"}, network=DOOR_STAR)})
     units = gui.ok("GET", "/api/state")["network"]["units"]
     assert units["VehicleSpeed"] == "km/h" and units["DoorTemp"] == "degC" and "DoorOpen" not in units
+
+
+BUILT = os.path.join(os.path.dirname(__file__), "..", "src", "netsim", "gui", "static", "index.html")
+
+
+@pytest.mark.skipif(not os.path.exists(BUILT) and not os.environ.get("NETSIM_REQUIRE_GUI"), reason="the front end is not built (gui/: npm run build)")
+def test_the_built_front_end_is_served():
+    """The front end gui/ builds, as netsim gui serves it: its page and the
+    assets it names."""
+    import re
+
+    from netsim.gui.server import STATIC
+
+    workspace = Workspace()
+    server = Server(workspace, port=0, token="t", static=STATIC)
+    threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+    try:
+        client = Client(server)
+        status, page = client.request("GET", "/", token=None)
+        assert status == 200 and b"<title>netsim</title>" in page and b"npm run build" not in page
+        assets = re.findall(rb'(?:src|href)="(/assets/[^"]+)"', page)
+        assert assets
+        for asset in assets:
+            assert client.request("GET", asset.decode(), token=None)[0] == 200
+    finally:
+        server.close()

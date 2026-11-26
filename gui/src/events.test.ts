@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: Apache-2.0
+import { describe, expect, it } from "vitest";
+import { apply, bounded, connected, type Held } from "./events";
+import { TraceStore } from "./trace";
+import type { Entry, State } from "./types";
+
+const entry = (host_us: number) => ({ dir: "tx", host_us }) as Entry;
+const state = (seq: number, consoles: Record<string, string[]> = {}) =>
+  ({
+    seq,
+    simulation: { state: "running", ecus: Object.entries(consoles).map(([application, console]) => ({ application, console })) },
+  }) as unknown as State;
+const empty: Held = { state: null, consoles: {}, notes: [] };
+
+describe("a batch", () => {
+  it("puts Trace entries in the store, and nothing else changes", () => {
+    const trace = new TraceStore();
+    expect(apply(empty, [{ seq: 1, type: "trace", entry: entry(1) }, { seq: 2, type: "trace", entry: entry(2) }], trace)).toBeNull();
+    expect(trace.entries.map((e) => e.host_us)).toEqual([1, 2]);
+  });
+
+  it("a reset drops the Trace, consoles and notes held before it", () => {
+    const trace = new TraceStore();
+    trace.add([entry(0)]);
+    const held = { ...empty, consoles: { door: ["old"] }, notes: [{ seq: 1, text: "old" }] };
+    const after = apply(held, [{ seq: 5, type: "reset" }, { seq: 6, type: "trace", entry: entry(6) }], trace)!;
+    expect(trace.entries.map((e) => e.host_us)).toEqual([6]);
+    expect(after.consoles).toEqual({});
+    expect(after.notes).toEqual([]);
+  });
+
+  it("console lines and notes are kept, bounded", () => {
+    const trace = new TraceStore();
+    const after = apply(
+      empty,
+      [
+        { seq: 1, type: "console", application: "door", line: "a" },
+        { seq: 2, type: "note", application: "door", text: "door: started" },
+        { seq: 3, type: "console", application: "door", line: "b" },
+      ],
+      trace,
+    )!;
+    expect(after.consoles).toEqual({ door: ["a", "b"] });
+    expect(after.notes).toEqual([{ seq: 2, text: "door: started" }]);
+    expect(bounded([1, 2, 3], 2)).toEqual([2, 3]);
+  });
+});
+
+describe("connecting", () => {
+  it("takes the consoles the server kept", () => {
+    const after = connected(empty, state(10, { door: ["x"] }), new TraceStore());
+    expect(after.consoles).toEqual({ door: ["x"] });
+  });
+
+  it("drops the Trace when the server is a new netsim (its seq went back)", () => {
+    const trace = new TraceStore();
+    trace.add([entry(1)]);
+    const held = connected(empty, state(100), trace);
+    connected(held, state(120), trace);
+    expect(trace.entries.length).toBe(1);
+    connected(held, state(3), trace);
+    expect(trace.entries.length).toBe(0);
+  });
+});
