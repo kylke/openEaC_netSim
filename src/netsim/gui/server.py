@@ -267,9 +267,12 @@ class Handler(BaseHTTPRequestHandler):
         last = after
         try:
             state = ws.state()
-            if state["seq"] < after:  # a netsim started anew: everything is new
+            new_netsim = state["seq"] < after  # a netsim started anew: everything is new
+            if new_netsim:
                 last = after = 0
             self._write_event("state", state)
+            if new_netsim:  # the browser drops what it holds of the old one
+                self._write_event("batch", [{"seq": 0, "type": "reset"}])
             if 0 < after < ws.reset_seq:  # a Simulation started since: its Trace starts anew
                 self._write_event("batch", [{"seq": ws.reset_seq, "type": "reset"}], ws.reset_seq)
                 last = max(last, ws.reset_seq)

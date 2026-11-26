@@ -5,3 +5,6 @@ dist/
 *.sock
 # The GUI's built front end (npm run build in gui/): part of the wheel, not of the repository
 src/netsim/gui/static/
+
+# The GUI front end's dependencies
+gui/node_modules/

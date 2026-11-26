@@ -62,7 +62,24 @@ netsim gui [door.sim.json] [--manifest door.ecu.json ...] [--port 7420] [--no-br
 
 serves the GUI on `127.0.0.1` and opens it in the browser (adr/0003). It prints its URL, which carries a token: open that URL (on WSL, in the Windows browser). In the GUI you add ECUs under test by their ECU Manifests, pick the network, start and stop the Simulation, and watch its Trace and each ECU's console. Ctrl-C stops it, along with the Simulation.
 
-The front end is built from `gui/` (`npm ci && npm run build`, Node 20 or later) into `src/netsim/gui/static/`. A clone that has not built it serves a page that says so. The API stays available.
+The GUI has three parts:
+- **Left: the ECUs under test.** Add one with its ECU Manifest, picked from the machine netsim runs on. Each shows its state (starting, running, failed, closed, exited) and why it ended. You also choose the network (by default, the one the manifests name) and whether netsim plays the Rest of Bus.
+- **Middle: the Trace.** It's a table that only draws the rows on screen, so it keeps up with a busy bus. It holds the last 100,000 Frames, in ECU time for `rx` and host time for `tx`. You can filter it by Frame, id, Signal, ECU or problem, pause it, follow the newest Frames, and export the Frames shown as `trace.jsonl` (the API also serves everything netsim kept, at `/api/trace.jsonl`). Clicking a Frame shows its Signals, raw and physical.
+- **Bottom: notes and consoles.** netsim's notes, and each ECU's console.
+
+Open and Save use Simulation files (`*.sim.json`, as `netsim run` reads them).
+
+The front end lives in `gui/` (React, TypeScript, Vite) and is built into `src/netsim/gui/static/`. The wheel carries it, and git ignores it. A clone that has not built it serves a page that says so, and the API stays available. To work on it (Node 22 or later):
+
+```
+cd gui
+npm ci --ignore-scripts
+npm test                 # Vitest: the Trace store, filters, event handling
+npm run build            # type checks, then builds into src/netsim/gui/static/
+npm run dev              # hot reload on :5173; /api goes to a netsim gui on port 7420
+```
+
+With `npm run dev`, open `http://localhost:5173/#token=<the token netsim gui printed>`.
 
 ## Tests
 

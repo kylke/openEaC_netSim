@@ -4,7 +4,8 @@
 # OPENEAC_DEPLOY_KEY), as in a local clone: ../openEaC. Without the secret,
 # the tests that need openEaC skip; with it, they must run
 # (NETSIM_REQUIRE_OPENEAC). The end-to-end tests against openEaC's Door ECU
-# skip here: nothing builds its firmware.
+# skip here: nothing builds its firmware. The gui job tests and builds the
+# GUI's front end, then checks that netsim serves it and that the wheel holds it.
 name: Tests
 
 on:
@@ -59,3 +60,46 @@ jobs:
           OPENEAC_DIR: ${{ github.workspace }}/openEaC
           NETSIM_REQUIRE_OPENEAC: ${{ env.HAS_OPENEAC_KEY == 'true' && '1' || '' }}
         run: uv run pytest -rs
+
+  gui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out netsim
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: gui/package-lock.json
+
+      - name: Install the front end's locked dependencies
+        working-directory: gui
+        run: npm ci --ignore-scripts
+
+      - name: Test the front end
+        working-directory: gui
+        run: npm test
+
+      - name: Build the front end (type checks first)
+        working-directory: gui
+        run: npm run build
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          python-version: "3.14"
+
+      - name: netsim serves the built front end
+        env:
+          NETSIM_REQUIRE_GUI: "1"
+        run: |
+          uv sync --locked
+          uv run pytest -rs tests/test_gui_server.py -k built_front_end
+
+      - name: The wheel holds the built front end
+        run: |
+          uv build --wheel -o dist
+          python3 -m zipfile -l dist/*.whl | grep -q "netsim/gui/static/index.html"
