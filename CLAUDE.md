@@ -10,12 +10,14 @@ openEaC's Black-box Tests use netsim: what `openEaC/testbed/blackbox/tests/` cal
 src/netsim/   channel (Bus Channel protocol v1, v2), codec (Signals <-> bytes), network (Starlark networks),
               manifest (ECU Manifests), simulation (the core every front end drives: ECUs under test, a router
               per bus, the Rest of Bus, events; Simulation files), rest_of_bus, trace, show,
-              ecu (runs an ECU Application), cli (the netsim command, a front end of simulation)
+              ecu (runs an ECU Application), cli (the netsim command, a front end of simulation),
+              gui/ (the GUI's server: workspace, server; adr/0003; never imported by the library)
 tests/        pytest; conftest.py finds openEaC and holds a fake ECU side (Unix socket server)
 spec/         bus-channel.md: openEaC's, copied verbatim (tests/test_spec_copy.py checks it);
               ecu-manifest.md, simulation-file.md: this repository's (adr/0002)
 examples/     ECU Manifests written by hand (openEaC's build does not write them yet)
-adr/          decisions (0001: Python, networks read by path with starlark-rust; 0002: the ECU Manifest)
+adr/          decisions (0001: Python, networks read by path with starlark-rust; 0002: the ECU Manifest;
+              0003: the GUI, a web front end served on 127.0.0.1)
 ```
 
 ## Commands

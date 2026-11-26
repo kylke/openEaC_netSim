@@ -1,0 +1,290 @@
+# SPDX-License-Identifier: Apache-2.0
+"""The GUI's server (adr/0003), through HTTP as the browser uses it, against a
+fake ECU side: who may call, editing the Workspace, running it, the events."""
+import http.client
+import json
+import os
+import threading
+import time
+
+import pytest
+
+from conftest import BODY_STAR, DOOR_STAR, frame_bytes, hello, needs_openeac, write_manifest
+from netsim.gui import Workspace
+from netsim.gui.server import Server
+
+
+@pytest.fixture
+def gui(tmp_path):
+    static = tmp_path / "static"
+    (static / "assets").mkdir(parents=True)
+    (static / "index.html").write_text("<!doctype html><title>netsim</title>")
+    (static / "assets" / "app-1234.js").write_text("console.log(1)")
+    workspace = Workspace(connect_timeout=5)
+    server = Server(workspace, port=0, token="secret", static=str(static))
+    threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+    yield Client(server)
+    workspace.close()
+    server.close()
+
+
+class Client:
+    def __init__(self, server):
+        self.server = server
+        self.port = server.server_port
+
+    def request(self, method, path, body=None, token="secret", headers=None):
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        all_headers = {"X-Netsim-Token": token} if token else {}
+        if body is not None:
+            all_headers["Content-Type"] = "application/json"
+        all_headers |= headers or {}
+        connection.request(method, path, body=json.dumps(body) if body is not None else None, headers=all_headers)
+        response = connection.getresponse()
+        data = response.read()
+        connection.close()
+        kind = response.getheader("Content-Type", "")
+        return response.status, json.loads(data) if kind.startswith("application/json") else data
+
+    def ok(self, method, path, body=None):
+        status, data = self.request(method, path, body)
+        assert status == 200, data
+        return data
+
+    def events(self, after=0):
+        return EventStream(self.port, after)
+
+
+class EventStream:
+    """Reads the Server-Sent Events of /api/events on a thread."""
+
+    def __init__(self, port, after):
+        self.events = []  # (kind, data)
+        self.connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        self.connection.request("GET", f"/api/events?token=secret&after={after}")
+        self.response = self.connection.getresponse()
+        assert self.response.status == 200
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self):
+        kind = data = None
+        try:
+            for raw in self.response:
+                line = raw.decode().rstrip("\n")
+                if line.startswith("event: "):
+                    kind = line[7:]
+                elif line.startswith("data: "):
+                    data = json.loads(line[6:])
+                elif line == "" and kind is not None:
+                    self.events.append((kind, data))
+                    kind = data = None
+        except (OSError, ValueError):
+            pass
+
+    def all(self):
+        return [e for kind, batch in self.events if kind == "batch" for e in batch]
+
+    def wait(self, condition, timeout=5):
+        deadline = time.monotonic() + timeout
+        while not condition(self):
+            assert time.monotonic() < deadline, self.events
+            time.sleep(0.01)
+
+    def close(self):
+        self.connection.close()
+
+
+# Who may call
+
+
+def test_the_api_needs_the_token(gui):
+    assert gui.request("GET", "/api/state", token=None)[0] == 401
+    assert gui.request("GET", "/api/state", token="wrong")[0] == 401
+    assert gui.request("GET", "/api/state?token=secret", token=None)[0] == 200
+
+
+def test_another_host_or_origin_is_refused(gui):
+    """A page of another site (an Origin) or a name pointed at 127.0.0.1 (DNS
+    rebinding: another Host) gets nothing, not even the front end."""
+    assert gui.request("GET", "/api/state", headers={"Host": "evil.example:80"})[0] == 403
+    assert gui.request("GET", "/", headers={"Host": "evil.example"})[0] == 403
+    assert gui.request("POST", "/api/start", {}, headers={"Origin": "https://evil.example"})[0] == 403
+    assert gui.request("GET", "/api/state", headers={"Origin": f"http://localhost:{gui.port}"})[0] == 200
+
+
+def test_a_body_must_be_json(gui):
+    status, data = gui.request("POST", "/api/ecus", headers={"Content-Type": "text/plain"})
+    assert status == 415
+
+
+def test_the_server_url_carries_the_token_in_its_fragment(gui):
+    assert gui.server.url == f"http://127.0.0.1:{gui.port}/#token=secret"
+
+
+# The front end
+
+
+def test_the_front_end_is_served(gui):
+    status, body = gui.request("GET", "/", token=None)
+    assert status == 200 and b"<title>netsim</title>" in body
+    assert gui.request("GET", "/assets/app-1234.js", token=None)[0] == 200
+    assert gui.request("GET", "/assets/none.js", token=None)[0] == 404
+    assert gui.request("GET", "/../../etc/passwd", token=None)[0] in (403, 404)
+
+
+def test_without_a_built_front_end_the_page_says_how_to_build_it(tmp_path):
+    workspace = Workspace()
+    server = Server(workspace, port=0, token="t", static=str(tmp_path / "none"))
+    threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+    try:
+        status, body = Client(server).request("GET", "/", token=None)
+        assert status == 200 and b"npm run build" in body
+    finally:
+        server.close()
+
+
+# Editing
+
+
+@needs_openeac
+def test_adding_an_ecu_under_test_shows_its_network(gui, tmp_path):
+    manifest = write_manifest(tmp_path, {"Body": "door.sock"}, network=DOOR_STAR)
+    state = gui.ok("GET", "/api/state")
+    assert state["setup"]["ecus"] == [] and state["problem"] == "a Simulation needs at least one ECU under test"
+    state = gui.ok("POST", "/api/ecus", {"manifest": manifest})
+    (ecu,) = state["setup"]["ecus"]
+    assert (ecu["application"], ecu["ecu"], ecu["buses"], ecu["attach"]) == ("door", "Door", ["Body"], False)
+    assert state["problem"] is None and state["network"]["name"] == "DOOR"
+    assert {"bus": "Body", "id": 0x120, "name": "DoorStatus", "sender": "Door", "length": 8} in state["network"]["frames"]
+    state = gui.ok("PUT", "/api/network", {"file": BODY_STAR, "value": "BODY"})
+    assert state["network"]["name"] == "BODY"
+    state = gui.ok("PATCH", "/api/ecus/0", {"attach": True})
+    assert state["setup"]["ecus"][0]["attach"] is True
+    status, data = gui.request("POST", "/api/ecus", {"manifest": manifest})
+    assert status == 400 and "already under test" in data["error"]
+    state = gui.ok("DELETE", "/api/ecus/0")
+    assert state["setup"]["ecus"] == []
+
+
+def test_a_bad_manifest_is_refused(gui, tmp_path):
+    bad = tmp_path / "bad.ecu.json"
+    bad.write_text("{}")
+    status, data = gui.request("POST", "/api/ecus", {"manifest": str(bad)})
+    assert status == 400 and "format None is not known" in data["error"]
+
+
+@needs_openeac
+def test_save_then_open(gui, tmp_path):
+    manifest = write_manifest(tmp_path, {"Body": "door.sock"}, network=DOOR_STAR)
+    gui.ok("POST", "/api/ecus", {"manifest": manifest})
+    saved = str(tmp_path / "door.sim.json")
+    assert gui.ok("POST", "/api/save", {"path": saved})["file"] == saved
+    gui.ok("DELETE", "/api/ecus/0")
+    state = gui.ok("POST", "/api/open", {"path": saved})
+    assert [e["manifest"] for e in state["setup"]["ecus"]] == [manifest] and state["file"] == saved
+
+
+def test_browse_shows_folders_and_netsim_files(gui, tmp_path):
+    tmp_path = tmp_path / "files"
+    tmp_path.mkdir()
+    (tmp_path / "sub").mkdir()
+    for name in ("door.ecu.json", "door.sim.json", "body.star", "notes.txt", ".hidden.ecu.json"):
+        (tmp_path / name).write_text("")
+    listing = gui.ok("GET", f"/api/browse?path={tmp_path}")
+    assert listing["path"] == str(tmp_path) and listing["parent"] == str(tmp_path.parent)
+    assert [(e["name"], e["kind"]) for e in listing["entries"]] == [
+        ("sub", "folder"),
+        ("body.star", "network"),
+        ("door.ecu.json", "manifest"),
+        ("door.sim.json", "simulation"),
+    ]
+    assert gui.request("GET", f"/api/browse?path={tmp_path}/none")[0] == 400
+
+
+# Running
+
+
+@needs_openeac
+def test_start_shows_the_trace_live_and_to_a_late_browser(gui, tmp_path, ecu_side):
+    side = ecu_side()
+    gui.ok("POST", "/api/ecus", {"manifest": write_manifest(tmp_path, {"Body": side.path}, network=DOOR_STAR)})
+    early = gui.events()
+    early.wait(lambda s: s.events and s.events[0][0] == "state")
+    gui.ok("POST", "/api/start")
+    side.send(hello())
+    side.send(frame_bytes(0x120, bytes.fromhex("0201231500000000"), time_us=100))
+    early.wait(lambda s: any(e["type"] == "trace" and e["entry"]["name"] == "DoorStatus" for e in s.all()))
+    early.wait(lambda s: any(e["type"] == "trace" and e["entry"]["dir"] == "tx" for e in s.all()))
+    states = [e["state"]["simulation"]["state"] for e in early.all() if e["type"] == "state" and e["state"]["simulation"]]
+    assert "running" in states
+    seqs = [e["seq"] for e in early.all()]
+    assert seqs == sorted(seqs) and len(seqs) == len(set(seqs))
+
+    late = gui.events()  # a browser opened now gets the history
+    late.wait(lambda s: any(e["type"] == "trace" and e["entry"]["name"] == "DoorStatus" for e in s.all()))
+    assert late.events[0][0] == "state" and late.events[0][1]["running"]
+
+    status, body = gui.request("GET", "/api/trace.jsonl")
+    assert status == 200 and json.loads(body.splitlines()[0])["dir"] in ("rx", "tx")
+
+    status, data = gui.request("POST", "/api/ecus", {"manifest": "x"})
+    assert status == 400 and "stop the Simulation first" in data["error"]
+    gui.ok("POST", "/api/stop")
+    early.wait(lambda s: any(e["type"] == "simulation" and e["state"] == "stopped" for e in s.all()))
+    early.close()
+    late.close()
+
+
+@needs_openeac
+def test_a_reconnecting_browser_gets_only_what_it_missed(gui, tmp_path, ecu_side):
+    side = ecu_side()
+    gui.ok("POST", "/api/ecus", {"manifest": write_manifest(tmp_path, {"Body": side.path}, network=DOOR_STAR)})
+    gui.ok("PUT", "/api/rest-of-bus", {"enabled": False})
+    gui.ok("POST", "/api/start")
+    side.send(hello())
+    for i in range(3):
+        side.send(frame_bytes(0x120, bytes(8), time_us=i))
+    first = gui.events()
+    first.wait(lambda s: len([e for e in s.all() if e["type"] == "trace"]) == 3)
+    seen = max(e["seq"] for e in first.all())
+    first.close()
+    side.send(frame_bytes(0x120, bytes(8), time_us=99))
+    again = gui.events(after=seen)
+    again.wait(lambda s: [e["entry"]["time_us"] for e in s.all() if e["type"] == "trace"] == [99])
+    again.close()
+
+
+def test_start_with_a_problem_says_it(gui):
+    status, data = gui.request("POST", "/api/start", {})
+    assert status == 400 and "at least one ECU under test" in data["error"]
+
+
+def test_netsim_gui_prints_its_url_and_stops_on_sigterm(tmp_path):
+    import re
+    import signal
+    import subprocess
+    import sys
+
+    gui = subprocess.Popen(
+        [sys.executable, "-m", "netsim.cli", "gui", "--port", "0", "--no-browser"], stderr=subprocess.PIPE, text=True, cwd=tmp_path
+    )
+    try:
+        line = gui.stderr.readline()
+        match = re.match(r"netsim: GUI at http://127\.0\.0\.1:(\d+)/#token=(\S+)$", line)
+        assert match, line
+        connection = http.client.HTTPConnection("127.0.0.1", int(match[1]), timeout=5)
+        connection.request("GET", "/api/state", headers={"X-Netsim-Token": match[2]})
+        assert connection.getresponse().status == 200
+        connection.close()
+        gui.send_signal(signal.SIGTERM)
+        assert gui.wait(timeout=10) == 0
+    finally:
+        gui.kill()
+
+
+def test_the_library_never_imports_the_gui():
+    import subprocess
+    import sys
+
+    code = "import sys, netsim, netsim.cli; print('netsim.gui' in sys.modules)"
+    assert subprocess.run([sys.executable, "-c", code], capture_output=True, text=True).stdout.strip() == "False"

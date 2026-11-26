@@ -67,6 +67,12 @@ def _parser():
     )
     run = commands.add_parser("run", parents=[network, running], help="run a saved Simulation (spec/simulation-file.md)")
     run.add_argument("file", metavar="SIMULATION", help="a Simulation file (*.sim.json)")
+    gui = commands.add_parser("gui", parents=[network], help="serve the GUI on 127.0.0.1 and open it in the browser (adr/0003)")
+    gui.add_argument("file", nargs="?", metavar="SIMULATION", help="a Simulation file to open")
+    gui.add_argument("--manifest", action="append", default=[], metavar="FILE", help="an ECU Manifest to add; repeat for several")
+    gui.add_argument("--port", type=int, default=7420, help="the port on 127.0.0.1 (default 7420; 0: any free one)")
+    gui.add_argument("--no-browser", action="store_true", help="only print the URL")
+    gui.add_argument("--connect-timeout", type=float, default=30.0, metavar="S", help="how long to wait for each socket (default 30 s)")
     return parser
 
 
@@ -161,7 +167,35 @@ def _run(args):
             raise UsageError(f"{args.network}: the network does not load:\n{error}")
         sys.stdout.write(show_json(network) if args.format == "json" else show_text(network))
         return EXIT_OK
+    if args.command == "gui":
+        return _gui(args)
     return _simulate(args)
+
+
+def _gui(args):
+    from .gui import Workspace, serve  # the library never imports the GUI
+
+    setup = load_setup(args.file) if args.file else SimulationSetup(())
+    if args.manifest:
+        setup = SimulationSetup((*setup.ecus, *(SetupEcu(os.path.abspath(m)) for m in args.manifest)), *_rest(setup))
+    if args.network is not None:
+        setup = setup.with_network(args.network, args.value)
+    workspace = Workspace(setup, file=args.file, connect_timeout=args.connect_timeout)
+    if threading.current_thread() is threading.main_thread():
+        signal.signal(signal.SIGTERM, _interrupt)  # stops like Ctrl-C: the Simulation is stopped on the way out
+    try:
+        serve(workspace, args.port, open_browser=not args.no_browser)
+    except OSError as error:
+        raise UsageError(f"cannot serve on 127.0.0.1:{args.port}: {error.strerror or error} (choose another with --port)")
+    return EXIT_OK
+
+
+def _interrupt(*_):
+    raise KeyboardInterrupt
+
+
+def _rest(setup):
+    return setup.network_file, setup.network_value, setup.rest_of_bus
 
 
 def main(argv=None):
