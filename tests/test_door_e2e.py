@@ -16,7 +16,7 @@ import time
 
 import pytest
 
-from conftest import DOOR_STAR, OPENEAC_DIR
+from conftest import DOOR_STAR, OPENEAC_DIR, write_manifest
 from netsim import Ecu, RestOfBus, decode, load_network
 
 DOOR_DIR = os.path.join(OPENEAC_DIR, "testbed", "build", "mps2-an386", "apps", "door")
@@ -47,53 +47,51 @@ def door_command():
     return [TOOLS_DEV, DOOR_RUN]
 
 
-class Console:
-    def __init__(self, process):
+class Lines:
+    def __init__(self, stream):
         self.lines = []
-        threading.Thread(target=self._read, args=(process,), daemon=True).start()
+        threading.Thread(target=self._read, args=(stream,), daemon=True).start()
 
-    def _read(self, process):
-        for line in process.stdout:
+    def _read(self, stream):
+        for line in stream:
             self.lines.append(line.rstrip("\r\n"))
 
 
-def test_netsim_rest_of_bus_plays_the_bcm_around_the_door():
-    if os.path.exists(SOCKET):
-        os.unlink(SOCKET)
-    door = subprocess.Popen(door_command(), cwd=OPENEAC_DIR, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    console = Console(door)
+def test_netsim_starts_the_door_from_its_manifest_and_plays_the_bcm(tmp_path):
+    """The manifest's command runs from its folder (outside openEaC: tools/dev
+    then runs it from openEaC's root, in the container)."""
+    manifest = write_manifest(tmp_path, {"Body": SOCKET}, network=DOOR_STAR, command=door_command())
     netsim = subprocess.Popen(
-        [sys.executable, "-m", "netsim.cli", "rest-of-bus", "--network", DOOR_STAR, "--ecu", "Door",
-         "--channel", f"Body={SOCKET}", "--format", "jsonl"],
+        [sys.executable, "-m", "netsim.cli", "rest-of-bus", "--manifest", manifest, "--format", "jsonl", "--connect-timeout", "60"],
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
     )
+    err = Lines(netsim.stderr)
     try:
-        deadline = time.monotonic() + 60
-        while not any(line.startswith("LockRequest") for line in console.lines) and time.monotonic() < deadline:
+        deadline = time.monotonic() + 90
+        while not any(line.startswith("door| LockRequest") for line in err.lines) and time.monotonic() < deadline:
             time.sleep(0.1)
         time.sleep(1.5)  # more than the 200 ms timeout, many times over
         netsim.send_signal(signal.SIGTERM)
-        out, err = netsim.communicate(timeout=10)
+        out = netsim.stdout.read()
+        netsim.wait(timeout=30)
     finally:
         if netsim.poll() is None:
             netsim.kill()
-        door.terminate()
-        try:
-            door.wait(timeout=20)
-        except subprocess.TimeoutExpired:
-            door.kill()
-    assert netsim.returncode == 0, err
-    assert "Bus Channel Body: controller 0, protocol version 2" in err
+    time.sleep(0.1)
+    log = "\n".join(err.lines)
+    assert netsim.returncode == 0, log
+    assert "netsim: Bus Channel Body: controller 0, protocol version 2" in err.lines, log
     entries = [json.loads(line) for line in out.splitlines()]
     status = [e for e in entries if e["dir"] == "rx" and e["name"] == "DoorStatus"]
-    assert len(status) >= 10, err
+    assert len(status) >= 10, log
     assert status[0]["signals"] == {"DoorOpen": 0, "DoorLocked": 1, "DoorAngle": 0x123, "DoorTemp": 21}
     periods = [b["time_us"] - a["time_us"] for a, b in zip(status, status[1:])]
     assert all(abs(p - PERIOD_US) <= TOLERANCE_US for p in periods), periods
     assert all(e["problem"] is None for e in entries if e["dir"] == "rx")
     assert any(e["dir"] == "tx" and e["name"] == "BcmCommand" for e in entries)
-    lock = [line for line in console.lines if line.startswith("LockRequest")]
-    assert lock and "LockRequest lost" not in lock[: len(lock) - 1], console.lines  # the last may follow netsim's stop
+    lock = [line for line in err.lines if line.startswith("door| LockRequest")]
+    assert lock and "door| LockRequest lost" not in lock[: len(lock) - 1], log  # the last may follow netsim's stop
+    assert not os.path.exists(SOCKET)
 
 
 def next_status(door):

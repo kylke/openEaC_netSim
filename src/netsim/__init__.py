@@ -6,6 +6,7 @@ Trace."""
 from .channel import PROTOCOL_VERSION, BusChannel, Frame, ProtocolError
 from .codec import decode, encode, physical, raw
 from .ecu import Ecu
+from .manifest import EcuManifest, ManifestError, load_manifest
 from .network import Network, NetworkError, load_network
 from .rest_of_bus import RestOfBus
 from .trace import Trace
@@ -13,7 +14,9 @@ from .trace import Trace
 __all__ = [
     "BusChannel",
     "Ecu",
+    "EcuManifest",
     "Frame",
+    "ManifestError",
     "Network",
     "NetworkError",
     "PROTOCOL_VERSION",
@@ -22,6 +25,7 @@ __all__ = [
     "Trace",
     "decode",
     "encode",
+    "load_manifest",
     "load_network",
     "physical",
     "raw",

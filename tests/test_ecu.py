@@ -44,3 +44,14 @@ def test_drain_ignores_older_lines(ecu):
     ecu.drain_console()
     with pytest.raises(AssertionError):
         ecu.wait_console(r"^A", timeout=0.1)
+
+
+def test_on_console_sees_each_line():
+    seen = []
+    script = "for line in ['A 1', 'B']:\n    print(line, flush=True)\n"
+    with Ecu([sys.executable, "-c", script], {}, on_console=seen.append) as ecu:
+        ecu.process.wait(10)
+        deadline = time.monotonic() + 5
+        while len(seen) < 2 and time.monotonic() < deadline:
+            time.sleep(0.01)
+    assert seen == ["A 1", "B"]
