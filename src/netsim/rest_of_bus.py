@@ -17,16 +17,18 @@ def next_due(due, period, now):
 
 
 class RestOfBus:
-    """Sends every Frame that an ECU other than `ecu` sends on the buses in
-    channels (bus name -> BusChannel): periodic and mixed Frames every period_ms,
+    """Sends every Frame that an ECU other than `ecu` (an ECU name, or a set of
+    them: the ECUs under test) sends on the buses in channels (bus name ->
+    BusChannel, or anything with its send()): periodic and mixed Frames every period_ms,
     starting at once; on-change Frames once at start, with their Signals' initial
     values; on-change and mixed Frames again when a Signal changes value (set())."""
 
     def __init__(self, network, ecu, channels):
         self.network = network
         self.ecu = ecu
+        self.ecus = {ecu} if isinstance(ecu, str) else set(ecu)
         self.channels = channels
-        self.frames = [f for f in network.frames.values() if f["sender"] != ecu and f["bus"] in channels]
+        self.frames = [f for f in network.frames.values() if f["sender"] not in self.ecus and f["bus"] in channels]
         self.values = {s["name"]: s["init"] for f in self.frames for s in f["pdu"]["signals"]}
         self.silent = set()  # ECU names
         self._lock = threading.Lock()

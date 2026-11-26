@@ -101,9 +101,13 @@ class BusChannel:
     end of a record and is dropped, and the channel asks for a hello. When
     nothing comes at first, the channel asks for a hello too (start())."""
 
-    def __init__(self, path, connect_timeout=5.0, on_received=None, on_sent=None):
+    def __init__(self, path, connect_timeout=5.0, on_received=None, on_sent=None, alive=None, queue_received=True):
         """on_received, on_sent: listeners given here see every frame, from the
-        first one (listen() may come after frames were read)."""
+        first one (listen() may come after frames were read). alive: called
+        while connecting; when it returns false (the ECU side's process died),
+        connecting stops with a ConnectionError. queue_received: keep received
+        frames for receive(); a client that only listens passes False, so that
+        nothing piles up."""
         deadline = time.monotonic() + connect_timeout
         while True:
             self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -112,9 +116,12 @@ class BusChannel:
                 break
             except OSError:
                 self.sock.close()
+                if alive is not None and not alive():
+                    raise ConnectionError(f"{path}: the ECU side ended before serving its socket")
                 if time.monotonic() > deadline:
                     raise
                 time.sleep(0.02)
+        self._queue_received = queue_received
         self.path = path
         self.hello = None  # (protocol_version, controller_id)
         self.joined_running = False  # its first record was not a hello: the ECU was already running
@@ -165,7 +172,8 @@ class BusChannel:
         elif isinstance(record, Frame):
             for listener in list(self._listeners):
                 listener(record)
-            self._records.put(record)
+            if self._queue_received:
+                self._records.put(record)
         if raw:
             self._started.set()
 

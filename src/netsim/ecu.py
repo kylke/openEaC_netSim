@@ -17,14 +17,19 @@ class Ecu:
     connected to that bus, in the order of the controllers (the emulator serves
     them in that order). Optional listeners, called on reader threads:
     on_received(bus, frame) and on_sent(bus, frame) for each channel's Frames,
-    attached before anything is read; on_console(line) for each console line."""
+    attached before anything is read; on_console(line) for each console line.
+    queue_received=False: the channels keep no frames for receive() (a client
+    that only listens). Connecting gives up as soon as the command exits."""
 
-    def __init__(self, command, channels, connect_timeout=5.0, cwd=None, on_received=None, on_sent=None, on_console=None):
+    def __init__(
+        self, command, channels, connect_timeout=5.0, cwd=None, on_received=None, on_sent=None, on_console=None, queue_received=True
+    ):
         self.command = [command] if isinstance(command, (str, os.PathLike)) else list(command)
         self.channel_paths = dict(channels)
         self.connect_timeout = connect_timeout
         self.cwd = cwd
         self.on_received, self.on_sent, self.on_console = on_received, on_sent, on_console
+        self.queue_received = queue_received
         self.channels = {}
         self.console = []
         self._lines = queue.Queue()
@@ -46,7 +51,9 @@ class Ecu:
                     listeners["on_received"] = lambda frame, bus=bus: self.on_received(bus, frame)
                 if self.on_sent is not None:
                     listeners["on_sent"] = lambda frame, bus=bus: self.on_sent(bus, frame)
-                self.channels[bus] = BusChannel(path, self.connect_timeout, **listeners)
+                self.channels[bus] = BusChannel(
+                    path, self.connect_timeout, alive=lambda: self.process.poll() is None, queue_received=self.queue_received, **listeners
+                )
             for channel in self.channels.values():
                 channel.expect_hello()
         except BaseException:

@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 """The netsim command, run in-process against a fake ECU side."""
 import json
+import os
+import sys
 import threading
 import time
 
 import pytest
-
-import sys
 
 from conftest import BODY_STAR, DOOR_STAR, frame_bytes, hello, needs_openeac, write_manifest
 from netsim.cli import main
@@ -67,10 +67,10 @@ def test_a_bad_manifest_is_a_usage_error(tmp_path, capsys):
     assert "format 'netsim-ecu/9' is not known" in capsys.readouterr().err
 
 
-def test_one_ecu_under_test_for_now(tmp_path, capsys):
+def test_an_ecu_under_test_twice(tmp_path, capsys):
     door = write_manifest(tmp_path, {"Body": "/nowhere"})
     assert main(["trace", "--network", BODY_STAR, "--manifest", door, "--manifest", door]) == 2
-    assert "one ECU under test for now" in capsys.readouterr().err
+    assert "ECU `Door` is under test twice" in capsys.readouterr().err
 
 
 def test_the_network_comes_from_the_manifest(ecu_side, tmp_path, capsys):
@@ -233,3 +233,35 @@ def test_a_channel_closed_at_once_is_only_reported_closed(ecu_side, tmp_path, ca
     err = capsys.readouterr().err
     assert "Bus Channel Body closed" in err
     assert "joined" not in err and "assuming" not in err
+
+
+def test_save_then_run_the_simulation(ecu_side, tmp_path, capsys):
+    side = ecu_side()
+    door = write_manifest(tmp_path, {"Body": side.path})
+    saved = tmp_path / "door.sim.json"
+    thread, result = run_in_thread(["rest-of-bus", "--network", DOOR_STAR, "--manifest", door, "--save", str(saved), "--quiet"])
+    side.send(hello())
+    time.sleep(0.1)
+    side.close()
+    thread.join(5)
+    assert result["code"] == 0
+    assert json.loads(saved.read_text())["ecus"] == [{"manifest": "door.ecu.json", "attach": False}]
+    assert f"saved the Simulation in {saved}" in capsys.readouterr().err
+
+    os.unlink(side.path)
+    again = ecu_side()
+    thread, result = run_in_thread(["run", str(saved), "--format", "jsonl"])
+    again.send(hello())
+    again.send(frame_bytes(0x120, bytes.fromhex("0201231500000000"), time_us=5))
+    time.sleep(0.12)
+    again.close()
+    thread.join(5)
+    assert result["code"] == 0
+    entries = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert {(e["dir"], e["name"]) for e in entries} == {("rx", "DoorStatus"), ("tx", "BcmCommand")}
+    assert again.frames()
+
+
+def test_run_a_missing_simulation_file(tmp_path, capsys):
+    assert main(["run", str(tmp_path / "none.sim.json")]) == 2
+    assert "No such file" in capsys.readouterr().err
