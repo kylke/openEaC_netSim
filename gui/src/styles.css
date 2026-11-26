@@ -238,9 +238,13 @@ h2 {
 
 .main {
   display: grid;
-  grid-template-rows: 1fr 190px;
+  grid-template-rows: minmax(0, 1fr) 190px;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
+}
+.main > * {
+  min-width: 0; /* a long console line scrolls in its panel, never widens the page */
 }
 .trace {
   display: flex;

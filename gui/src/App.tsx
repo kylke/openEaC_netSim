@@ -8,13 +8,13 @@ import { EcuList } from "./components/EcuList";
 import { FilePicker, type PickerRequest } from "./components/FilePicker";
 import { LogPanel } from "./components/LogPanel";
 import { TraceView } from "./components/TraceView";
-import { apply, connected, type Held } from "./events";
+import { apply, connected, NOTHING, type Held } from "./events";
 import { TraceStore } from "./trace";
 
 const trace = new TraceStore();
 
 export function App() {
-  const [held, setHeld] = useState<Held>({ state: null, consoles: {}, notes: [] });
+  const [held, setHeld] = useState<Held>(NOTHING);
   const heldRef = useRef(held);
   const [up, setUp] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -50,6 +50,13 @@ export function App() {
     return <div className="loading">{up ? "Loading…" : "Connecting to netsim…"}</div>;
   }
   const simulation = state.simulation?.state ?? "stopped";
+  const saveAs = () =>
+    setPicker({
+      title: "Save the Simulation as",
+      kinds: ["simulation"],
+      save: state.file ? state.file.split("/").pop() : "simulation.sim.json",
+      onPick: (p) => run(() => api.save(p)),
+    });
   const running = state.running;
 
   return (
@@ -68,15 +75,11 @@ export function App() {
         <button disabled={running} onClick={() => setPicker({ title: "Open a Simulation file", kinds: ["simulation"], onPick: (p) => run(() => api.open(p)) })}>
           Open…
         </button>
-        <button
-          onClick={() =>
-            state.file
-              ? run(() => api.save())
-              : setPicker({ title: "Save the Simulation as", kinds: ["simulation"], save: "door.sim.json", onPick: (p) => run(() => api.save(p)) })
-          }
-          disabled={state.setup.ecus.length === 0}
-        >
+        <button onClick={() => (state.file ? run(() => api.save()) : saveAs())} disabled={state.setup.ecus.length === 0}>
           Save
+        </button>
+        <button onClick={saveAs} disabled={state.setup.ecus.length === 0}>
+          Save as…
         </button>
         {running ? (
           <button className="primary stop" onClick={() => run(api.stop)} disabled={simulation === "stopping"}>
@@ -99,7 +102,7 @@ export function App() {
       <div className="body">
         <EcuList state={state} run={run} pick={setPicker} />
         <main className="main">
-          <TraceView trace={trace} units={state.network?.units ?? {}} exportUrl={api.exportUrl()} />
+          <TraceView trace={trace} units={state.network?.units ?? {}} />
           <LogPanel consoles={held.consoles} notes={held.notes} />
         </main>
       </div>

@@ -9,6 +9,7 @@ export class TraceStore {
   private items: Entry[] = [];
   private listeners = new Set<() => void>();
   version = 0;
+  generation = 0; // bumped by clear(): a paused view of an older generation is gone
 
   constructor(readonly max = MAX_ENTRIES) {}
 
@@ -26,6 +27,7 @@ export class TraceStore {
 
   clear(): void {
     this.items = [];
+    this.generation++;
     this.changed();
   }
 
@@ -77,10 +79,16 @@ export function numberText(value: number | string): string {
   return String(Number(value.toPrecision(10)));
 }
 
-/** ECU time for rx (the one to judge its periods in), host time for tx. */
+/** ECU time for rx (the one to judge its periods in), host time for tx and
+ * for an rx Frame without ECU time: labelled as such. */
 export function timeText(e: Entry): { clock: "ecu" | "host"; text: string } {
-  const us = e.dir === "rx" && e.time_us !== null ? e.time_us : e.host_us;
-  return { clock: e.dir === "rx" ? "ecu" : "host", text: (us / 1e6).toFixed(6) };
+  const ecu = e.dir === "rx" && e.time_us !== null;
+  return { clock: ecu ? "ecu" : "host", text: ((ecu ? e.time_us! : e.host_us) / 1e6).toFixed(6) };
+}
+
+/** The Trace shown, as netsim's --format jsonl writes it. */
+export function jsonLines(entries: readonly Entry[]): string {
+  return entries.map((e) => JSON.stringify(e) + "\n").join("");
 }
 
 export function signalsText(e: Entry, units: Record<string, string>): string {

@@ -34,7 +34,6 @@ export const api = {
   start: () => call("POST", "/api/start", {}),
   stop: () => call("POST", "/api/stop", {}),
   browse: (path: string) => call("GET", `/api/browse?path=${encodeURIComponent(path)}`) as unknown as Promise<Listing>,
-  exportUrl: () => `/api/trace.jsonl?token=${encodeURIComponent(token)}`,
 };
 
 /** Server-Sent Events: the Workspace's state, then batches of events. The

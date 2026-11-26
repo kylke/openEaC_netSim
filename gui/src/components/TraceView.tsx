@@ -3,7 +3,7 @@
 // filters, pause, follow and export, and the details of the selected Frame.
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { filtered, idText, NO_FILTER, numberText, signalsText, timeText, type Filter, type TraceStore } from "../trace";
+import { filtered, idText, jsonLines, NO_FILTER, numberText, signalsText, timeText, type Filter, type TraceStore } from "../trace";
 import type { Entry } from "../types";
 
 const ROW = 24;
@@ -11,20 +11,30 @@ const ROW = 24;
 interface Props {
   trace: TraceStore;
   units: Record<string, string>;
-  exportUrl: string;
 }
 
-export function TraceView({ trace, units, exportUrl }: Props) {
+function download(name: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: "application/x-ndjson" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+export function TraceView({ trace, units }: Props) {
   const version = useSyncExternalStore(trace.subscribe, trace.getVersion);
   const [filter, setFilter] = useState<Filter>(NO_FILTER);
-  const [paused, setPaused] = useState<readonly Entry[] | null>(null);
+  const [paused, setPaused] = useState<{ entries: readonly Entry[]; generation: number } | null>(null);
   const [follow, setFollow] = useState(true);
   const [selected, setSelected] = useState<Entry | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
 
-  const source = paused ?? trace.entries;
+  // A Clear, or a new Simulation, ends a pause: what it showed is gone.
+  const live = paused === null || paused.generation !== trace.generation;
+  const source = live ? trace.entries : paused.entries;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const rows = useMemo(() => filtered(source, filter), [source, filter, paused === null ? version : 0]);
+  const rows = useMemo(() => filtered(source, filter), [source, filter, live ? version : 0]);
 
   const virtualizer = useVirtualizer({ count: rows.length, getScrollElement: () => scroller.current, estimateSize: () => ROW, overscan: 30 });
 
@@ -61,14 +71,16 @@ export function TraceView({ trace, units, exportUrl }: Props) {
           {rows.length.toLocaleString()}
           {rows.length !== source.length && ` of ${source.length.toLocaleString()}`} Frames
         </span>
-        <button onClick={() => setPaused(paused ? null : trace.entries.slice())}>{paused ? "Resume" : "Pause"}</button>
+        <button onClick={() => setPaused(live ? { entries: trace.entries.slice(), generation: trace.generation } : null)}>{live ? "Pause" : "Resume"}</button>
         <button onClick={() => setFollow(true)} disabled={follow}>
           Follow
         </button>
-        <button onClick={() => trace.clear()}>Clear</button>
-        <a className="button" href={exportUrl} download="trace.jsonl">
+        <button onClick={() => trace.clear()} title="Clears this view; netsim keeps its history for other browsers">
+          Clear
+        </button>
+        <button onClick={() => download("trace.jsonl", jsonLines(rows))} disabled={rows.length === 0} title="The Frames shown, as JSON lines (--format jsonl)">
           Export
-        </a>
+        </button>
       </div>
       <div className="trace-head row-grid" role="row">
         <span>time (s)</span>

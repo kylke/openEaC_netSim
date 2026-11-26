@@ -12,10 +12,12 @@ export function LogPanel({ consoles, notes }: Props) {
   const [tab, setTab] = useState("notes");
   const current = tabs.includes(tab) ? tab : "notes";
   const lines = current === "notes" ? notes.map((n) => n.text) : consoles[current];
-  const end = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLPreElement>(null);
+  const atBottom = useRef(true); // a reader scrolled up stays where they are
   useEffect(() => {
-    end.current?.scrollIntoView({ block: "end" }); // braces: scroll methods may return a Promise, which is no cleanup
-  }, [lines.length, current]);
+    const el = box.current;
+    if (el && atBottom.current) el.scrollTop = el.scrollHeight;
+  }, [lines, current]);
 
   return (
     <section className="log">
@@ -26,9 +28,15 @@ export function LogPanel({ consoles, notes }: Props) {
           </button>
         ))}
       </div>
-      <pre className="log-lines">
+      <pre
+        className="log-lines"
+        ref={box}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          atBottom.current = el.scrollTop + el.clientHeight >= el.scrollHeight - 20;
+        }}
+      >
         {lines.join("\n")}
-        <div ref={end} />
       </pre>
     </section>
   );

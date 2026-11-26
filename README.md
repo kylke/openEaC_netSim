@@ -64,7 +64,7 @@ serves the GUI on `127.0.0.1` and opens it in the browser (adr/0003). It prints 
 
 The GUI has three parts:
 - **Left: the ECUs under test.** Add one with its ECU Manifest, picked from the machine netsim runs on. Each shows its state (starting, running, failed, closed, exited) and why it ended. You also choose the network (by default, the one the manifests name) and whether netsim plays the Rest of Bus.
-- **Middle: the Trace.** It's a table that only draws the rows on screen, so it keeps up with a busy bus. It holds the last 100,000 Frames, in ECU time for `rx` and host time for `tx`. You can filter it by Frame, id, Signal, ECU or problem, pause it, follow the newest Frames, and export it as `trace.jsonl`. Clicking a Frame shows its Signals, raw and physical.
+- **Middle: the Trace.** It's a table that only draws the rows on screen, so it keeps up with a busy bus. It holds the last 100,000 Frames, in ECU time for `rx` and host time for `tx`. You can filter it by Frame, id, Signal, ECU or problem, pause it, follow the newest Frames, and export the Frames shown as `trace.jsonl` (the API also serves everything netsim kept, at `/api/trace.jsonl`). Clicking a Frame shows its Signals, raw and physical.
 - **Bottom: notes and consoles.** netsim's notes, and each ECU's console.
 
 Open and Save use Simulation files (`*.sim.json`, as `netsim run` reads them).

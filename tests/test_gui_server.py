@@ -474,3 +474,12 @@ def test_the_built_front_end_is_served():
             assert client.request("GET", asset.decode(), token=None)[0] == 200
     finally:
         server.close()
+
+
+def test_a_browser_back_from_another_netsim_is_reset_first(gui):
+    """It sends the Last-Event-ID of a netsim that went further than this one."""
+    stream = gui.events(after=10_000)
+    stream.wait(lambda s: len(s.events) >= 2)
+    assert stream.events[0][0] == "state"
+    assert stream.events[1] == ("batch", [{"seq": 0, "type": "reset"}])
+    stream.close()

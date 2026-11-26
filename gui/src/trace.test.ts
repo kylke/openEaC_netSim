@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from "vitest";
-import { filtered, idText, matches, NO_FILTER, numberText, signalsText, timeText, TraceStore } from "./trace";
+import { filtered, idText, jsonLines, matches, NO_FILTER, numberText, signalsText, timeText, TraceStore } from "./trace";
 import type { Entry } from "./types";
 
 function entry(fields: Partial<Entry> = {}): Entry {
@@ -28,6 +28,13 @@ describe("TraceStore", () => {
     expect(store.entries.length).toBeLessThanOrEqual(110);
     expect(store.entries.at(-1)!.host_us).toBe(249);
     expect(store.entries[0].host_us).toBe(250 - store.entries.length);
+  });
+
+  it("clear starts a new generation", () => {
+    const store = new TraceStore();
+    store.add([entry()]);
+    store.clear();
+    expect(store.generation).toBe(1);
   });
 
   it("tells its listeners, and bumps its version", () => {
@@ -75,6 +82,7 @@ describe("cells", () => {
   it("times: ECU time for rx, host time for tx", () => {
     expect(timeText(entry())).toEqual({ clock: "ecu", text: "0.100000" });
     expect(timeText(entry({ dir: "tx", time_us: null, host_us: 50000 }))).toEqual({ clock: "host", text: "0.050000" });
+    expect(timeText(entry({ time_us: null, host_us: 7000 }))).toEqual({ clock: "host", text: "0.007000" }); // never called ECU time
   });
 
   it("physical values without float noise, with their units", () => {
@@ -83,5 +91,12 @@ describe("cells", () => {
     expect(numberText("closed")).toBe("closed");
     expect(signalsText(entry(), { DoorTemp: "degC" })).toBe("DoorOpen=closed  DoorLocked=1  DoorTemp=21 degC");
     expect(signalsText(entry({ name: null, data: "ab" }), {})).toBe("ab");
+  });
+});
+
+describe("export", () => {
+  it("writes JSON lines, as --format jsonl", () => {
+    const text = jsonLines([entry(), entry({ id: 0x121 })]);
+    expect(text.split("\n").filter(Boolean).map((l) => JSON.parse(l).id)).toEqual([0x120, 0x121]);
   });
 });

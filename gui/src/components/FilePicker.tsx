@@ -38,7 +38,7 @@ export function FilePicker({ request, onClose }: { request: PickerRequest; onClo
   const [value, setValue] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  const go = (folder: string) =>
+  const go = (folder: string, fallback = false): Promise<void> =>
     api
       .browse(folder)
       .then((l) => {
@@ -47,10 +47,10 @@ export function FilePicker({ request, onClose }: { request: PickerRequest; onClo
         setError(null);
         remember(l.path);
       })
-      .catch((e) => setError(String(e.message ?? e)));
+      .catch((e) => (fallback ? go("") : setError(String(e.message ?? e))));
 
   useEffect(() => {
-    go(path);
+    go(path, path !== ""); // a remembered folder that is gone: the folder netsim runs in
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
