@@ -8,10 +8,12 @@ openEaC's Black-box Tests use netsim: what `openEaC/testbed/blackbox/tests/` cal
 
 ```
 src/netsim/   channel (Bus Channel protocol v1, v2), codec (Signals <-> bytes), network (Starlark networks),
-              manifest (ECU Manifests), rest_of_bus, trace, show, ecu (runs an ECU Application), cli (the netsim command)
+              manifest (ECU Manifests), simulation (the core every front end drives: ECUs under test, a router
+              per bus, the Rest of Bus, events; Simulation files), rest_of_bus, trace, show,
+              ecu (runs an ECU Application), cli (the netsim command, a front end of simulation)
 tests/        pytest; conftest.py finds openEaC and holds a fake ECU side (Unix socket server)
 spec/         bus-channel.md: openEaC's, copied verbatim (tests/test_spec_copy.py checks it);
-              ecu-manifest.md: this repository's (adr/0002)
+              ecu-manifest.md, simulation-file.md: this repository's (adr/0002)
 examples/     ECU Manifests written by hand (openEaC's build does not write them yet)
 adr/          decisions (0001: Python, networks read by path with starlark-rust; 0002: the ECU Manifest)
 ```
@@ -27,7 +29,8 @@ uv run netsim show --network ../openEaC/testbed/networks/oem/body.star
 ## Rules
 
 - Never copy or reimplement openEaC's `network.star`: networks are evaluated from their file's path (adr/0001). The one exception is `codec.signal_bits`, checked against the original by `tests/test_codec.py`.
-- `spec/ecu-manifest.md` is ours: change `src/netsim/manifest.py` and its tests with it, and a new format version for any change an older reader would misread.
+- Front ends (the CLI, the GUI) only drive a `Simulation` and listen to its events: no channel, decoding or Rest of Bus logic of their own.
+- `spec/ecu-manifest.md` and `spec/simulation-file.md` are ours: change their reader (`manifest.py`, `simulation.py`) and its tests with them, and a new format version for any change an older reader would misread.
 - `spec/bus-channel.md` is never edited here. When openEaC's changes, copy it again under the same header.
 - Judge an ECU's periods and timeouts in ECU time (`time_us`), never in arrival time.
 - One client per Bus Channel: anything that must see a channel goes through the one connection (the Trace is printed by `rest-of-bus` for that reason).

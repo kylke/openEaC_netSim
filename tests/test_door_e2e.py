@@ -80,7 +80,7 @@ def test_netsim_starts_the_door_from_its_manifest_and_plays_the_bcm(tmp_path):
     time.sleep(0.1)
     log = "\n".join(err.lines)
     assert netsim.returncode == 0, log
-    assert "netsim: Bus Channel Body: controller 0, protocol version 2" in err.lines, log
+    assert "netsim: door: Bus Channel Body: controller 0, protocol version 2" in err.lines, log
     entries = [json.loads(line) for line in out.splitlines()]
     status = [e for e in entries if e["dir"] == "rx" and e["name"] == "DoorStatus"]
     assert len(status) >= 10, log

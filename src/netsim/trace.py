@@ -44,8 +44,10 @@ class Trace:
     def sent(self, bus, frame):
         self._write("tx", bus, frame)
 
-    def entry(self, direction, bus, frame):
-        """The fields of one line of the Trace."""
+    def entry(self, direction, bus, frame, ecu=None):
+        """The fields of one line of the Trace. ecu: the ECU under test that sent
+        an rx Frame (default: the Trace's)."""
+        ecu = ecu if ecu is not None else self.ecu
         f = None if frame.extended else self.network.frame_by_id(bus, frame.can_id)
         problem = None
         values = {}
@@ -54,12 +56,13 @@ class Trace:
         else:
             if len(frame.data) != f["length"]:
                 problem = f"length {len(frame.data)}, expected {f['length']}"
-            if direction == "rx" and self.ecu is not None and f["sender"] != self.ecu:
+            if direction == "rx" and ecu is not None and f["sender"] != ecu:
                 problem = (problem + "; " if problem else "") + f"sent by {f['sender']} in the network"
             values = decode(f, frame.data)
         return {
             "dir": direction,
             "bus": bus,
+            "ecu": ecu if direction == "rx" else None,
             "id": frame.can_id,
             "extended": frame.extended,
             "name": f["name"] if f is not None else None,
