@@ -288,3 +288,163 @@ def test_the_library_never_imports_the_gui():
 
     code = "import sys, netsim, netsim.cli; print('netsim.gui' in sys.modules)"
     assert subprocess.run([sys.executable, "-c", code], capture_output=True, text=True).stdout.strip() == "False"
+
+
+# What the review of #8 found
+
+
+def test_listeners_get_events_in_seq_order_from_several_threads():
+    workspace = Workspace()
+    seen = []
+
+    def slow_on_odd(event):  # widens the moment between numbering an event and delivering it
+        if event["seq"] % 2:
+            time.sleep(0.0005)
+        seen.append(event["seq"])
+
+    workspace.subscribe(slow_on_odd)
+    barrier = threading.Barrier(8)
+
+    def emit():
+        barrier.wait()
+        for _ in range(300):
+            workspace._emit({"type": "note", "application": None, "text": "x"})
+
+    threads = [threading.Thread(target=emit) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert seen == sorted(seen) and len(seen) == 2400
+
+
+SLOW_ECU = """
+import os, socket, sys, time
+open("pid", "w").write(str(os.getpid()))
+time.sleep(0.5)  # slow to serve its socket
+server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+server.bind("door.sock")
+server.listen(1)
+client, _ = server.accept()
+client.sendall(bytes([0x01, 0x01, 0x02, 0x02, 0x00]))  # hello: version 2, controller 0
+time.sleep(30)
+"""
+
+
+def _alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+@needs_openeac
+def test_stop_right_after_start_stops_the_simulation(tmp_path):
+    import sys
+
+    (tmp_path / "slow.py").write_text(SLOW_ECU)
+    manifest = write_manifest(tmp_path, {"Body": "door.sock"}, network=DOOR_STAR, command=[sys.executable, "slow.py"])
+    workspace = Workspace(connect_timeout=10)
+    workspace.add_ecu(manifest)
+    workspace.start()
+    with pytest.raises(Exception, match="already running"):
+        workspace.start()  # a second click does not make a second Simulation
+    deadline = time.monotonic() + 5
+    while not (tmp_path / "pid").exists():
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
+    workspace.stop()
+    workspace.close()
+    assert not workspace.running()
+    assert not _alive(int((tmp_path / "pid").read_text()))
+
+
+@needs_openeac
+def test_the_simulation_stops_once_no_ecu_under_test_runs(gui, tmp_path, ecu_side):
+    side = ecu_side()
+    gui.ok("POST", "/api/ecus", {"manifest": write_manifest(tmp_path, {"Body": side.path}, network=DOOR_STAR)})
+    gui.ok("POST", "/api/start")
+    side.send(hello())
+    deadline = time.monotonic() + 5
+    while gui.ok("GET", "/api/state")["simulation"]["state"] != "running":
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+    side.close()
+    while gui.ok("GET", "/api/state")["running"]:
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+    state = gui.ok("GET", "/api/state")
+    assert state["simulation"]["state"] == "stopped" and state["simulation"]["ecus"][0]["state"] == "closed"
+    gui.ok("PUT", "/api/rest-of-bus", {"enabled": False})  # editing works again
+
+
+def test_a_reused_connection_survives_a_body_that_was_not_needed(gui):
+    connection = http.client.HTTPConnection("127.0.0.1", gui.port, timeout=5)
+    headers = {"X-Netsim-Token": "secret", "Content-Type": "application/json"}
+    statuses = []
+    for method, path, body, token in (
+        ("POST", "/api/stop", "{}", "secret"),  # a route that reads no body
+        ("DELETE", "/api/ecus/0", '{"x": 1}', "secret"),  # an error before the body is looked at
+        ("POST", "/api/start", "{}", "wrong"),  # refused before the route
+    ):
+        connection.request(method, path, body=body, headers=headers | {"X-Netsim-Token": token})
+        response = connection.getresponse()
+        response.read()
+        statuses.append(response.status)
+    assert statuses == [200, 400, 401]
+    connection.request("GET", "/api/state", headers=headers)
+    assert connection.getresponse().status == 200
+    connection.close()
+
+
+@needs_openeac
+def test_a_browser_back_after_a_restart_starts_its_trace_anew(gui, tmp_path, ecu_side):
+    side = ecu_side()
+    gui.ok("POST", "/api/ecus", {"manifest": write_manifest(tmp_path, {"Body": side.path}, network=DOOR_STAR)})
+    gui.ok("PUT", "/api/rest-of-bus", {"enabled": False})
+    gui.ok("POST", "/api/start")
+    side.send(hello())
+    side.send(frame_bytes(0x120, bytes(8), time_us=1))
+    first = gui.events()
+    first.wait(lambda s: any(e["type"] == "trace" for e in s.all()))
+    seen = max(e["seq"] for e in first.all())
+    first.close()
+    gui.ok("POST", "/api/stop")
+    deadline = time.monotonic() + 5
+    while gui.ok("GET", "/api/state")["running"]:
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+    side.close()
+    os.unlink(side.path)
+    again_side = ecu_side()
+    gui.ok("POST", "/api/start")
+    again_side.send(hello())
+    again_side.send(frame_bytes(0x120, bytes(8), time_us=2))
+    again = gui.events(after=seen)
+    again.wait(lambda s: any(e["type"] == "trace" for e in s.all()))
+    kinds = [e["type"] for e in again.all()]
+    assert kinds.index("reset") < kinds.index("trace")
+    assert [e["entry"]["time_us"] for e in again.all() if e["type"] == "trace"] == [2]
+    again.close()
+
+
+def test_malformed_requests_get_an_answer(gui):
+    connection = http.client.HTTPConnection("127.0.0.1", gui.port, timeout=5)
+    connection.putrequest("POST", "/api/save")
+    for name, value in (("X-Netsim-Token", "secret"), ("Content-Type", "application/json"), ("Content-Length", "-1")):
+        connection.putheader(name, value)
+    connection.endheaders()
+    assert connection.getresponse().status == 400
+    connection.close()
+    assert gui.request("POST", "/api/save", {"path": 1})[0] == 400
+    assert gui.request("PUT", "/api/network", {"file": ["x"]})[0] == 400
+    assert gui.request("GET", "/api/browse?path=%00")[0] == 400
+    assert gui.request("GET", "/x%00y", token=None)[0] == 404
+
+
+@needs_openeac
+def test_the_network_gives_the_units_of_its_signals(gui, tmp_path):
+    gui.ok("POST", "/api/ecus", {"manifest": write_manifest(tmp_path, {"Body": "door.sock"}, network=DOOR_STAR)})
+    units = gui.ok("GET", "/api/state")["network"]["units"]
+    assert units["VehicleSpeed"] == "km/h" and units["DoorTemp"] == "degC" and "DoorOpen" not in units

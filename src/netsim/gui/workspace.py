@@ -37,6 +37,10 @@ class Workspace:
         self._preview = None  # the Simulation the setup makes (not started), or None
         self._problem = None  # why the setup makes none
         self._unsubscribe = None
+        self._active = False  # from start() until its Simulation has stopped
+        self._stop_requested = threading.Event()
+        self._runner = None  # the thread that starts, waits for and stops the Simulation
+        self.reset_seq = 0  # the seq of the last reset: a browser that saw less starts its Trace anew
         self._refresh()
 
     # Events
@@ -53,6 +57,9 @@ class Workspace:
         return unsubscribe
 
     def _emit(self, event):
+        # Listeners are called under the lock, so that they get events in seq
+        # order even when several threads emit (ECU readers, the Rest of Bus,
+        # HTTP requests). They must be quick: the server's only queue them.
         with self._lock:
             self._seq += 1
             event = {"seq": self._seq, **event}
@@ -60,9 +67,10 @@ class Workspace:
                 self.history.append(event)
             elif event["type"] == "note":
                 self.notes.append(event)
-            listeners = list(self._listeners)
-        for listener in listeners:
-            listener(event)
+            elif event["type"] == "reset":
+                self.reset_seq = self._seq
+            for listener in list(self._listeners):
+                listener(event)
 
     def _on_simulation(self, event):
         self._emit(event)
@@ -93,7 +101,9 @@ class Workspace:
             self._preview, self._problem = None, str(error)
 
     def running(self):
-        return self.simulation is not None and self.simulation.state != "stopped"
+        """True from start() until its Simulation has stopped (on stop(), or
+        once no ECU under test runs any more)."""
+        return self._active
 
     def state(self):
         with self._lock:
@@ -197,35 +207,63 @@ class Workspace:
     # Running
 
     def start(self):
-        """Starts a Simulation of the setup on a thread of its own; returns at once."""
+        """Starts a Simulation of the setup on a thread of its own and returns
+        at once. The thread stops it on stop(), or once no ECU under test runs
+        any more (as the CLI does)."""
         with self._lock:
-            if self.running():
+            if self._active:
                 raise WorkspaceError("the Simulation is already running")
             if self._problem is not None:
                 raise WorkspaceError(self._problem)
             simulation = self.setup.create(self.connect_timeout)
             if self._unsubscribe is not None:
                 self._unsubscribe()
+            self._active = True
+            self._stop_requested.clear()
             self.simulation = simulation
             self.history.clear()
             self.notes.clear()
             self._unsubscribe = simulation.subscribe(self._on_simulation)
             self._emit({"type": "reset"})  # browsers drop the Trace they hold
-        threading.Thread(target=simulation.start, daemon=True).start()
+            self._runner = threading.Thread(target=self._run, args=(simulation,), daemon=True)
+            self._runner.start()
+
+    def _run(self, simulation):
+        try:
+            if not self._stop_requested.is_set():
+                simulation.start()
+            while not self._stop_requested.is_set() and not simulation.wait(0.05):
+                pass
+        finally:
+            simulation.stop()
+            with self._lock:
+                self._active = False
+            self._emit_state()
 
     def stop(self):
-        simulation = self.simulation
-        if simulation is not None:
-            threading.Thread(target=simulation.stop, daemon=True).start()
+        """Stops the Simulation, also one still starting; returns at once."""
+        with self._lock:
+            if not self._active:
+                return
+            self._stop_requested.set()
+            self.simulation.abort()  # a start() in progress gives up
 
     def close(self):
         """Stops the Simulation and waits for it."""
-        if self.simulation is not None:
-            self.simulation.stop()
+        self.stop()
+        runner = self._runner
+        if runner is not None:
+            runner.join()
 
 
 def _network(network):
+    units = {}
+    for name, signal in network.signals.items():
+        c = signal["conversion"]
+        if c is not None and c["kind"] == "linear" and c["unit"]:
+            units[name] = c["unit"]
     return {
+        "units": units,
         "name": network.name,
         "contributors": list(network.contributors),
         "buses": list(network.buses),

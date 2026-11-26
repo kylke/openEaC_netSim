@@ -181,12 +181,16 @@ def _gui(args):
     if args.network is not None:
         setup = setup.with_network(args.network, args.value)
     workspace = Workspace(setup, file=args.file, connect_timeout=args.connect_timeout)
-    if threading.current_thread() is threading.main_thread():
-        signal.signal(signal.SIGTERM, _interrupt)  # stops like Ctrl-C: the Simulation is stopped on the way out
+    main_thread = threading.current_thread() is threading.main_thread()
+    # SIGTERM stops like Ctrl-C: the Simulation is stopped on the way out.
+    previous = signal.signal(signal.SIGTERM, _interrupt) if main_thread else None
     try:
         serve(workspace, args.port, open_browser=not args.no_browser)
     except OSError as error:
         raise UsageError(f"cannot serve on 127.0.0.1:{args.port}: {error.strerror or error} (choose another with --port)")
+    finally:
+        if main_thread:
+            signal.signal(signal.SIGTERM, previous)
     return EXIT_OK
 
 

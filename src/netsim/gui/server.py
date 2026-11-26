@@ -15,6 +15,7 @@ import queue
 import secrets
 import sys
 import threading
+import traceback
 import urllib.parse
 import webbrowser
 from http import HTTPStatus
@@ -119,14 +120,31 @@ class Handler(BaseHTTPRequestHandler):
         given = self.headers.get("X-Netsim-Token") or query.get("token", [""])[0]
         return hmac.compare_digest(given.encode(), self.server.token.encode())
 
+    def _read_body(self):
+        """Reads the request's body before anything is answered, so that a
+        reused connection never sees its rest as the next request. False when
+        it cannot be read (the connection is then closed)."""
+        self._raw = b""
+        text = self.headers.get("Content-Length")
+        if text is None:
+            return True
+        if not text.strip().isdigit():
+            self.close_connection = True
+            self._error(HTTPStatus.BAD_REQUEST, "bad Content-Length")
+            return False
+        length = int(text)
+        if length > MAX_BODY:
+            self.close_connection = True
+            self._error(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "body too large")
+            return False
+        self._raw = self.rfile.read(length)
+        return True
+
     def _body(self):
         if self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json":
             raise ApiError(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "send application/json")
-        length = int(self.headers.get("Content-Length") or 0)
-        if length > MAX_BODY:
-            raise ApiError(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "body too large")
         try:
-            data = json.loads(self.rfile.read(length) or b"{}")
+            data = json.loads(self._raw or b"{}")
         except json.JSONDecodeError as error:
             raise ApiError(HTTPStatus.BAD_REQUEST, f"not JSON: {error}")
         if not isinstance(data, dict):
@@ -154,7 +172,7 @@ class Handler(BaseHTTPRequestHandler):
         self._handle("DELETE")
 
     def _handle(self, method):
-        if not self._allowed():
+        if not self._read_body() or not self._allowed():
             return
         url = urllib.parse.urlsplit(self.path)
         query = urllib.parse.parse_qs(url.query)
@@ -179,6 +197,12 @@ class Handler(BaseHTTPRequestHandler):
             self._error(error.status, str(error))
         except ERRORS as error:
             self._error(HTTPStatus.BAD_REQUEST, str(error))
+        except (BrokenPipeError, ConnectionResetError):
+            self.close_connection = True
+        except Exception as error:  # a bug: answer, and say it on the terminal
+            traceback.print_exc()
+            self.close_connection = True
+            self._error(HTTPStatus.INTERNAL_SERVER_ERROR, f"{type(error).__name__}: {error}")
 
     def _api(self, method, path, query):
         ws = self.server.workspace
@@ -187,7 +211,10 @@ class Handler(BaseHTTPRequestHandler):
         if route == ("GET", "state"):
             return ws.state()
         if route == ("GET", "browse"):
-            return browse(query.get("path", [""])[0])
+            path = query.get("path", [""])[0]
+            if "\0" in path:
+                raise ApiError(HTTPStatus.BAD_REQUEST, "bad path")
+            return browse(path)
         if route == ("POST", "ecus") and len(parts) == 1:
             body = self._body()
             ws.add_ecu(_text(body, "manifest"), bool(body.get("attach", False)))
@@ -198,13 +225,13 @@ class Handler(BaseHTTPRequestHandler):
                 ws.set_attach(int(parts[1]), bool(self._body().get("attach")))
         elif route == ("PUT", "network"):
             body = self._body()
-            ws.set_network(body.get("file") or None, body.get("value") or None)
+            ws.set_network(_optional(body, "file"), _optional(body, "value"))
         elif route == ("PUT", "rest-of-bus"):
             ws.set_rest_of_bus(bool(self._body().get("enabled")))
         elif route == ("POST", "open"):
             ws.open(_text(self._body(), "path"))
         elif route == ("POST", "save"):
-            ws.save(self._body().get("path") or None)
+            ws.save(_optional(self._body(), "path"))
         elif route == ("POST", "start"):
             ws.start()
         elif route == ("POST", "stop"):
@@ -243,6 +270,9 @@ class Handler(BaseHTTPRequestHandler):
             if state["seq"] < after:  # a netsim started anew: everything is new
                 last = after = 0
             self._write_event("state", state)
+            if 0 < after < ws.reset_seq:  # a Simulation started since: its Trace starts anew
+                self._write_event("batch", [{"seq": ws.reset_seq, "type": "reset"}], ws.reset_seq)
+                last = max(last, ws.reset_seq)
             history = ws.history_since(after)
             for i in range(0, len(history), HISTORY_CHUNK):
                 chunk = history[i : i + HISTORY_CHUNK]
@@ -287,6 +317,9 @@ class Handler(BaseHTTPRequestHandler):
     def _static(self, path):
         root = self.server.static
         name = "index.html" if path in ("", "/") else urllib.parse.unquote(path.lstrip("/"))
+        if "\0" in name:
+            self._error(HTTPStatus.NOT_FOUND, "not found")
+            return
         full = os.path.realpath(os.path.join(root, name))
         if not full.startswith(root + os.sep) or not os.path.isfile(full):
             if name == "index.html":
@@ -302,6 +335,13 @@ class Handler(BaseHTTPRequestHandler):
         # Vite names its assets by their hash: they never change. index.html does.
         cache = "public, max-age=31536000, immutable" if name.startswith("assets/") else "no-store"
         self._send(HTTPStatus.OK, body, content_type, [("Cache-Control", cache)])
+
+
+def _optional(body, key):
+    value = body.get(key)
+    if value is not None and not isinstance(value, str):
+        raise ApiError(HTTPStatus.BAD_REQUEST, f"{key} must be a string")
+    return value or None
 
 
 def _text(body, key):
