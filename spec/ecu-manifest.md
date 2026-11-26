@@ -1,0 +1,56 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+
+# ECU Manifest, format `netsim-ecu/1`
+
+An ECU Manifest tells the Network Simulator how to run one ECU Application and attach to it: the ECU it plays, the network it implements, the command that starts it, and which Bus Channel is on which bus. A build writes it next to what it built (openEaC's, for its ECU Applications), or anyone writes one by hand, for an ECU built any other way. This repository owns the format (adr/0002).
+
+The file is JSON, UTF-8, conventionally named `<application>.ecu.json`.
+
+## Example
+
+```json
+{
+  "format": "netsim-ecu/1",
+  "application": "door",
+  "ecu": "Door",
+  "network": {"file": "../../../../networks/door-supplier/door.star", "value": "DOOR"},
+  "command": ["./door-run"],
+  "channels": [
+    {"bus": "Body", "kind": "can", "controller": 0, "socket": "door.can0.sock"}
+  ]
+}
+```
+
+## Fields
+
+| Field | Required | Meaning |
+|---|---|---|
+| `format` | yes | `"netsim-ecu/1"`. A reader refuses a format it does not know. |
+| `application` | yes | The ECU Application's name: it labels its console and its messages. |
+| `ecu` | yes | The ECU of the network the Application plays: the ECU under test, left out of the Rest of Bus. |
+| `network` | no | The network the Application implements: `file` (a `.star` file), and `value`, the network value it defines (needed when it defines more than one). It is the default network of a Simulation; a network given to the Simulation replaces it. |
+| `command` | no | The command that starts the ECU Application, as a list of arguments. Without it, the ECU can only be attached to: something else starts it. |
+| `channels` | yes | The ECU's Bus Channels, in the order of its controllers (the emulator serves them in that order). |
+
+Each channel:
+
+| Field | Required | Meaning |
+|---|---|---|
+| `bus` | yes | The bus of the network it carries. At most one channel per bus. |
+| `kind` | yes | `"can"`: a Bus Channel (`spec/bus-channel.md`) on a Unix socket. Other kinds may come in later formats. |
+| `socket` | yes | The Unix socket the ECU side serves. |
+| `controller` | no | The controller's id, as the ECU's hello reports it: shown, never relied on. |
+
+Any other field is an error, so that a typing mistake is not silently ignored.
+
+## Paths and the command
+
+- Every path (`network.file`, `socket`, the program of `command`) is relative to the manifest's folder, or absolute.
+- `command` runs with the manifest's folder as its current directory. Its first element is the program: a path when it contains a `/`, found on `PATH` otherwise. Later elements are passed unchanged.
+- Whatever is needed to start the ECU (an emulator, a container, a script) belongs in `command`: the reader knows nothing of it. For example, openEaC's container build: `["../../../../../tools/dev", "./door-run"]`.
+- The command's standard output and standard error are the ECU's console. Stopping the ECU sends it `SIGTERM`, then `SIGKILL` after 10 s.
+- Before starting the command, the reader removes any file left at a channel's `socket`; it removes them again once the ECU has stopped.
+
+## Starting and attaching
+
+Started from its `command`, the ECU must send a hello first on each channel (`spec/bus-channel.md`, section 2). Attached to (no `command`, or the reader is told to attach), it may already be running: the channel starts as the Bus Channel spec says for a client that joins.

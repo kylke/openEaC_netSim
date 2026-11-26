@@ -15,13 +15,16 @@ class Ecu:
     """command: the command starting the ECU (a path, or a list of arguments);
     channels: bus name -> Unix socket path of the Bus Channel of the controller
     connected to that bus, in the order of the controllers (the emulator serves
-    them in that order)."""
+    them in that order). Optional listeners, called on reader threads:
+    on_received(bus, frame) and on_sent(bus, frame) for each channel's Frames,
+    attached before anything is read; on_console(line) for each console line."""
 
-    def __init__(self, command, channels, connect_timeout=5.0, cwd=None):
+    def __init__(self, command, channels, connect_timeout=5.0, cwd=None, on_received=None, on_sent=None, on_console=None):
         self.command = [command] if isinstance(command, (str, os.PathLike)) else list(command)
         self.channel_paths = dict(channels)
         self.connect_timeout = connect_timeout
         self.cwd = cwd
+        self.on_received, self.on_sent, self.on_console = on_received, on_sent, on_console
         self.channels = {}
         self.console = []
         self._lines = queue.Queue()
@@ -38,7 +41,12 @@ class Ecu:
         try:
             # The emulator serves each channel in turn and starts the CPU once all are connected.
             for bus, path in self.channel_paths.items():
-                self.channels[bus] = BusChannel(path, self.connect_timeout)
+                listeners = {}
+                if self.on_received is not None:
+                    listeners["on_received"] = lambda frame, bus=bus: self.on_received(bus, frame)
+                if self.on_sent is not None:
+                    listeners["on_sent"] = lambda frame, bus=bus: self.on_sent(bus, frame)
+                self.channels[bus] = BusChannel(path, self.connect_timeout, **listeners)
             for channel in self.channels.values():
                 channel.expect_hello()
         except BaseException:
@@ -51,6 +59,8 @@ class Ecu:
             line = line.rstrip("\r\n")
             self.console.append(line)
             self._lines.put(line)
+            if self.on_console is not None:
+                self.on_console(line)
 
     def wait_console(self, pattern, timeout=2.0):
         """Waits for the next console line matching the regular expression

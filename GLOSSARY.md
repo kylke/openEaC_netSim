@@ -78,6 +78,14 @@ _Avoid_: residual bus, restbus, peer
 The Frames seen on a Bus Channel in order, both those the ECU under test sends and those the Rest of Bus sends, each decoded into its Signals.
 _Avoid_: log, dump, capture
 
+**ECU Manifest**:
+The file that tells the Network Simulator how to run one ECU Application and attach to it: the ECU it plays, the network it implements, how to start it, and which Bus Channel is on which bus. A build writes it, or anyone can write it by hand.
+_Avoid_: ECU description, run description, config
+
+**Simulation**:
+One run of the Network Simulator: a network, the ECUs under test added to it from their ECU Manifests, the Rest of Bus played around them, and their Trace.
+_Avoid_: session, scenario (openEaC's Scenario is something else), project
+
 **Network Simulator**:
 This tool: the Bus Side that plays the Rest of Bus and shows the Trace, and later runs several ECU Applications on one simulated network.
 _Avoid_: rest-bus tool, harness, CANoe

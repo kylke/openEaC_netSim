@@ -4,6 +4,7 @@ networks, its spec, its built Door ECU) find it through OPENEAC_DIR (default:
 ../openEaC next to this repository, or ../.. when this is openEaC's tools/netsim
 submodule) and are skipped without it: nothing of the network model is copied
 here (adr/0001)."""
+import json
 import os
 import socket
 import threading
@@ -58,6 +59,24 @@ def door_network():
     if not os.path.exists(DOOR_STAR):
         pytest.skip(f"openEaC not found at {OPENEAC_DIR} (set OPENEAC_DIR)")
     return load_network(DOOR_STAR, "DOOR")
+
+
+def write_manifest(folder, channels, ecu="Door", network=None, value=None, command=None, name="door.ecu.json"):
+    """Writes an ECU Manifest; channels: bus -> socket path. Returns its path."""
+    data = {
+        "format": "netsim-ecu/1",
+        "application": "door",
+        "ecu": ecu,
+        "channels": [{"bus": bus, "kind": "can", "socket": str(socket)} for bus, socket in channels.items()],
+    }
+    if network is not None:
+        data["network"] = {"file": str(network)} | ({"value": value} if value else {})
+    if command is not None:
+        data["command"] = command
+    path = os.path.join(folder, name)
+    with open(path, "w") as f:
+        json.dump(data, f)
+    return path
 
 
 def hello(version=2, controller=0):

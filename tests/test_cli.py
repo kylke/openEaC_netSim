@@ -6,7 +6,9 @@ import time
 
 import pytest
 
-from conftest import BODY_STAR, DOOR_STAR, frame_bytes, hello, needs_openeac
+import sys
+
+from conftest import BODY_STAR, DOOR_STAR, frame_bytes, hello, needs_openeac, write_manifest
 from netsim.cli import main
 
 pytestmark = needs_openeac
@@ -49,28 +51,97 @@ def test_a_network_that_does_not_load(tmp_path, capsys):
     assert "the network does not load" in capsys.readouterr().err
 
 
-def test_unknown_bus_and_ecu_are_usage_errors(capsys):
-    assert main(["trace", "--network", BODY_STAR, "--channel", "Chassis=/nowhere"]) == 2
-    assert "unknown bus `Chassis`" in capsys.readouterr().err
-    assert main(["rest-of-bus", "--network", BODY_STAR, "--ecu", "Gateway", "--channel", "Body=/nowhere"]) == 2
-    assert "unknown ECU `Gateway`" in capsys.readouterr().err
+def test_unknown_bus_and_ecu_are_usage_errors(tmp_path, capsys):
+    chassis = write_manifest(tmp_path, {"Chassis": "/nowhere"}, name="chassis.ecu.json")
+    assert main(["trace", "--network", BODY_STAR, "--manifest", chassis]) == 2
+    assert "bus `Chassis` is not in network BODY" in capsys.readouterr().err
+    gateway = write_manifest(tmp_path, {"Body": "/nowhere"}, ecu="Gateway", name="gateway.ecu.json")
+    assert main(["rest-of-bus", "--network", BODY_STAR, "--manifest", gateway]) == 2
+    assert "ECU `Gateway` is not in network BODY" in capsys.readouterr().err
+
+
+def test_a_bad_manifest_is_a_usage_error(tmp_path, capsys):
+    bad = tmp_path / "bad.ecu.json"
+    bad.write_text('{"format": "netsim-ecu/9"}')
+    assert main(["trace", "--network", BODY_STAR, "--manifest", str(bad)]) == 2
+    assert "format 'netsim-ecu/9' is not known" in capsys.readouterr().err
+
+
+def test_one_ecu_under_test_for_now(tmp_path, capsys):
+    door = write_manifest(tmp_path, {"Body": "/nowhere"})
+    assert main(["trace", "--network", BODY_STAR, "--manifest", door, "--manifest", door]) == 2
+    assert "one ECU under test for now" in capsys.readouterr().err
+
+
+def test_the_network_comes_from_the_manifest(ecu_side, tmp_path, capsys):
+    side = ecu_side()
+    door = write_manifest(tmp_path, {"Body": side.path}, network=DOOR_STAR, value="DOOR")
+    thread, result = run_in_thread(["rest-of-bus", "--manifest", door, "--quiet"])
+    side.send(hello())
+    time.sleep(0.12)
+    side.close()
+    thread.join(5)
+    assert result["code"] == 0
+    err = capsys.readouterr().err
+    assert "network DOOR: oem, door-supplier" in err
+    assert "the manifest has no command: attaching" in err
+
+
+def test_no_network_at_all(tmp_path, capsys):
+    door = write_manifest(tmp_path, {"Body": "/nowhere"})
+    assert main(["trace", "--manifest", door]) == 2
+    assert "no network" in capsys.readouterr().err
 
 
 def test_a_channel_that_cannot_be_reached(tmp_path, capsys):
-    code = main(["trace", "--network", BODY_STAR, "--channel", f"Body={tmp_path}/none.sock", "--connect-timeout", "0.1"])
+    door = write_manifest(tmp_path, {"Body": f"{tmp_path}/none.sock"})
+    code = main(["trace", "--network", BODY_STAR, "--manifest", door, "--attach", "--connect-timeout", "0.1"])
     assert code == 1
     assert "cannot connect" in capsys.readouterr().err
 
 
-def test_bad_channel_syntax():
+def test_a_manifest_is_required():
     with pytest.raises(SystemExit) as exit:
-        main(["trace", "--network", BODY_STAR, "--channel", "Body"])
+        main(["trace", "--network", BODY_STAR])
     assert exit.value.code == 2
 
 
-def test_trace_decodes_what_the_ecu_sends(ecu_side, capsys):
+STAND_IN = """
+import socket, sys, time
+from netsim.channel import cobs_encode, frame_record
+server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+server.bind(sys.argv[1])
+server.listen(1)
+client, _ = server.accept()
+print("door ready", flush=True)
+client.sendall(cobs_encode(bytes([0, 2, 0])) + cobs_encode(frame_record(0x120, bytes.fromhex("0201231500000000"), time_us=100000)))
+time.sleep(0.3)
+"""
+
+
+def test_rest_of_bus_starts_the_ecu_from_its_manifest(tmp_path, capsys):
+    """The manifest's command runs from its folder; the ECU's console goes to
+    stderr; netsim stops when the ECU exits."""
+    (tmp_path / "stand_in.py").write_text(STAND_IN)
+    door = write_manifest(tmp_path, {"Body": "door.can0.sock"}, network=DOOR_STAR, command=[sys.executable, "stand_in.py", "door.can0.sock"])
+    assert main(["rest-of-bus", "--manifest", door, "--connect-timeout", "10"]) == 0
+    captured = capsys.readouterr()
+    assert "ecu     100000 us  rx Body 0x120 DoorStatus  DoorOpen=closed" in captured.out
+    assert " tx Body 0x200 BcmCommand" in captured.out
+    assert "door| door ready" in captured.err
+    assert "Bus Channel Body: controller 0, protocol version 2" in captured.err
+    assert not (tmp_path / "door.can0.sock").exists()  # removed when the ECU stops
+
+
+def test_an_ecu_that_cannot_be_started(tmp_path, capsys):
+    door = write_manifest(tmp_path, {"Body": "door.can0.sock"}, command=["./missing-run"])
+    assert main(["trace", "--network", BODY_STAR, "--manifest", door]) == 1
+    assert "door: cannot start: No such file or directory" in capsys.readouterr().err
+
+
+def test_trace_decodes_what_the_ecu_sends(ecu_side, tmp_path, capsys):
     side = ecu_side()
-    thread, result = run_in_thread(["trace", "--network", BODY_STAR, "--channel", f"Body={side.path}"])
+    thread, result = run_in_thread(["trace", "--network", BODY_STAR, "--manifest", write_manifest(tmp_path, {"Body": side.path})])
     side.send(hello())
     side.send(frame_bytes(0x120, bytes.fromhex("0201231500000000"), time_us=100000))
     side.send(frame_bytes(0x121, bytes.fromhex("0002"), time_us=1000000))
@@ -92,10 +163,10 @@ def test_trace_decodes_what_the_ecu_sends(ecu_side, capsys):
     assert "Bus Channel Body closed" in captured.err
 
 
-def test_rest_of_bus_plays_the_bcm_and_traces_both_ways(ecu_side, capsys):
+def test_rest_of_bus_plays_the_bcm_and_traces_both_ways(ecu_side, tmp_path, capsys):
     side = ecu_side()
     thread, result = run_in_thread(
-        ["rest-of-bus", "--network", DOOR_STAR, "--ecu", "Door", "--channel", f"Body={side.path}", "--format", "jsonl"]
+        ["rest-of-bus", "--network", DOOR_STAR, "--manifest", write_manifest(tmp_path, {"Body": side.path}), "--format", "jsonl"]
     )
     side.send(hello())
     side.send(frame_bytes(0x120, bytes.fromhex("0201231500000000"), time_us=100000))
@@ -116,9 +187,9 @@ def test_rest_of_bus_plays_the_bcm_and_traces_both_ways(ecu_side, capsys):
     assert tx[0]["physical"] == {"LockRequest": 0, "VehicleSpeed": 0}
 
 
-def test_rest_of_bus_quiet(ecu_side, capsys):
+def test_rest_of_bus_quiet(ecu_side, tmp_path, capsys):
     side = ecu_side()
-    thread, result = run_in_thread(["rest-of-bus", "--network", DOOR_STAR, "--ecu", "Door", "--channel", f"Body={side.path}", "--quiet"])
+    thread, result = run_in_thread(["rest-of-bus", "--network", DOOR_STAR, "--manifest", write_manifest(tmp_path, {"Body": side.path}), "--quiet"])
     side.send(hello())
     time.sleep(0.12)
     side.close()
@@ -127,20 +198,20 @@ def test_rest_of_bus_quiet(ecu_side, capsys):
     assert capsys.readouterr().out == ""
 
 
-def test_an_unknown_protocol_version_exits_3(ecu_side, capsys):
+def test_an_unknown_protocol_version_exits_3(ecu_side, tmp_path, capsys):
     side = ecu_side()
-    thread, result = run_in_thread(["trace", "--network", BODY_STAR, "--channel", f"Body={side.path}"])
+    thread, result = run_in_thread(["trace", "--network", BODY_STAR, "--manifest", write_manifest(tmp_path, {"Body": side.path})])
     side.send(hello(version=3))
     thread.join(5)
     assert result["code"] == 3
     assert "protocol version 3, this tool knows 1, 2" in capsys.readouterr().err
 
 
-def test_trace_of_a_silent_ecu_that_answers_the_hello_request(ecu_side, capsys):
+def test_trace_of_a_silent_ecu_that_answers_the_hello_request(ecu_side, tmp_path, capsys):
     """Nothing within 1 s: netsim asks for a hello and says only what it knows
     (a running ECU with nothing to send, or one slow to start)."""
     side = ecu_side()
-    thread, result = run_in_thread(["trace", "--network", BODY_STAR, "--channel", f"Body={side.path}"])
+    thread, result = run_in_thread(["trace", "--network", BODY_STAR, "--manifest", write_manifest(tmp_path, {"Body": side.path})])
     deadline = time.monotonic() + 5
     while side.hello_requests() == 0 and time.monotonic() < deadline:
         time.sleep(0.02)
@@ -152,9 +223,9 @@ def test_trace_of_a_silent_ecu_that_answers_the_hello_request(ecu_side, capsys):
     assert "Bus Channel Body: nothing within 1 s, asked for a hello: controller 0, protocol version 2" in capsys.readouterr().err
 
 
-def test_a_channel_closed_at_once_is_only_reported_closed(ecu_side, capsys):
+def test_a_channel_closed_at_once_is_only_reported_closed(ecu_side, tmp_path, capsys):
     side = ecu_side()
-    thread, result = run_in_thread(["trace", "--network", BODY_STAR, "--channel", f"Body={side.path}"])
+    thread, result = run_in_thread(["trace", "--network", BODY_STAR, "--manifest", write_manifest(tmp_path, {"Body": side.path})])
     assert side.connected.wait(5)
     side.close()
     thread.join(5)
