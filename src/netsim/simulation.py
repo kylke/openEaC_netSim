@@ -8,6 +8,7 @@ under test on that bus and to the Trace; a Frame of the Rest of Bus goes to
 every ECU under test on its bus, and once to the Trace."""
 import json
 import os
+import queue
 import threading
 import time
 import traceback
@@ -16,7 +17,7 @@ from dataclasses import dataclass, field, replace
 
 import starlark
 
-from .channel import BusChannel, ProtocolError
+from .channel import BusChannel, Frame, ProtocolError
 from .manifest import load_manifest
 from .network import load_network
 from .rest_of_bus import RestOfBus
@@ -26,6 +27,8 @@ FORMAT = "netsim-simulation/1"
 START_S = 1.0  # how long an attached channel may stay silent at start, then how long its hello request may wait
 CONSOLE_LINES = 200  # console lines kept per ECU under test
 ENDED = ("closed", "exited", "failed")
+WRITE_QUEUE = 1000  # Frames kept for an ECU under test that does not read; later ones are dropped
+EXIT_GRACE_S = 0.5  # how long a closed channel waits for its command to exit, to report "exited"
 
 
 class SimulationError(ValueError):
@@ -178,6 +181,7 @@ class EcuUnderTest:
     console: deque = field(default_factory=lambda: deque(maxlen=CONSOLE_LINES))
     channels: dict = field(default_factory=dict)
     process: object = None  # its Ecu, when the Simulation started it
+    _closed_at: float | None = None  # when the watcher first saw a channel closed
 
     @property
     def application(self):
@@ -200,51 +204,94 @@ class EcuUnderTest:
         }
 
 
+class _Writer:
+    """Sends to one ECU under test on a thread of its own, so that an ECU that
+    stops reading (paused in a debugger) delays only itself: up to WRITE_QUEUE
+    Frames wait for it, later ones are dropped, and a note says so."""
+
+    def __init__(self, simulation, ecu, bus, channel):
+        self.simulation, self.ecu, self.bus, self.channel = simulation, ecu, bus, channel
+        self._queue = queue.Queue(WRITE_QUEUE)
+        self._dropping = False
+        self._closed = False
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def put(self, can_id, data, extended):
+        if self._closed:
+            return
+        try:
+            self._queue.put_nowait((can_id, data, extended))
+        except queue.Full:
+            if not self._dropping:
+                self._dropping = True
+                self.simulation._note(self.ecu, f"Bus Channel {self.bus}: not reading: Frames to it are dropped")
+
+    def _run(self):
+        while True:
+            item = self._queue.get()
+            if item is None or self._closed:
+                return
+            try:
+                self.channel.send(*item)
+            except OSError:
+                return  # that ECU ended: the Simulation reports it
+            if self._dropping and self._queue.empty():
+                self._dropping = False
+                self.simulation._note(self.ecu, f"Bus Channel {self.bus}: reading again")
+
+    def close(self):
+        self._closed = True
+        try:
+            self._queue.put_nowait(None)
+        except queue.Full:
+            pass  # the thread sees _closed after its current send, or fails once the channel is closed
+
+
 class Bus:
-    """The router of one bus: the channels of the ECUs under test on it."""
+    """The router of one bus: a writer for each ECU under test on it."""
 
     def __init__(self, simulation, name):
         self.simulation = simulation
         self.name = name
-        self._channels = {}  # EcuUnderTest -> BusChannel
+        self._writers = {}  # EcuUnderTest -> _Writer
         self._lock = threading.Lock()
 
     @property
     def connected(self):
         with self._lock:
-            return bool(self._channels)
+            return bool(self._writers)
 
     def attach(self, ecu, channel):
         with self._lock:
-            self._channels[ecu] = channel
+            self._writers[ecu] = _Writer(self.simulation, ecu, self.name, channel)
 
     def detach(self, ecu):
         with self._lock:
-            self._channels.pop(ecu, None)
+            writer = self._writers.pop(ecu, None)
+        if writer is not None:
+            writer.close()
 
     def _targets(self, source=None):
         with self._lock:
-            return [c for e, c in self._channels.items() if e is not source]
+            return [w for e, w in self._writers.items() if e is not source]
 
     def forward(self, source, frame):
         """A Frame an ECU under test sent: to the other ECUs under test on the bus."""
-        for channel in self._targets(source):
-            try:
-                channel.send(frame.can_id, frame.data, frame.extended)
-            except OSError:
-                pass  # that ECU ended: the Simulation reports it
+        for writer in self._targets(source):
+            writer.put(frame.can_id, frame.data, frame.extended)
 
     def send(self, can_id, data, extended=False):
-        """A Frame of the Rest of Bus: to every ECU under test on the bus."""
-        sent = None
-        for channel in self._targets():
-            try:
-                sent = channel.send(can_id, data, extended)
-            except OSError:
-                pass
-        if sent is not None:
-            self.simulation._traced("tx", self.name, sent, None)
-        return sent
+        """A Frame of the Rest of Bus: to every ECU under test on the bus, and
+        once to the Trace. Never blocks on a slow ECU, never raises."""
+        targets = self._targets()
+        if not targets:
+            return None
+        data = bytes(data)
+        for writer in targets:
+            writer.put(can_id, data, extended)
+        frame = Frame(can_id, data, 0, extended, time.monotonic())
+        self.simulation._traced("tx", self.name, frame, None)
+        return frame
 
 
 class Simulation:
@@ -331,8 +378,9 @@ class Simulation:
             self._stop.clear()
             self._ended.clear()
             self._set_state("starting")
-            self.trace.start = time.monotonic()
+            self.trace.start = time.monotonic()  # host time of the Trace: from the Simulation's start
             for e in self.ecus:
+                e._closed_at = None
                 e.console.clear()
                 e.channels, e.process = {}, None
                 self._set_ecu(e, "stopped")
@@ -340,10 +388,17 @@ class Simulation:
                 if self._stop.is_set():
                     break
                 self._start_ecu(e)
-            self.trace.start = time.monotonic()  # host time of tx entries: from when the ECUs started
             if self.rest_of_bus and not self._stop.is_set():
+                # An ECU under test that could not start is played by the Rest of Bus, as any other.
+                under_test = {e.ecu for e in self.ecus if e.state == "running"}
+                for e in self.ecus:
+                    if e.state != "running":
+                        self._note(e, f"not running: the Rest of Bus plays ECU {e.ecu}")
                 buses = {name: bus for name, bus in self.buses.items() if bus.connected}
-                self.rest = RestOfBus(self.network, {e.ecu for e in self.ecus}, buses).start()
+                for name in self.network.buses:
+                    if name not in buses:
+                        self._note(None, f"bus {name} has no ECU under test running: its Frames are not played")
+                self.rest = RestOfBus(self.network, under_test, buses).start()
             self._watcher = threading.Thread(target=self._watch, daemon=True)
             self._watcher.start()
             if not self._stop.is_set():
@@ -381,6 +436,7 @@ class Simulation:
             else:
                 e.process = m.ecu_process(
                     self.connect_timeout,
+                    exits_with_ecu=True,
                     on_received=lambda bus, frame: self._received(e, bus, frame),
                     on_console=lambda line: self._console(e, line),
                     queue_received=False,
@@ -460,14 +516,14 @@ class Simulation:
                 if channel.error is not None:
                     self._end(e, "failed", str(channel.error), "protocol")
                     return
-                if e.process is not None:  # it closed its channel: most likely it exited
-                    try:
-                        e.process.process.wait(timeout=0.5)
-                    except Exception:
-                        pass
+                if e.process is not None:  # it closed its channel: most likely its command is exiting
                     if e.process.process.poll() is not None:
                         self._end(e, "exited", f"exited with status {e.process.process.returncode}")
                         return
+                    if e._closed_at is None:
+                        e._closed_at = time.monotonic()
+                    if time.monotonic() - e._closed_at < EXIT_GRACE_S:
+                        return  # looked at again on the watcher's next pass
                 self._end(e, "closed", f"Bus Channel {bus} closed")
                 return
         if e.process is not None and e.process.process.poll() is not None:
@@ -478,16 +534,22 @@ class Simulation:
         or failed); True when so."""
         return self._ended.wait(timeout)
 
-    def stop(self):
-        """Stops the Rest of Bus and every ECU under test; also aborts a start()
-        running on another thread."""
+    def abort(self):
+        """Makes a start() in progress give up (an attach stops connecting, a
+        starting command is terminated), without waiting for it. Takes no lock
+        and emits nothing: safe in a signal handler, then call stop()."""
         self._stop.set()
-        for e in self.ecus:  # a start waiting for an ECU's sockets gives up when its command ends
+        for e in self.ecus:
             if e.state == "starting" and e.process is not None and e.process.process is not None:
                 try:
                     e.process.process.terminate()
                 except OSError:
                     pass
+
+    def stop(self):
+        """Stops the Rest of Bus and every ECU under test; also aborts a start()
+        running on another thread."""
+        self.abort()
         with self._run_lock:
             if self.state == "stopped":
                 return

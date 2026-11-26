@@ -29,7 +29,7 @@ prints the Contributors, buses, ECUs, and Frames (id, length, sender, transmissi
 netsim rest-of-bus --manifest examples/door.host.ecu.json [--manifest other.ecu.json ...] [--save door.sim.json]
 ```
 
-starts each ECU under test with its manifest's command, and plays every other ECU of the network on their Bus Channels. Periodic and mixed Frames go out every period (host clock), and on-change Frames go out once at start, all with their Signals' initial values. A Frame an ECU under test sends also goes to the other ECUs under test on its bus. It prints the Trace, and each ECU's console on stderr (`door| …`), until stopped (Ctrl-C), or until no ECU under test runs any more (each closed a channel or exited); one that ends or cannot start leaves the others running. `--quiet` turns off the Trace. With `--attach`, netsim connects to ECUs already running (started by hand, or under a debugger) instead of starting them; a manifest without a command is always attached to.
+starts each ECU under test with its manifest's command, and plays every other ECU of the network on their Bus Channels. Periodic and mixed Frames go out every period (host clock), and on-change Frames go out once at start, all with their Signals' initial values. A Frame an ECU under test sends also goes to the other ECUs under test on its bus. It prints the Trace, and each ECU's console on stderr (`door| …`), until stopped (Ctrl-C), or until no ECU under test runs any more (each closed a channel or exited); one that ends or cannot start leaves the others running, and one that cannot start is played by the Rest of Bus instead. An ECU under test that stops reading delays only itself: once 1000 Frames wait for it, later ones to it are dropped, with a note. `--quiet` turns off the Trace. With `--attach`, netsim connects to ECUs already running (started by hand, or under a debugger) instead of starting them; a manifest without a command is always attached to.
 
 `--save` also writes the Simulation as a Simulation file ([spec/simulation-file.md](spec/simulation-file.md)), and
 
@@ -50,7 +50,7 @@ ecu     100000 us  rx Body 0x120 DoorStatus  DoorOpen=closed DoorLocked=1 DoorAn
 host     50000 us  tx Body 0x200 BcmCommand  LockRequest=0 VehicleSpeed=0 km/h
 ```
 
-`rx` lines carry the ECU's time (`time_us`), the one to judge its periods in. `tx` lines (Frames netsim sends) carry the host time since start. `--format jsonl` writes one JSON object per Frame. Notes go to stderr.
+`rx` lines carry the ECU's time (`time_us`), the one to judge its periods in. `tx` lines (Frames netsim sends) carry the host time since the Simulation started. `--format jsonl` writes one JSON object per Frame. Notes go to stderr.
 
 Exit status: 0 when stopped, or when every ECU under test closed a channel or exited; 1 when an ECU under test cannot be started or a channel cannot be reached; 2 on a usage, manifest, Simulation file or network error; 3 on an unknown protocol version.
 

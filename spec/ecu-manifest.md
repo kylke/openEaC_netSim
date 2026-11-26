@@ -48,6 +48,7 @@ Any other field is an error, so that a typing mistake is not silently ignored.
 - Every path (`network.file`, `socket`, the program of `command`) is relative to the manifest's folder, or absolute.
 - `command` runs with the manifest's folder as its current directory. Its first element is the program: a path when it contains a `/`, found on `PATH` otherwise. Later elements are passed unchanged.
 - Whatever is needed to start the ECU (an emulator, a container, a script) belongs in `command`: the reader knows nothing of it. For example, openEaC's container build: `["../../../../../tools/dev", "./door-run"]`.
+- The command runs as long as the ECU does: it is the emulator (or what waits for it), not a launcher that returns at once. When it exits, the ECU has stopped; when it exits before serving its sockets, the ECU could not start.
 - The command's standard output and standard error are the ECU's console. Stopping the ECU sends it `SIGTERM`, then `SIGKILL` after 10 s.
 - Before starting the command, the reader removes any file left at a channel's `socket`; it removes them again once the ECU has stopped.
 

@@ -50,9 +50,10 @@ class EcuManifest:
                     f"{self.path}: bus `{channel.bus}` is not in network {network.name} (it has {', '.join(network.buses)})"
                 )
 
-    def ecu_process(self, connect_timeout=5.0, **listeners):
+    def ecu_process(self, connect_timeout=5.0, **options):
         """The Ecu that runs this ECU Application: its command, from the
-        manifest's folder, with its Bus Channels in the manifest's order."""
+        manifest's folder, with its Bus Channels in the manifest's order;
+        options go to Ecu (listeners, queue_received, exits_with_ecu)."""
         if self.command is None:
             raise ManifestError(f"{self.path}: no command: the ECU can only be attached to")
         return Ecu(
@@ -60,7 +61,7 @@ class EcuManifest:
             {c.bus: c.socket for c in self.channels},
             connect_timeout=connect_timeout,
             cwd=self.directory,
-            **listeners,
+            **options,
         )
 
 

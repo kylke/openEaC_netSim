@@ -317,3 +317,95 @@ def test_a_path_sharing_only_the_root_is_saved_absolute(tmp_path):
     setup.save(path)
     assert json.loads(path.read_text())["ecus"][0]["manifest"] == "/opt/ecus/door.ecu.json"
     assert load_setup(path) == setup
+
+
+# What the review of #7 found
+
+
+@needs_openeac
+def test_an_ecu_that_does_not_read_delays_only_itself(tmp_path, ecu_side):
+    """The Bcm accepts its connection, sends its hello, then never reads (paused
+    in a debugger): the Door's Frames still reach the Trace."""
+    import socket as sockets
+
+    door = ecu_side("door.sock")
+    stalled_path = str(tmp_path / "bcm.sock")
+    server = sockets.socket(sockets.AF_UNIX, sockets.SOCK_STREAM)
+    server.bind(stalled_path)
+    server.listen(1)
+    accepted = []
+
+    def accept():
+        client, _ = server.accept()
+        client.setsockopt(sockets.SOL_SOCKET, sockets.SO_RCVBUF, 1024)
+        client.sendall(hello())
+        accepted.append(client)  # never read
+
+    threading.Thread(target=accept, daemon=True).start()
+    setup = SimulationSetup(
+        (
+            SetupEcu(write_manifest(tmp_path, {"Body": door.path}, ecu="Door", name="door.ecu.json")),
+            SetupEcu(write_manifest(tmp_path, {"Body": stalled_path}, ecu="Bcm", name="bcm.ecu.json")),
+        ),
+        network_file=DOOR_STAR,
+    )
+    _rename(tmp_path / "bcm.ecu.json", application="bcm")
+    simulation = setup.create(connect_timeout=5)
+    events = Events(simulation)
+    start(simulation, door)
+    try:
+        for i in range(3000):
+            door.send(frame_bytes(0x120, bytes(8), time_us=i))
+        until(lambda: len([e for e in events.trace() if e["dir"] == "rx"]) == 3000, timeout=10)
+        until(lambda: "bcm: Bus Channel Body: not reading: Frames to it are dropped" in events.notes())
+    finally:
+        simulation.stop()
+        server.close()
+        for client in accepted:
+            client.close()
+
+
+@needs_openeac
+def test_an_ecu_under_test_that_cannot_start_is_played_by_the_rest_of_bus(tmp_path, ecu_side):
+    door = ecu_side("door.sock")
+    setup = SimulationSetup(
+        (
+            SetupEcu(write_manifest(tmp_path, {"Body": door.path}, ecu="Door", name="door.ecu.json")),
+            SetupEcu(write_manifest(tmp_path, {"Body": "bcm.sock"}, ecu="Bcm", command=["./missing-run"], name="bcm.ecu.json")),
+        ),
+        network_file=DOOR_STAR,
+    )
+    _rename(tmp_path / "bcm.ecu.json", application="bcm")
+    simulation = setup.create(connect_timeout=5)
+    events = Events(simulation)
+    start(simulation, door)
+    try:
+        assert [e.state for e in simulation.ecus] == ["running", "failed"]
+        until(lambda: door.frames())
+        assert {can_id for can_id, _ in door.frames()} == {0x200}  # the Bcm's BcmCommand
+        assert "bcm: not running: the Rest of Bus plays ECU Bcm" in events.notes()
+    finally:
+        simulation.stop()
+    assert all(e["host_us"] >= 0 for e in events.trace())  # one start for the Trace's host time
+
+
+def test_an_ecu_whose_launcher_returns_at_once_is_still_waited_for(tmp_path):
+    """Ecu (the Black-box Tests' API) keeps waiting connect_timeout for the
+    socket when the command exits at once, unless exits_with_ecu is given."""
+    from conftest import FakeEcuSide
+    from netsim import Ecu
+
+    path = str(tmp_path / "door.sock")
+    sides = []
+
+    def serve_later():
+        time.sleep(0.3)
+        side = FakeEcuSide(path)
+        sides.append(side)
+        side.send(hello())
+
+    threading.Thread(target=serve_later, daemon=True).start()
+    with Ecu([sys.executable, "-c", "pass"], {"Body": path}, connect_timeout=5) as ecu:
+        assert ecu.channels["Body"].hello == (2, 0)
+    for side in sides:
+        side.close()

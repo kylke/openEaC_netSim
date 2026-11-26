@@ -265,3 +265,30 @@ def test_save_then_run_the_simulation(ecu_side, tmp_path, capsys):
 def test_run_a_missing_simulation_file(tmp_path, capsys):
     assert main(["run", str(tmp_path / "none.sim.json")]) == 2
     assert "No such file" in capsys.readouterr().err
+
+
+def test_save_writes_nothing_for_a_simulation_that_is_refused(tmp_path, capsys):
+    door = write_manifest(tmp_path, {"Body": "/nowhere"})
+    saved = tmp_path / "door.sim.json"
+    assert main(["trace", "--network", BODY_STAR, "--manifest", door, "--manifest", door, "--save", str(saved)]) == 2
+    assert not saved.exists()
+
+
+def test_sigterm_while_starting_stops_netsim(tmp_path):
+    """The handler runs inside start(), on the main thread: it must not wait
+    for start() to finish (the socket never appears, the timeout is 60 s)."""
+    import signal
+    import subprocess
+
+    door = write_manifest(tmp_path, {"Body": str(tmp_path / "never.sock")})
+    netsim = subprocess.Popen(
+        [sys.executable, "-m", "netsim.cli", "trace", "--network", BODY_STAR, "--manifest", door, "--attach", "--connect-timeout", "60"],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    )
+    time.sleep(1.5)
+    netsim.send_signal(signal.SIGTERM)
+    try:
+        netsim.wait(timeout=5)
+    finally:
+        netsim.kill()
+    assert netsim.returncode is not None

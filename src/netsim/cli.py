@@ -85,9 +85,6 @@ def _setup(args):
         setup = setup.with_network(args.network, args.value)
     elif args.value is not None:
         raise UsageError("--value names a value of --network")
-    if getattr(args, "save", None):
-        setup.save(args.save)
-        _note(f"saved the Simulation in {args.save}")
     return setup
 
 
@@ -122,18 +119,18 @@ def _printer(args):
 
 def _simulate(args):
     """Runs the Simulation until stopped, or until no ECU under test runs any more."""
-    simulation = _setup(args).create(args.connect_timeout)
+    setup = _setup(args)
+    simulation = setup.create(args.connect_timeout)
+    if getattr(args, "save", None):  # once it is known to make a Simulation
+        setup.save(args.save)
+        _note(f"saved the Simulation in {args.save}")
     network = simulation.network
     _note(f"network {network.name}: {', '.join(network.contributors)}")
-    if simulation.rest_of_bus:
-        covered = {c.bus for e in simulation.ecus for c in e.manifest.channels}
-        for bus in network.buses:
-            if bus not in covered:
-                _note(f"bus {bus} has no channel in the ECU Manifests: its Frames are not played")
     simulation.subscribe(_printer(args)(simulation))
     stop = threading.Event()
     main_thread = threading.current_thread() is threading.main_thread()
-    previous = signal.signal(signal.SIGTERM, lambda *_: (stop.set(), simulation.stop())) if main_thread else None
+    # The handler may run inside start() on this thread: abort() takes no lock; stop() follows below.
+    previous = signal.signal(signal.SIGTERM, lambda *_: (stop.set(), simulation.abort())) if main_thread else None
     try:
         simulation.start()
         while not stop.is_set() and not simulation.wait(0.05):
