@@ -54,6 +54,16 @@ host     50000 us  tx Body 0x200 BcmCommand  LockRequest=0 VehicleSpeed=0 km/h
 
 Exit status: 0 when stopped, or when every ECU under test closed a channel or exited; 1 when an ECU under test cannot be started or a channel cannot be reached; 2 on a usage, manifest, Simulation file or network error; 3 on an unknown protocol version.
 
+## GUI
+
+```
+netsim gui [door.sim.json] [--manifest door.ecu.json ...] [--port 7420] [--no-browser]
+```
+
+serves the GUI on `127.0.0.1` and opens it in the browser (adr/0003). It prints its URL, which carries a token: open that URL (on WSL, in the Windows browser). In the GUI you add ECUs under test by their ECU Manifests, pick the network, start and stop the Simulation, and watch its Trace and each ECU's console. Ctrl-C stops it, along with the Simulation.
+
+The front end is built from `gui/` (`npm ci && npm run build`, Node 20 or later) into `src/netsim/gui/static/`. A clone that has not built it serves a page that says so. The API stays available.
+
 ## Tests
 
 ```

@@ -21,6 +21,8 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/netsim"]
+# The GUI's built front end is ignored by git (built from gui/), but belongs in the wheel.
+artifacts = ["src/netsim/gui/static/**"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
