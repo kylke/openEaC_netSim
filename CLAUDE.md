@@ -17,7 +17,8 @@ gui/          the GUI's front end: React + TypeScript + Vite (adr/0003); npm run
 tests/        pytest; conftest.py finds openEaC and holds a fake ECU side (Unix socket server)
 spec/         bus-channel.md: openEaC's, copied verbatim (tests/test_spec_copy.py checks it);
               ecu-manifest.md, simulation-file.md: this repository's (adr/0002)
-examples/     ECU Manifests written by hand (openEaC's build does not write them yet)
+examples/     an ECU Manifest of openEaC's Door (Host Run) seen from this clone; openEaC keeps its own,
+              written by hand, in testbed/apps/<app>/ (its adr/0008)
 adr/          decisions (0001: Python, networks read by path with starlark-rust; 0002: the ECU Manifest;
               0003: the GUI, a web front end served on 127.0.0.1)
 ```

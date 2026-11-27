@@ -79,7 +79,7 @@ The Frames seen on the buses of a Simulation in order, both those the ECUs under
 _Avoid_: log, dump, capture
 
 **ECU Manifest**:
-The file that tells the Network Simulator how to run one ECU Application and attach to it: the ECU it plays, the network it implements, how to start it, and which Bus Channel is on which bus. A build writes it, or anyone can write it by hand.
+The file that tells the Network Simulator how to run one ECU Application and attach to it: the ECU it plays, the network it implements, how to start it, and which Bus Channel is on which bus. It is written by hand next to the ECU Application, one per build of it, or a build writes it.
 _Avoid_: ECU description, run description, config
 
 **Simulation**:
