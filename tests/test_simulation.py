@@ -132,7 +132,28 @@ def test_one_ecu_under_test_ending_leaves_the_others_running(tmp_path, ecu_side)
         simulation.stop()
     states = [(e["application"], e["state"]) for e in events.of("ecu")]
     assert ("bcm", "closed") in states and ("door", "closed") in states
-    assert "bcm: Bus Channel Body closed" in events.notes()
+    assert any(n.startswith("bcm: Bus Channel Body closed") for n in events.notes())
+    assert "door: Bus Channel Body closed" in events.notes()  # the last one: nothing more to say
+
+
+@needs_openeac
+def test_an_ecu_under_test_that_ends_mid_run_falls_silent(tmp_path, ecu_side):
+    """Its Frames stop, as on a real bus where it died: the Rest of Bus does
+    not take it over (#10), and a note and its state say so."""
+    door, bcm, simulation = door_and_bcm(tmp_path, ecu_side)  # with the Rest of Bus
+    events = Events(simulation)
+    start(simulation, door, bcm)
+    try:
+        assert [e.info()["frames_sent_by"] for e in simulation.ecus] == ["ecu", "ecu"]
+        bcm.close()
+        until(lambda: simulation.ecus[1].state == "closed")
+        sent = len(door.frames())
+        time.sleep(0.3)  # BcmCommand is periodic, every 50 ms
+        assert len(door.frames()) == sent
+        assert [e.info()["frames_sent_by"] for e in simulation.ecus] == ["ecu", None]
+        assert "bcm: Bus Channel Body closed: its Frames are no longer sent (the Rest of Bus does not take over an ECU under test that ends)" in events.notes()
+    finally:
+        simulation.stop()
 
 
 STAND_IN_DIES = "import sys; print('no socket for you', flush=True); sys.exit(4)"
@@ -204,6 +225,7 @@ def test_the_info_of_a_simulation(tmp_path):
             "state": "stopped",
             "reason": None,
             "failure": None,
+            "frames_sent_by": None,
         }
     ]
 
@@ -384,6 +406,7 @@ def test_an_ecu_under_test_that_cannot_start_is_played_by_the_rest_of_bus(tmp_pa
         until(lambda: door.frames())
         assert {can_id for can_id, _ in door.frames()} == {0x200}  # the Bcm's BcmCommand
         assert "bcm: not running: the Rest of Bus plays ECU Bcm" in events.notes()
+        assert simulation.ecus[1].info()["frames_sent_by"] == "rest_of_bus"
     finally:
         simulation.stop()
     assert all(e["host_us"] >= 0 for e in events.trace())  # one start for the Trace's host time
