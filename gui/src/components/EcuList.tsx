@@ -39,8 +39,8 @@ export function EcuList({ state, run, pick }: Props) {
                 {e.problem && <div className="problem small">{e.problem}</div>}
                 {now?.reason && ecuState !== "running" && ecuState !== "stopped" && <div className="problem small">{now.reason}</div>}
                 {running && now?.frames_sent_by === "rest_of_bus" && <div className="muted small">its Frames: played by the Rest of Bus</div>}
-                {running && now && now.frames_sent_by === null && ecuState !== "stopped" && ecuState !== "starting" && (
-                  <div className="muted small" title="the Rest of Bus does not take over an ECU under test that ends">
+                {running && now?.ended_mid_run && (
+                  <div className="muted small" title="as on a real bus where it died: nothing takes an ECU under test that ends over">
                     its Frames are no longer sent
                   </div>
                 )}
