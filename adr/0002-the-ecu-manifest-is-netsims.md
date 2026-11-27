@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: accepted; openEaC writes its manifests by hand, not from its build (see Amendment)
 ---
 
 # The ECU Manifest is netsim's format, written by the builds
@@ -23,5 +23,11 @@ Adding an ECU under test needed four facts: the ECU it plays, the network it imp
 
 ## Consequences
 
-- Until openEaC writes manifests, they are written by hand (`examples/`).
+- Until openEaC writes manifests, they are written by hand (`examples/`). See the Amendment.
 - A CLI change that breaks scripts using `--ecu` and `--channel`. openEaC's Black-box Tests use the library (`Ecu`, `RestOfBus`), which is unchanged.
+
+## Amendment: openEaC's manifests are written by hand
+
+openEaC did not make its build write manifests (its adr/0008, "No generated ECU manifest"). Neither its Config Generator nor a Module Generator writes project files: a Module Generator writes only its own Module's Config. So each ECU Application keeps one manifest per build, written by hand next to its Config Source (`testbed/apps/door/door.ecu.json`, and `door.host.ecu.json` for a Host Run). They repeat `implements` and the Target's socket names, and openEaC's tests check them against the Door.
+
+Nothing changes for netsim or the format. A manifest is still the only way to name an ECU under test, and a build may still write one. "Builds write the files" above now reads "the files are written by hand, or by a build".

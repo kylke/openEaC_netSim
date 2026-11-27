@@ -2,21 +2,23 @@
 
 # ECU Manifest, format `netsim-ecu/1`
 
-An ECU Manifest tells the Network Simulator how to run one ECU Application and attach to it: the ECU it plays, the network it implements, the command that starts it, and which Bus Channel is on which bus. A build writes it next to what it built (openEaC's, for its ECU Applications), or anyone writes one by hand, for an ECU built any other way. This repository owns the format (adr/0002).
+An ECU Manifest tells the Network Simulator how to run one ECU Application and attach to it: the ECU it plays, the network it implements, the command that starts it, and which Bus Channel is on which bus. It is written by hand next to the ECU Application, one per build of it (openEaC keeps its own beside each Config Source: `testbed/apps/<app>/<app>.ecu.json`, `<app>.host.ecu.json` for a Host Run), or a build writes it. This repository owns the format (adr/0002).
 
 The file is JSON, UTF-8, conventionally named `<application>.ecu.json`.
 
 ## Example
+
+openEaC's Door, for its container build (`testbed/apps/door/door.ecu.json`):
 
 ```json
 {
   "format": "netsim-ecu/1",
   "application": "door",
   "ecu": "Door",
-  "network": {"file": "../../../../networks/door-supplier/door.star", "value": "DOOR"},
-  "command": ["./door-run"],
+  "network": {"file": "../../networks/door-supplier/door.star", "value": "DOOR"},
+  "command": ["../../../tools/dev", "../../build/mps2-an386/apps/door/door-run"],
   "channels": [
-    {"bus": "Body", "kind": "can", "controller": 0, "socket": "door.can0.sock"}
+    {"bus": "Body", "kind": "can", "controller": 0, "socket": "../../build/mps2-an386/apps/door/door.can0.sock"}
   ]
 }
 ```
@@ -47,7 +49,7 @@ Any other field is an error, so that a typing mistake is not silently ignored.
 
 - Every path (`network.file`, `socket`, the program of `command`) is relative to the manifest's folder, or absolute.
 - `command` runs with the manifest's folder as its current directory. Its first element is the program: a path when it contains a `/`, found on `PATH` otherwise. Later elements are passed unchanged.
-- Whatever is needed to start the ECU (an emulator, a container, a script) belongs in `command`: the reader knows nothing of it. For example, openEaC's container build: `["../../../../../tools/dev", "./door-run"]`.
+- Whatever is needed to start the ECU (an emulator, a container, a script) belongs in `command`: the reader knows nothing of it. For example, openEaC's container build: `["../../../tools/dev", "../../build/mps2-an386/apps/door/door-run"]`.
 - The command runs as long as the ECU does: it is the emulator (or what waits for it), not a launcher that returns at once. When it exits, the ECU has stopped; when it exits before serving its sockets, the ECU could not start.
 - The command's standard output and standard error are the ECU's console. Stopping the ECU sends it `SIGTERM`, then `SIGKILL` after 10 s.
 - Before starting the command, the reader removes any file left at a channel's `socket`; it removes them again once the ECU has stopped.

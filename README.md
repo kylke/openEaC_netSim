@@ -15,7 +15,7 @@ or `uv tool install .` to put `netsim` on your PATH. Requires Python 3.11+. The 
 
 ## Commands
 
-An ECU under test is named by its **ECU Manifest** ([spec/ecu-manifest.md](spec/ecu-manifest.md), adr/0002): a small JSON file that says which ECU it plays, which network it implements, how to start it and which Bus Channel is on which bus. A build writes it next to the ECU Application, or you write one by hand; [examples/door.host.ecu.json](examples/door.host.ecu.json) is one for openEaC's host build of the Door.
+An ECU under test is named by its **ECU Manifest** ([spec/ecu-manifest.md](spec/ecu-manifest.md), adr/0002): a small JSON file that says which ECU it plays, which network it implements, how to start it and which Bus Channel is on which bus. It is written by hand, next to the ECU Application, once per build of it. openEaC keeps the Door's beside its Config Source: `testbed/apps/door/door.ecu.json` (its container build, started through `tools/dev`) and `door.host.ecu.json` (its Host Run). A customer with another toolchain writes their own, and a build may write it. [examples/door.host.ecu.json](examples/door.host.ecu.json) is the Door's Host Run seen from this clone, with openEaC next to it.
 
 The network is a Starlark file: normally the OEM's Network Description, or a Network Extension of it. It `load()`s openEaC's `network.star` itself (adr/0001). `--network` gives it, and `--value` names the network value the file defines (it can be left out when the file defines only one). Without `--network`, the manifest's network is used.
 
