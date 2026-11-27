@@ -25,7 +25,7 @@ from .trace import Trace
 
 FORMAT = "netsim-simulation/1"
 START_S = 1.0  # how long an attached channel may stay silent at start, then how long its hello request may wait
-CONSOLE_LINES = 200  # console lines kept per ECU under test
+CONSOLE_LINES = 500  # console lines kept per ECU under test (and by the GUI: gui/src/events.ts)
 ENDED = ("closed", "exited", "failed")
 WRITE_QUEUE = 1000  # Frames kept for an ECU under test that does not read; later ones are dropped
 EXIT_GRACE_S = 0.5  # how long a closed channel waits for its command to exit, to report "exited"

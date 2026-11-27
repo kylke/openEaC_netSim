@@ -483,3 +483,23 @@ def test_a_browser_back_from_another_netsim_is_reset_first(gui):
     assert stream.events[0][0] == "state"
     assert stream.events[1] == ("batch", [{"seq": 0, "type": "reset"}])
     stream.close()
+
+
+def test_a_reconnecting_browser_gets_the_console_lines_it_missed():
+    """Console lines are events of the history, as notes are (#15): a browser
+    gets every line it missed that netsim still keeps, and a "…" first when
+    some it missed are gone."""
+    from netsim.simulation import CONSOLE_LINES
+
+    workspace = Workspace()
+    for i in range(100):
+        workspace._on_simulation({"type": "console", "application": "door", "line": f"line {i}"})
+    lines = lambda events: [e["line"] for e in events if e["type"] == "console"]
+    assert lines(workspace.history_since(20)) == [f"line {i}" for i in range(20, 100)]  # more than the old 50
+    assert lines(workspace.history_since(0)) == [f"line {i}" for i in range(100)]
+
+    for i in range(100, CONSOLE_LINES + 100):
+        workspace._on_simulation({"type": "console", "application": "door", "line": f"line {i}"})
+    missed = lines(workspace.history_since(50))  # lines 50 to 99 are no longer kept
+    assert missed[0] == "…" and missed[1:] == [f"line {i}" for i in range(100, CONSOLE_LINES + 100)]
+    assert lines(workspace.history_since(150)) == [f"line {i}" for i in range(150, CONSOLE_LINES + 100)]  # nothing it missed is gone

@@ -27,7 +27,6 @@ export interface RunningEcu {
   state: EcuState;
   reason: string | null;
   failure: string | null;
-  console?: string[];
 }
 
 export interface SetupEcu {
@@ -67,7 +66,7 @@ export interface State {
 export type Event =
   | { seq: number; type: "trace"; entry: Entry }
   | { seq: number; type: "note"; application: string | null; text: string }
-  | { seq: number; type: "console"; application: string; line: string }
+  | { seq: number; type: "console"; application: string; line: string; gap?: true } // gap: lines missed are gone
   | { seq: number; type: "state"; state: State }
   | { seq: number; type: "reset" }
   | { seq: number; type: "simulation"; state: string }
