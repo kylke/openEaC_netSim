@@ -489,7 +489,7 @@ def test_a_reconnecting_browser_gets_the_console_lines_it_missed():
     """Console lines are events of the history, as notes are (#15): a browser
     gets every line it missed that netsim still keeps, and a "…" first when
     some it missed are gone."""
-    from netsim.simulation import CONSOLE_LINES
+    from netsim.gui.workspace import CONSOLE_LINES
 
     workspace = Workspace()
     for i in range(100):
@@ -500,6 +500,7 @@ def test_a_reconnecting_browser_gets_the_console_lines_it_missed():
 
     for i in range(100, CONSOLE_LINES + 100):
         workspace._on_simulation({"type": "console", "application": "door", "line": f"line {i}"})
-    missed = lines(workspace.history_since(50))  # lines 50 to 99 are no longer kept
-    assert missed[0] == "…" and missed[1:] == [f"line {i}" for i in range(100, CONSOLE_LINES + 100)]
+    missed = [e for e in workspace.history_since(50) if e["type"] == "console"]  # lines 50 to 99 are no longer kept
+    assert missed[0]["gap"] and len(missed) == CONSOLE_LINES  # the browser's bound keeps the gap
+    assert lines(missed[1:]) == [f"line {i}" for i in range(101, CONSOLE_LINES + 100)]
     assert lines(workspace.history_since(150)) == [f"line {i}" for i in range(150, CONSOLE_LINES + 100)]  # nothing it missed is gone

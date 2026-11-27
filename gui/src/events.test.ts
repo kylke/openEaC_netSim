@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from "vitest";
-import { apply, bounded, connected, NOTHING, type Held } from "./events";
+import { apply, bounded, connected, CONSOLE_LINES, GAP, NOTHING, type Held } from "./events";
 import { TraceStore } from "./trace";
 import type { Entry, State } from "./types";
 
@@ -39,6 +39,19 @@ describe("a batch", () => {
     expect(after.consoles).toEqual({ door: ["a", "b"] });
     expect(after.notes).toEqual([{ seq: 2, text: "door: started" }]);
     expect(bounded([1, 2, 3], 2)).toEqual([2, 3]);
+  });
+});
+
+describe("a console gap", () => {
+  it("is shown as netsim's, not as the ECU's line, and kept by the bound", () => {
+    const events = [
+      { seq: 1, type: "console" as const, application: "door", line: "…", gap: true as const },
+      ...Array.from({ length: CONSOLE_LINES - 1 }, (_, i) => ({ seq: 1 + i, type: "console" as const, application: "door", line: "…" })),
+    ];
+    const lines = apply({ ...empty, consoles: { door: ["held"] } }, events, new TraceStore())!.consoles.door;
+    expect(lines.length).toBe(CONSOLE_LINES);
+    expect(lines[0]).toBe(GAP);
+    expect(lines[1]).toBe("…"); // the ECU's own
   });
 });
 

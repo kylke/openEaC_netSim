@@ -4,7 +4,8 @@
 import type { Event, State } from "./types";
 import type { TraceStore } from "./trace";
 
-export const CONSOLE_LINES = 500; // as netsim keeps them (simulation.CONSOLE_LINES)
+export const CONSOLE_LINES = 500; // as netsim keeps them (gui/workspace.py)
+export const GAP = "[netsim: earlier lines are no longer kept]"; // never an ECU's own line
 export const NOTES = 500;
 
 export interface Held {
@@ -39,7 +40,7 @@ export function apply(held: Held, events: Event[], trace: TraceStore): Held | nu
         changed = true;
         break;
       case "console":
-        consoles = { ...consoles, [event.application]: bounded([...(consoles[event.application] ?? []), event.line], CONSOLE_LINES) };
+        consoles = { ...consoles, [event.application]: bounded([...(consoles[event.application] ?? []), event.gap ? GAP : event.line], CONSOLE_LINES) };
         changed = true;
         break;
       case "note":

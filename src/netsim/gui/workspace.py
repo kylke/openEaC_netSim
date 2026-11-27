@@ -9,10 +9,11 @@ from dataclasses import replace
 
 from ..manifest import ManifestError, load_manifest
 from ..network import NetworkError
-from ..simulation import CONSOLE_LINES, SetupEcu, SimulationError, SimulationSetup, load_setup
+from ..simulation import SetupEcu, SimulationError, SimulationSetup, load_setup
 
 HISTORY = 100_000  # Trace entries kept for browsers that open or reload
 NOTES = 500
+CONSOLE_LINES = 500  # console lines kept per ECU Application, as the browser keeps them (gui/src/events.ts)
 
 
 class WorkspaceError(ValueError):
@@ -96,7 +97,9 @@ class Workspace:
             for application, lines in self.consoles.items():
                 kept = [e for e in lines if e["seq"] > seq]
                 if kept and self._console_dropped.get(application, 0) > seq:
-                    # lines the browser missed are gone: it is told, before those kept
+                    # lines the browser missed are gone: it is told, before those
+                    # kept, one fewer so that the browser's bound keeps the gap too
+                    kept = kept[1:]
                     kept.insert(0, {"seq": kept[0]["seq"], "type": "console", "application": application, "line": "…", "gap": True})
                 events += kept
             events.sort(key=lambda e: (e["seq"], not e.get("gap")))
