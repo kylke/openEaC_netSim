@@ -4,7 +4,8 @@
 import type { Event, State } from "./types";
 import type { TraceStore } from "./trace";
 
-export const CONSOLE_LINES = 500;
+export const CONSOLE_LINES = 500; // as netsim keeps them (gui/workspace.py)
+export const GAP = "[netsim: earlier lines are no longer kept]"; // never an ECU's own line
 export const NOTES = 500;
 
 export interface Held {
@@ -39,7 +40,7 @@ export function apply(held: Held, events: Event[], trace: TraceStore): Held | nu
         changed = true;
         break;
       case "console":
-        consoles = { ...consoles, [event.application]: bounded([...(consoles[event.application] ?? []), event.line], CONSOLE_LINES) };
+        consoles = { ...consoles, [event.application]: bounded([...(consoles[event.application] ?? []), event.gap ? GAP : event.line], CONSOLE_LINES) };
         changed = true;
         break;
       case "note":
@@ -58,28 +59,14 @@ export function apply(held: Held, events: Event[], trace: TraceStore): Held | nu
   return null;
 }
 
-/** The console a browser holds, completed by the tail the server kept: lines
- * printed while it was away are appended after the overlap. */
-export function mergeConsole(held: string[], tail: string[]): string[] {
-  for (let k = Math.min(held.length, tail.length); k > 0; k--) {
-    let overlap = true;
-    for (let i = 0; i < k && overlap; i++) overlap = held[held.length - k + i] === tail[i];
-    if (overlap) return bounded([...held, ...tail.slice(k)], CONSOLE_LINES);
-  }
-  return held.length === 0 ? tail : bounded([...held, "…", ...tail], CONSOLE_LINES);
-}
-
 /** The state a (re)connecting browser receives first. A server whose seq is
  * below the last one seen is a new netsim: what the browser held is gone (the
- * server also sends a reset). */
+ * server also sends a reset). Consoles, like the Trace and notes, come back
+ * as the events the browser missed. */
 export function connected(held: Held, state: State, trace: TraceStore): Held {
   if (state.seq < held.seq) {
     trace.clear();
     held = { ...NOTHING };
   }
-  const consoles = { ...held.consoles };
-  for (const ecu of state.simulation?.ecus ?? []) {
-    if (ecu.console) consoles[ecu.application] = mergeConsole(consoles[ecu.application] ?? [], ecu.console);
-  }
-  return { ...held, state, consoles, seq: Math.max(held.seq, state.seq) };
+  return { ...held, state, seq: Math.max(held.seq, state.seq) };
 }

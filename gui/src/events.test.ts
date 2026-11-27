@@ -1,15 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from "vitest";
-import { apply, bounded, connected, mergeConsole, NOTHING, type Held } from "./events";
+import { apply, bounded, connected, CONSOLE_LINES, GAP, NOTHING, type Held } from "./events";
 import { TraceStore } from "./trace";
 import type { Entry, State } from "./types";
 
 const entry = (host_us: number) => ({ dir: "tx", host_us }) as Entry;
-const state = (seq: number, consoles: Record<string, string[]> = {}) =>
-  ({
-    seq,
-    simulation: { state: "running", ecus: Object.entries(consoles).map(([application, console]) => ({ application, console })) },
-  }) as unknown as State;
+const state = (seq: number) => ({ seq, simulation: { state: "running", ecus: [] } }) as unknown as State;
 const empty: Held = NOTHING;
 
 describe("a batch", () => {
@@ -46,32 +42,35 @@ describe("a batch", () => {
   });
 });
 
+describe("a console gap", () => {
+  it("is shown as netsim's, not as the ECU's line, and kept by the bound", () => {
+    const events = [
+      { seq: 1, type: "console" as const, application: "door", line: "…", gap: true as const },
+      ...Array.from({ length: CONSOLE_LINES - 1 }, (_, i) => ({ seq: 1 + i, type: "console" as const, application: "door", line: "…" })),
+    ];
+    const lines = apply({ ...empty, consoles: { door: ["held"] } }, events, new TraceStore())!.consoles.door;
+    expect(lines.length).toBe(CONSOLE_LINES);
+    expect(lines[0]).toBe(GAP);
+    expect(lines[1]).toBe("…"); // the ECU's own
+  });
+});
+
 describe("connecting", () => {
-  it("completes the consoles with what the server kept", () => {
-    const after = connected({ ...empty, consoles: { door: ["a", "b"] } }, state(10, { door: ["b", "c", "d"] }), new TraceStore());
-    expect(after.consoles).toEqual({ door: ["a", "b", "c", "d"] });
-    expect(connected(empty, state(10, { door: ["x"] }), new TraceStore()).consoles).toEqual({ door: ["x"] });
+  it("keeps the consoles: lines missed come back as events", () => {
+    const after = connected({ ...empty, consoles: { door: ["a"] }, seq: 5 }, state(10), new TraceStore());
+    expect(after.consoles).toEqual({ door: ["a"] });
   });
 
   it("drops what it held when the server is a new netsim: its seq is below the last event's", () => {
     const trace = new TraceStore();
     trace.add([entry(1)]);
-    let held = connected(empty, state(100, { door: ["old"] }), trace);
-    held = apply(held, [{ seq: 150, type: "trace", entry: entry(2) }], trace) ?? held;
-    expect(held.seq).toBe(150);
-    held = connected(held, state(150), trace);
+    let held = connected(empty, state(100), trace);
+    held = apply(held, [{ seq: 150, type: "console", application: "door", line: "old" }, { seq: 151, type: "trace", entry: entry(2) }], trace) ?? held;
+    expect(held.seq).toBe(151);
+    held = connected(held, state(151), trace);
     expect(trace.entries.length).toBe(2);
-    held = connected(held, state(120, { door: ["new"] }), trace); // above the last state's 100, below 150
+    held = connected(held, state(120), trace); // above the last state's 100, below 151
     expect(trace.entries.length).toBe(0);
-    expect(held.consoles).toEqual({ door: ["new"] });
-  });
-});
-
-describe("console merge", () => {
-  it("appends after the overlap, marks a gap", () => {
-    expect(mergeConsole(["a", "b", "c"], ["b", "c"])).toEqual(["a", "b", "c"]);
-    expect(mergeConsole(["a", "b"], ["b", "c"])).toEqual(["a", "b", "c"]);
-    expect(mergeConsole(["a"], ["x", "y"])).toEqual(["a", "…", "x", "y"]);
-    expect(mergeConsole([], ["x"])).toEqual(["x"]);
+    expect(held.consoles).toEqual({});
   });
 });

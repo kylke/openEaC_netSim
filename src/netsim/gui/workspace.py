@@ -13,6 +13,7 @@ from ..simulation import SetupEcu, SimulationError, SimulationSetup, load_setup
 
 HISTORY = 100_000  # Trace entries kept for browsers that open or reload
 NOTES = 500
+CONSOLE_LINES = 500  # console lines kept per ECU Application, as the browser keeps them (gui/src/events.ts)
 
 
 class WorkspaceError(ValueError):
@@ -31,6 +32,8 @@ class Workspace:
         self.simulation = None
         self.history = deque(maxlen=HISTORY)  # trace events, with their seq
         self.notes = deque(maxlen=NOTES)
+        self.consoles = {}  # application -> its last CONSOLE_LINES console events, with their seq
+        self._console_dropped = {}  # application -> the seq of the last console line no longer kept
         self._seq = 0
         self._lock = threading.RLock()
         self._listeners = []
@@ -67,6 +70,11 @@ class Workspace:
                 self.history.append(event)
             elif event["type"] == "note":
                 self.notes.append(event)
+            elif event["type"] == "console":
+                lines = self.consoles.setdefault(event["application"], deque(maxlen=CONSOLE_LINES))
+                if len(lines) == lines.maxlen:
+                    self._console_dropped[event["application"]] = lines[0]["seq"]
+                lines.append(event)
             elif event["type"] == "reset":
                 self.reset_seq = self._seq
             for listener in list(self._listeners):
@@ -81,10 +89,21 @@ class Workspace:
         self._emit({"type": "state", "state": self.state()})
 
     def history_since(self, seq):
-        """The trace and note events after seq, in order: what a browser that
-        opens (seq 0) or reconnects missed."""
+        """The trace, note and console events after seq, in order: what a
+        browser that opens (seq 0) or reconnects missed. A console whose lines
+        after seq are no longer all kept starts with a "…" line."""
         with self._lock:
-            return sorted((e for e in (*self.history, *self.notes) if e["seq"] > seq), key=lambda e: e["seq"])
+            events = [e for e in (*self.history, *self.notes) if e["seq"] > seq]
+            for application, lines in self.consoles.items():
+                kept = [e for e in lines if e["seq"] > seq]
+                if kept and self._console_dropped.get(application, 0) > seq:
+                    # lines the browser missed are gone: it is told, before those
+                    # kept, one fewer so that the browser's bound keeps the gap too
+                    kept = kept[1:]
+                    kept.insert(0, {"seq": kept[0]["seq"], "type": "console", "application": application, "line": "…", "gap": True})
+                events += kept
+            events.sort(key=lambda e: (e["seq"], not e.get("gap")))
+            return events
 
     @property
     def seq(self):
@@ -124,9 +143,6 @@ class Workspace:
                 ecus.append(item)
             simulation = self.simulation if self.simulation is not None else self._preview
             running = self.simulation.info() if self.simulation is not None else None
-            if running is not None:
-                for item, e in zip(running["ecus"], self.simulation.ecus):
-                    item["console"] = list(e.console)[-50:]
             return {
                 "file": self.file,
                 "setup": {
@@ -223,6 +239,8 @@ class Workspace:
             self.simulation = simulation
             self.history.clear()
             self.notes.clear()
+            self.consoles.clear()
+            self._console_dropped.clear()
             self._unsubscribe = simulation.subscribe(self._on_simulation)
             self._emit({"type": "reset"})  # browsers drop the Trace they hold
             self._runner = threading.Thread(target=self._run, args=(simulation,), daemon=True)
