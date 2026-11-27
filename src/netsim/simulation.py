@@ -171,13 +171,20 @@ def load_setup(path):
 class EcuUnderTest:
     """One ECU under test of a running Simulation, and its state:
     stopped, starting, running, then closed (a Bus Channel closed), exited (its
-    command ended) or failed (it could not start, or broke the protocol)."""
+    command ended) or failed (it could not start, or broke the protocol).
+    frames_sent_by says who sends its Frames: "ecu" while it runs,
+    "rest_of_bus" when it could not start and the Rest of Bus plays it (on a
+    bus where an ECU under test runs), None when nobody does. ended_mid_run:
+    it ran, then ended while the Simulation ran; its Frames stopped, as on a
+    real bus where it died (#10)."""
 
     manifest: object
     attach: bool
     state: str = "stopped"
     reason: str | None = None
     failure: str | None = None  # "start" or "protocol", when failed
+    frames_sent_by: str | None = None  # "ecu", "rest_of_bus" or None
+    ended_mid_run: bool = False
     console: deque = field(default_factory=lambda: deque(maxlen=CONSOLE_LINES))
     channels: dict = field(default_factory=dict)
     process: object = None  # its Ecu, when the Simulation started it
@@ -201,6 +208,8 @@ class EcuUnderTest:
             "state": self.state,
             "reason": self.reason,
             "failure": self.failure,
+            "frames_sent_by": self.frames_sent_by,
+            "ended_mid_run": self.ended_mid_run,
         }
 
 
@@ -381,6 +390,7 @@ class Simulation:
             self.trace.start = time.monotonic()  # host time of the Trace: from the Simulation's start
             for e in self.ecus:
                 e._closed_at = None
+                e.frames_sent_by, e.ended_mid_run = None, False
                 e.console.clear()
                 e.channels, e.process = {}, None
                 self._set_ecu(e, "stopped")
@@ -391,10 +401,13 @@ class Simulation:
             if self.rest_of_bus and not self._stop.is_set():
                 # An ECU under test that could not start is played by the Rest of Bus, as any other.
                 under_test = {e.ecu for e in self.ecus if e.state == "running"}
-                for e in self.ecus:
-                    if e.state != "running":
-                        self._note(e, f"not running: the Rest of Bus plays ECU {e.ecu}")
                 buses = {name: bus for name, bus in self.buses.items() if bus.connected}
+                for e in self.ecus:
+                    # played only where an ECU under test runs (a note below names the other buses)
+                    if e.state != "running" and any(c.bus in buses for c in e.manifest.channels):
+                        e.frames_sent_by = "rest_of_bus"
+                        self._emit({"type": "ecu", **e.info()})
+                        self._note(e, f"not running: the Rest of Bus plays ECU {e.ecu}")
                 for name in self.network.buses:
                     if name not in buses:
                         self._note(None, f"bus {name} has no ECU under test running: its Frames are not played")
@@ -459,6 +472,7 @@ class Simulation:
             return
         for bus, channel in e.channels.items():
             self.buses[bus].attach(e, channel)
+        e.frames_sent_by = "ecu"
         self._set_ecu(e, "running")
 
     def _attach(self, e):
@@ -496,8 +510,17 @@ class Simulation:
         self._set_ecu(e, "failed", reason, failure)
 
     def _end(self, e, state, reason, failure=None):
+        """An ECU under test that ended mid-run falls silent: the Rest of Bus,
+        built at start, does not take it over (#10)."""
         self._release(e)
-        self._note(e, reason)
+        e.frames_sent_by, e.ended_mid_run = None, True
+        if any(other.state == "running" for other in self.ecus if other is not e):
+            reason_note = f"{reason}: its Frames are no longer sent"
+            if self.rest_of_bus:
+                reason_note += " (the Rest of Bus does not take over an ECU under test that ends)"
+        else:
+            reason_note = reason  # the Simulation ends with it
+        self._note(e, reason_note)
         self._set_ecu(e, state, reason, failure)
 
     def _watch(self):
@@ -561,8 +584,12 @@ class Simulation:
                 self._watcher.join()
                 self._watcher = None
             for e in self.ecus:
+                played = e.frames_sent_by is not None
+                e.frames_sent_by = None  # nothing sends Frames any more
                 if e.state in ("starting", "running"):
                     self._release(e)
                     self._set_ecu(e, "stopped", "stopped")
+                elif played:
+                    self._emit({"type": "ecu", **e.info()})
             self._ended.set()
             self._set_state("stopped")

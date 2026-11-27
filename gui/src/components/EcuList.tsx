@@ -38,6 +38,12 @@ export function EcuList({ state, run, pick }: Props) {
                 </div>
                 {e.problem && <div className="problem small">{e.problem}</div>}
                 {now?.reason && ecuState !== "running" && ecuState !== "stopped" && <div className="problem small">{now.reason}</div>}
+                {running && now?.frames_sent_by === "rest_of_bus" && <div className="muted small">its Frames: played by the Rest of Bus</div>}
+                {running && now?.ended_mid_run && (
+                  <div className="muted small" title="as on a real bus where it died: nothing takes an ECU under test that ends over">
+                    its Frames are no longer sent
+                  </div>
+                )}
                 <div className="ecu-actions">
                   <label title={e.command ? "connect to the ECU already running instead of starting it" : "the manifest has no command"}>
                     <input

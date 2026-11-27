@@ -27,6 +27,8 @@ export interface RunningEcu {
   state: EcuState;
   reason: string | null;
   failure: string | null;
+  frames_sent_by: "ecu" | "rest_of_bus" | null;
+  ended_mid_run: boolean; // it ran, then ended: its Frames are no longer sent
 }
 
 export interface SetupEcu {
