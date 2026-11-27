@@ -67,7 +67,7 @@ The ECU's own clock, carried by each Frame it sends (`time_us`); the only time i
 _Avoid_: timestamp, arrival time, host time
 
 **ECU under test**:
-The ECU that an ECU Application plays on a Bus Channel, and that the Bus Side therefore leaves out of the Rest of Bus.
+An ECU that an ECU Application plays on its Bus Channels, and that the Bus Side therefore leaves out of the Rest of Bus; a Simulation may have several.
 _Avoid_: DUT, target, device
 
 **Rest of Bus** _(openEaC)_:
@@ -75,7 +75,7 @@ The other ECUs of a network, simulated by the Bus Side of a Bus Channel.
 _Avoid_: residual bus, restbus, peer
 
 **Trace**:
-The Frames seen on a Bus Channel in order, both those the ECU under test sends and those the Rest of Bus sends, each decoded into its Signals.
+The Frames seen on the buses of a Simulation in order, both those the ECUs under test send and those the Rest of Bus sends, each decoded into its Signals.
 _Avoid_: log, dump, capture
 
 **ECU Manifest**:
@@ -87,5 +87,5 @@ One run of the Network Simulator: a network, the ECUs under test added to it fro
 _Avoid_: session, scenario (openEaC's Scenario is something else), project
 
 **Network Simulator**:
-This tool: the Bus Side that plays the Rest of Bus and shows the Trace, and later runs several ECU Applications on one simulated network.
+This tool: the Bus Side that runs ECU Applications as ECUs under test on one simulated network, plays the Rest of Bus around them and shows the Trace, from its command or its GUI.
 _Avoid_: rest-bus tool, harness, CANoe

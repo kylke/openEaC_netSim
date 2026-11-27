@@ -11,7 +11,7 @@ uv sync                 # a .venv with netsim and pytest
 uv run netsim --help
 ```
 
-or `uv tool install .` to put `netsim` on your PATH. Requires Python 3.11+.
+or `uv tool install .` to put `netsim` on your PATH. Requires Python 3.11+. The GUI's front end is not in the repository: build it first (see [GUI](#gui)), or `netsim gui` serves a page that says how.
 
 ## Commands
 
@@ -57,7 +57,7 @@ Exit status: 0 when stopped, or when every ECU under test closed a channel or ex
 ## GUI
 
 ```
-netsim gui [door.sim.json] [--manifest door.ecu.json ...] [--port 7420] [--no-browser]
+netsim gui [door.sim.json] [--manifest door.ecu.json ...] [--network ... [--value ...]] [--port 7420] [--no-browser]
 ```
 
 serves the GUI on `127.0.0.1` and opens it in the browser (adr/0003). It prints its URL, which carries a token: open that URL (on WSL, in the Windows browser). In the GUI you add ECUs under test by their ECU Manifests, pick the network, start and stop the Simulation, and watch its Trace and each ECU's console. Ctrl-C stops it, along with the Simulation.
@@ -65,9 +65,11 @@ serves the GUI on `127.0.0.1` and opens it in the browser (adr/0003). It prints 
 The GUI has three parts:
 - **Left: the ECUs under test.** Add one with its ECU Manifest, picked from the machine netsim runs on. Each shows its state (starting, running, failed, closed, exited) and why it ended. You also choose the network (by default, the one the manifests name) and whether netsim plays the Rest of Bus.
 - **Middle: the Trace.** It's a table that only draws the rows on screen, so it keeps up with a busy bus. It holds the last 100,000 Frames, in ECU time for `rx` and host time for `tx`. You can filter it by Frame, id, Signal, ECU or problem, pause it, follow the newest Frames, and export the Frames shown as `trace.jsonl` (the API also serves everything netsim kept, at `/api/trace.jsonl`). Clicking a Frame shows its Signals, raw and physical.
-- **Bottom: notes and consoles.** netsim's notes, and each ECU's console.
+- **Bottom: notes and consoles.** netsim's notes, and the last 500 lines of each ECU's console.
 
-Open and Save use Simulation files (`*.sim.json`, as `netsim run` reads them).
+Clear and Pause act on your browser's view only. A browser that opens late, or reconnects, gets the Trace, notes and console lines it missed, as far as netsim still keeps them; a console marks the lines that are gone (`[netsim: earlier lines are no longer kept]`). Several browsers can watch one `netsim gui`. A new Simulation (Start), or a restarted `netsim gui`, starts every browser's view anew.
+
+Open, Save and Save as… use Simulation files (`*.sim.json`, as `netsim run` reads them).
 
 The front end lives in `gui/` (React, TypeScript, Vite) and is built into `src/netsim/gui/static/`. The wheel carries it, and git ignores it. A clone that has not built it serves a page that says so, and the API stays available. To work on it (Node 22 or later):
 
@@ -85,6 +87,9 @@ With `npm run dev`, open `http://localhost:5173/#token=<the token netsim gui pri
 
 ```
 uv run pytest
+cd gui && npm test       # the front end's logic (Vitest)
 ```
 
 Tests that need openEaC (its `network.star`, example networks and spec) find it through `OPENEAC_DIR` (default `../openEaC`, or `../..` when this is openEaC's `tools/netsim` submodule), and are skipped without it. Two end-to-end tests run openEaC's Door ECU (`testbed/build/mps2-an386/apps/door/`) through openEaC's `tools/dev`, in its dev container: one through the CLI and an ECU Manifest, one through the library. They are skipped when the Door is not built, or when podman or the container image is missing.
+
+CI (`.github/workflows/tests.yml`) runs pytest on Python 3.11 and 3.14 with openEaC checked out next to netsim, and a `gui` job that tests and builds the front end, then checks that netsim serves it and that the wheel holds it.
