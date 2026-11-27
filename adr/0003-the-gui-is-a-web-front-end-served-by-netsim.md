@@ -10,10 +10,10 @@ Customers want a GUI to add their ECUs under test, start a Simulation and watch 
 
 - **A browser shows the GUI, and `netsim gui` serves it** on `127.0.0.1` (port 7420 by default), from Python's standard library (`http.server`). On WSL 2 the Windows browser reaches it without setup.
 - **The core stays in one Python process.** The server is a thin adapter: HTTP requests become calls on the Workspace (the Simulation setup the GUI edits, and the Simulation made from it). The Simulation's events reach the browser as Server-Sent Events, in batches of up to 50 ms. Decoding stays in Python, and the browser only displays.
-- **History for late browsers.** The Workspace keeps the last 100,000 Trace entries. A browser that opens or reconnects gets what it missed (`Last-Event-ID`), then the live events. The Trace can be exported as JSON lines.
+- **History for late browsers.** The Workspace keeps the last 100,000 Trace entries, 500 notes and the last 500 console lines of each ECU Application, each with its event's sequence number. A browser that opens or reconnects gets what it missed (`Last-Event-ID`), then the live events; a console that lost lines the browser missed says so. A new Simulation, or a new `netsim gui`, resets the browsers' views. The Trace can be exported as JSON lines.
 - **Only this machine.** The server listens on `127.0.0.1`. It refuses a `Host` or an `Origin` that is not its own, which stops DNS rebinding and other web sites. Every API call carries a random token, printed in the URL's fragment, which no request carries to a server. This matters because a manifest's command is a program that netsim runs.
 - **Files are picked by path, on the server.** A browser does not give a picked file's path, and manifests are read relative to their own folder. So the GUI browses folders through the API (`/api/browse`).
-- **The front end is React + TypeScript, built with Vite** (in `gui/`, PR 4). The built files go into the Python package, so customers never need Node. The GUI adds no Python dependency, so `starlark-pyo3` stays the only one, and openEaC's Black-box Tests never import `netsim.gui`.
+- **The front end is React + TypeScript, built with Vite** (in `gui/`). The built files go into the Python package, so customers never need Node. The GUI adds no Python dependency, so `starlark-pyo3` stays the only one, and openEaC's Black-box Tests never import `netsim.gui`.
 
 ## Considered Options
 
