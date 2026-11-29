@@ -32,4 +32,5 @@ cd gui && npm ci --ignore-scripts && npm test && npm run build   # the GUI's fro
 - Judge an ECU's periods and timeouts in ECU time (`time_us`), never in arrival time.
 - One client per Bus Channel: anything that must see a channel goes through netsim's one connection to it.
 - Linux and WSL 2, Python 3.11+. No Python dependency besides `starlark-pyo3`, at openEaC's version (`tests/test_openeac_pins.py`). npm dependencies pinned to exact versions, at least two weeks old when added, installed with `--ignore-scripts`.
+- netsim is being rewritten in Rust, step by step (`PERF_REWRITE_PLAN.md`, adr/0004). Until the switch the Python netsim is the shipped one, and the rules above apply to it. Every step keeps `uv run python bench/parity.py check` passing. Goldens are re-recorded only for a Python bug fixed in Python first, with a test.
 - Project files carry an `SPDX-License-Identifier: Apache-2.0` header (not JSON files: no comments).

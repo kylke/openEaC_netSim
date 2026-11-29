@@ -6,6 +6,8 @@ The Trace is every Frame seen on the buses of a Simulation, in order: those the 
 
 A Frame an ECU under test sends to another ECU under test is one `rx` entry: it is traced once, as it leaves its sender.
 
+**The order.** The entries of one Bus Channel come in the order its ECU sent them, and the Rest of Bus's in the order it sent them. Between two sources (two Bus Channels, or a Bus Channel and the Rest of Bus), entries come in the order netsim handled them, which follows host time but is not reproducible from one run to the next. To compare two runs, compare each source's entries on their own.
+
 ## An entry
 
 | Field | Type | Meaning |

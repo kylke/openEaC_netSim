@@ -1,0 +1,31 @@
+{
+ "bad manifest": {
+  "exit": 2,
+  "stderr": [
+   "netsim: <tmp>/bad.ecu.json: unknown key 'chanels'"
+  ],
+  "stdout": []
+ },
+ "missing network": {
+  "exit": 2,
+  "stderr": [
+   "netsim: <tmp>/nowhere.star: No such file or directory"
+  ],
+  "stdout": []
+ },
+ "no command": {
+  "exit": 2,
+  "stderr": [
+   "netsim: error: the following arguments are required: COMMAND",
+   "usage: netsim [-h] COMMAND ..."
+  ],
+  "stdout": []
+ },
+ "unknown ECU": {
+  "exit": 2,
+  "stderr": [
+   "netsim: <tmp>/ghost.ecu.json: ECU `Ghost` is not in network BODY (it has Door, Bcm)"
+  ],
+  "stdout": []
+ }
+}
