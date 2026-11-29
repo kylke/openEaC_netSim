@@ -39,7 +39,7 @@ NOT_BUILT = """<!doctype html>
 <body style="font-family: sans-serif; max-width: 40em; margin: 3em auto; padding: 0 16px">
 <h1>netsim</h1>
 <p>The GUI's front end is not built. In netsim's repository:</p>
-<pre>cd gui &amp;&amp; npm ci &amp;&amp; npm run build</pre>
+<pre>cd gui &amp;&amp; npm ci --ignore-scripts &amp;&amp; npm run build</pre>
 <p>then reload this page. The API is up: <code>/api/state</code>.</p>
 </body></html>
 """

@@ -25,25 +25,27 @@ openEaC's Door, for its container build (`testbed/apps/door/door.ecu.json`):
 
 ## Fields
 
-| Field | Required | Meaning |
-|---|---|---|
-| `format` | yes | `"netsim-ecu/1"`. A reader refuses a format it does not know. |
-| `application` | yes | The ECU Application's name: it labels its console and its messages. |
-| `ecu` | yes | The ECU of the network the Application plays: the ECU under test, left out of the Rest of Bus. |
-| `network` | no | The network the Application implements: `file` (a `.star` file), and `value`, the network value it defines (needed when it defines more than one). It is the default network of a Simulation; a network given to the Simulation replaces it. |
-| `command` | no | The command that starts the ECU Application, as a list of arguments. Without it, the ECU can only be attached to: something else starts it. |
-| `channels` | yes | The ECU's Bus Channels, in the order of its controllers (the emulator serves them in that order). |
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `format` | string | yes | `"netsim-ecu/1"`. A reader refuses a format it does not know. |
+| `application` | non-empty string | yes | The ECU Application's name: it labels its console and its notes. |
+| `ecu` | non-empty string | yes | The ECU of the network the Application plays: the ECU under test, left out of the Rest of Bus. |
+| `network` | object | no | The network the Application implements: `file` (a non-empty string: the path of a `.star` file), and `value` (a non-empty string, optional), the network value it defines, needed when it defines more than one. It is the default network of a Simulation; a network given to the Simulation replaces it. |
+| `command` | non-empty list of non-empty strings | no | The command that starts the ECU Application. Without it, the ECU can only be attached to: something else starts it. |
+| `channels` | non-empty list of objects | yes | The ECU's Bus Channels, in the order of its controllers (the emulator serves them in that order). |
 
 Each channel:
 
-| Field | Required | Meaning |
-|---|---|---|
-| `bus` | yes | The bus of the network it carries. At most one channel per bus. |
-| `kind` | yes | `"can"`: a Bus Channel (`spec/bus-channel.md`) on a Unix socket. Other kinds may come in later formats. |
-| `socket` | yes | The Unix socket the ECU side serves. |
-| `controller` | no | The controller's id, as the ECU's hello reports it: shown, never relied on. |
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `bus` | non-empty string | yes | The bus of the network it carries. At most one channel per bus. |
+| `kind` | string | yes | `"can"`: a Bus Channel (`spec/bus-channel.md`) on a Unix socket. A reader refuses a kind it does not know; other kinds may come in later formats. |
+| `socket` | non-empty string | yes | The path of the Unix socket the ECU side serves. |
+| `controller` | non-negative integer | no | The controller's id, as the ECU's hello reports it: shown, never relied on. |
 
-Any other field is an error, so that a typing mistake is not silently ignored.
+Any other field, at any level, is an error, so that a typing mistake is not silently ignored. The file must be a JSON object. The `format` is checked before anything else.
+
+A reader checks the file on its own. Whether its ECU and buses are in the network a Simulation plays is checked when the Simulation is made.
 
 ## Paths and the command
 
