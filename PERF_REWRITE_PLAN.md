@@ -136,7 +136,8 @@ Key choices:
   - Behavior, notes, error texts, formats and the HTTP API stay as `docs/` describes them.
 - **openEaC:**
   - Its Black-box Tests become Rust integration tests on `netsim-core`, through the `tools/netsim` submodule as a path dependency.
-  - The submodule commit stays the pin.
+  - The submodule commit stays the pin. openEaC would rather use a released binary or crate in the long run, but it is too early for that ([openEaC#51](https://github.com/kylke/openEaC/issues/51)).
+  - openEaC's `generator/` and netsim stay separate Cargo workspaces.
   - openEaC's container already has `cargo`, and its Config Generator already uses `starlark`.
 - **Crate policy:** the npm policy applies to Rust too. Exact versions in `Cargo.lock`, at least two weeks old when added, `cargo-deny` in CI (licenses, advisories), and a short allowed list:
   - `starlark`, `serde`, `serde_json`, `crossbeam-channel`, `clap`, `axum`, `tokio`, `include_dir`, `regex`;
@@ -193,7 +194,7 @@ Python stays the shipped `netsim` until step 6.
 - **Q14. Deliberate changes:** batched writers, an embedded front end, no needless network reloads.
 - **Q15. ADR 0004:** written in step 0.
 - **Q16. Branches:** `docs-restructure` merged through its pull request first. Then this plan, `bench/` and ADR 0004, then one branch and pull request per step.
-- **Q17. openEaC:** netsim never edits it. An issue there describes the plan and what step 6 needs (Black-box Tests in Rust, no `starlark-pyo3` in its image, CMake wiring, the pin); openEaC's people make those changes.
+- **Q17. openEaC:** netsim never edits it. An issue there describes the plan and what step 6 needs (Black-box Tests in Rust, no `starlark-pyo3` in its image, CMake wiring, the pin); openEaC's people make those changes. openEaC answered: the submodule for now (releases later), and separate Cargo workspaces.
 - **Q18. The Rust API:** mirrors today's library API one for one (Rust naming, `Result`, `Duration` timeouts), documented before step 2.
 - **Q19. The Trace's order:** each source in its own order; between sources, the order netsim handled them, not reproducible. Parity with several ECUs under test compares each source on its own.
 - **Q20. Python bugs found while porting:** fixed in Python first with a test, only that golden re-recorded, the reason in the commit.
