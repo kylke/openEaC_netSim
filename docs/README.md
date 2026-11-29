@@ -29,7 +29,7 @@ These pages describe what netsim does, precisely enough to rewrite it from them.
 | [The Trace](design/trace.md) | the fields of a Trace entry, its problems, its times, its text and JSON forms |
 | [The GUI server](design/gui-server.md) | the Workspace, the HTTP API, the event stream, history and security |
 | [The GUI front end](design/gui-front-end.md) | what the browser holds, how it applies events, filters and displays |
-| [The library API](design/library-api.md) | the Python API that openEaC's Black-box Tests use, and must keep working |
+| [The library API](design/library-api.md) | the Python API that openEaC's Black-box Tests use, and must keep working; the Rust API that will replace it |
 
 ## File formats and protocols
 

@@ -82,3 +82,104 @@ Everything below is importable from `netsim` (`from netsim import Ecu, RestOfBus
 - **`SimulationSetup(ecus, network_file=None, network_value=None, rest_of_bus=True)`**, with **`SetupEcu(manifest, attach=False)`**: `with_network(file, value)`, `create(connect_timeout=30.0)` (the `Simulation`, not started; raises `ManifestError`, `NetworkError` or `SimulationError`), `save(path)`.
 - **`Simulation`**: `start()`, `wait(timeout)`, `stop()`, `abort()`, `subscribe(listener)`, `info()`, `state`, `ecus`, `network`, `trace` ([The Simulation](simulation.md)).
 - **`Trace`**: `entry(direction, bus, frame, ecu=None)`, `text(entry)` ([The Trace](trace.md)).
+
+## The Rust API (planned)
+
+[ADR 0004](../../adr/0004-netsim-is-a-rust-workspace-its-core-is-the-api.md) moves netsim to Rust, and its library API with it: the crate `netsim-core` (`rust/netsim-core`). Until the switch (step 6 of [the plan](../../PERF_REWRITE_PLAN.md)), the Python API above is the one openEaC uses. After the switch, this section replaces it.
+
+The Rust API mirrors the Python one call for call, so that porting openEaC's Black-box Tests is mechanical. It changes only what Rust requires:
+- **Names:** snake_case functions, CamelCase types. Each kind of thing has its own module: `network`, `codec`, `channel`, `ecu`, `rest_of_bus`, `manifest`, `simulation`, `trace`.
+- **Errors:** a `Result` with one error type per module, instead of exceptions. Each error implements `std::error::Error`, and its `Display` text is today's message, word for word (the parity check compares them).
+- **Times:** timeouts are `std::time::Duration`, with the same defaults as the Python API. Blocking calls block the calling thread.
+- **Network data:** Frames and Signals are typed structs with the value's fields, not dicts.
+- **Threads:** every handle is `Send + Sync`. Listeners are `Fn(..) + Send + Sync`, and are called on netsim's threads.
+- **Cleanup:** `Drop` does what Python's `with` does. Dropping a started `Ecu` stops it; dropping a `RestOfBus` stops it.
+
+### Networks
+
+- **`network::load(path: &Path, value: Option<&str>) -> Result<Network, NetworkError>`**: replaces `load_network`. `NetworkError` is an enum:
+  - `Io`, the file cannot be read;
+  - `Starlark`, an error in the file, with its file, line and message;
+  - `NoValue`, `Ambiguous`, `UnknownLanguage`.
+- **`Network`**:
+  - fields: `name`, `language`, `contributors`, `ecus`;
+  - lookups: `buses()`, `bus(name)`, `ecu(name)`, `frames()`, `frame(name)`, `signal(name)`, `frame_of(signal)`, `frame_by_id(bus, can_id)`, `sent_by(ecu)` (in order);
+  - `value()`, the whole value as `serde_json::Value`, for `show --format json`.
+
+  Python's `network.frames["DoorStatus"]` becomes `network.frame("DoorStatus")`.
+- **`network::Frame`**: `name`, `bus`, `id`, `extended`, `length`, `sender`, `send` (`Periodic`, `OnChange` or `Mixed`), `period_ms`, `signals`.
+- **`Signal`**: `name`, `start_bit`, `bits`, `byte_order`, `signed`, `init`, `conversion`, `receivers`, plus its bit layout, computed once when the network is loaded.
+
+### Signals
+
+- `codec::encode(frame, values: &[(&str, i64)]) -> Vec<u8>`.
+- `codec::decode(frame, data: &[u8]) -> Vec<(&str, i64)>`, in the PDU's order.
+- `codec::physical(signal, raw) -> Physical`, where `Physical` is `Number(f64)` or `Named(&str)`.
+- `codec::raw(signal, &Physical) -> Result<i64, CodecError>`.
+
+### Bus Channels
+
+**`channel::BusChannel::connect(path, ConnectOptions) -> Result<BusChannel, ConnectError>`**. `ConnectOptions` holds `connect_timeout`, `on_received`, `on_sent`, `alive` and `queue_received`, with the Python defaults (`ConnectOptions::default()`).
+
+| Python | Rust |
+|---|---|
+| `hello` | `hello() -> Option<Hello>` (`version`, `controller`) |
+| `joined_running`, `closed`, `error` | `joined_running()`, `is_closed()`, `wait_closed(timeout)`, `error() -> Option<ProtocolError>` |
+| `start(timeout)` | `start(timeout) -> Result<Start, ProtocolError>`; `Start` is `Hello`, `Running`, `Silent` or `Closed` |
+| `expect_hello`, `wait_hello` | `expect_hello(timeout) -> Result<u8, ProtocolError>`, `wait_hello(timeout) -> bool` |
+| `request_hello(timeout)` | `request_hello(timeout) -> Result<u8, ChannelError>`; `ChannelError` is `Protocol` (no answer) or `Closed` |
+| `receive(timeout)` | `receive(timeout) -> Option<channel::Frame>` |
+| `send(can_id, data, extended)` | `send(can_id: u32, data: &[u8], extended: bool) -> io::Result<channel::Frame>` |
+| `listen`, `listen_sent`, `close` | `listen(f)`, `listen_sent(f)`, `close()` |
+
+**`channel::Frame`** (a `Copy` struct) has `can_id`, `data()`, `time_us`, `extended` and `host_time` (`Instant`). `PROTOCOL_VERSION` is 2.
+
+### ECU
+
+**`ecu::Ecu::new(command, channels)`**, a builder. `channels` is a list of (bus, socket path) pairs, in the order of the controllers. The builder takes `.connect_timeout(d)`, `.cwd(p)`, `.on_received(f)`, `.on_sent(f)`, `.on_console(f)`, `.queue_received(b)` and `.exits_with_ecu(b)`, and then `.start() -> Result<Ecu, EcuError>`.
+
+| Python | Rust |
+|---|---|
+| `with Ecu(...) as ecu:` | `let ecu = Ecu::new(..).start()?;`, stopped when dropped |
+| `channels["Body"]` | `channel("Body") -> &BusChannel`, `channels()` |
+| `console` | `console() -> Vec<String>` |
+| `wait_console(pattern, timeout)` | `wait_console(pattern: &str, timeout) -> Result<String, ConsoleTimeout>`: the same regular expressions. `ConsoleTimeout` carries the console, which Python's `AssertionError` printed. |
+| `drain_console()` | `drain_console()` |
+| `process`, `stop()` | `pid()`, `stop()` |
+
+### Rest of Bus
+
+**`rest_of_bus::RestOfBus::new(network: Arc<Network>, ecus_under_test, channels)`**. `channels` maps each bus to anything that implements the trait **`FrameSink`** (`fn send(&self, can_id: u32, data: &[u8])`): a `BusChannel`, or a router.
+
+| Python | Rust |
+|---|---|
+| `start()` | `start() -> Result<RestOfBus, ..>` (the same builder pattern as `Ecu`) |
+| `set(**values)` | `set(&[("LockRequest", 1)]) -> Result<(), UnknownSignal>` |
+| `silence(ecu)`, `resume(ecu)`, `stop()` | the same names; also stopped when dropped |
+| `frames`, `values`, `error` | `frames()`, `values()`, `error()` |
+
+### ECU Manifests and Simulations
+
+- `manifest::load(path) -> Result<EcuManifest, ManifestError>`. `EcuManifest` has the same fields, plus `check(&Network)` and `ecu(connect_timeout) -> ecu::Builder`.
+- `simulation::SimulationSetup` offers `load(path)`, `new(..)`, `with_network(..)`, `create(connect_timeout)` and `save(path)`.
+- **`Simulation`** offers `start()`, `wait(timeout)`, `stop()`, `abort()`, `info()`, `state()`, `ecus()`, `network()`, and `subscribe(capacity) -> Receiver<Arc<Event>>`. Unlike Python's callback, `subscribe` returns a bounded channel. A subscriber that falls behind loses events and gets one `Event::Lagged`; it never slows the bus.
+- **`Event`** is an enum (`Simulation`, `Ecu`, `Trace`, `Console`, `Note`) that serializes to today's event JSON.
+- **`trace::Entry`** serializes to today's JSON line, and `trace::text(&Entry)` gives its text line.
+
+### Porting a Black-box Test
+
+```python
+with Ecu(command, {"Body": sock}) as door:
+    rest = RestOfBus(network, "Door", door.channels).start()
+    rest.set(LockRequest=2)
+    door.wait_console(r"^LockRequest 2$")
+```
+
+becomes
+
+```rust
+let door = Ecu::new(command, [("Body", sock)]).start()?;
+let rest = RestOfBus::new(network.clone(), ["Door"], door.channels()).start()?;
+rest.set(&[("LockRequest", 2)])?;
+door.wait_console(r"^LockRequest 2$", Duration::from_secs(2))?;
+```

@@ -18,7 +18,7 @@ ADR 0001 chose Python because the code netsim started from was Python, and it se
 - **Crate policy**, replacing "no dependency besides `starlark-pyo3`":
   - Exact versions in `Cargo.lock`, each at least two weeks old when added.
   - `cargo-deny` in CI, for licenses and advisories.
-  - A short allowed list: `starlark`, `serde`, `serde_json`, `crossbeam-channel`, `clap`, `axum`, `tokio`, `include_dir`, and `criterion` (for development only).
+  - A short allowed list: `starlark`, `serde`, `serde_json`, `crossbeam-channel`, `clap`, `axum`, `tokio`, `include_dir`, `regex` (for `wait_console`'s patterns), and `criterion` (for development only).
   - Adding a crate to the list is a reviewed change.
 - **The switch is made command by command, judged by a black-box parity check.** `bench/parity.py` drives the `netsim` command with fake ECU sides and compares its output with golden files recorded from the Python netsim. The Rust binary is built as `netsim-rs` until it passes every case. It then becomes `netsim`, and the Python package is deleted.
 
