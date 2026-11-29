@@ -138,7 +138,7 @@ def test_without_a_built_front_end_the_page_says_how_to_build_it(tmp_path):
     threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
     try:
         status, body = Client(server).request("GET", "/", token=None)
-        assert status == 200 and b"npm run build" in body
+        assert status == 200 and b"npm ci --ignore-scripts &amp;&amp; npm run build" in body
     finally:
         server.close()
 
