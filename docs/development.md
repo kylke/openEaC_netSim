@@ -1,0 +1,95 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+
+# Development
+
+## The repository
+
+```
+src/netsim/         the Python package (the library, the CLI, and gui/: the GUI's server)
+gui/                the GUI's front end: React + TypeScript + Vite
+tests/              pytest
+spec/               file formats and protocols: bus-channel.md (openEaC's copy), ecu-manifest.md, simulation-file.md
+adr/                decisions
+docs/               this documentation: user/ (how to use netsim), design/ (how it works)
+examples/           an ECU Manifest of openEaC's Door (its Host Run), seen from this clone
+GLOSSARY.md         the vocabulary
+```
+
+[Architecture](design/architecture.md) maps the package's modules to their parts.
+
+## Setting up
+
+```
+uv sync                       # .venv with netsim and pytest
+uv run pytest                 # every test; those that need openEaC skip without it
+```
+
+Clone openEaC next to this repository (`../openEaC`) to run the tests that need it, and build its Door ECU to run the end-to-end tests.
+
+## Tests
+
+| Test file | Checks |
+|---|---|
+| `test_bus_channel.py` | The Bus Channel protocol: the spec's test vectors, read from `spec/bus-channel.md` itself; how a channel starts; hello requests. |
+| `test_spec_copy.py` | `spec/bus-channel.md` is openEaC's, verbatim under its header. |
+| `test_openeac_pins.py` | `starlark-pyo3` is at the version openEaC's dev container pins. |
+| `test_network.py` | Reading networks: values, choosing one, errors at their file and line, languages. |
+| `test_codec.py` | Encoding and decoding Signals; `signal_bits` against `network.star`'s own. |
+| `test_rest_of_bus.py` | The Rest of Bus: which Frames, periods without drift or bursts, on change. |
+| `test_manifest.py` | ECU Manifests: what is read, what is refused. |
+| `test_ecu.py` | The ECU runner's console (`wait_console`, `drain_console`), on a stand-in process. |
+| `test_simulation.py` | The Simulation: routers, ECU states, events, Simulation files. |
+| `test_cli.py` | The `netsim` command, run in-process against a fake ECU side. |
+| `test_gui_server.py` | The GUI's server through HTTP: who may call, editing, running, events, history. |
+| `test_door_e2e.py` | End to end against openEaC's Door ECU: through the CLI and an ECU Manifest, and through the library. |
+| `gui/src/*.test.ts` | The front end's logic (Vitest): the Trace store, filters, applying events. |
+
+`tests/conftest.py` holds the shared parts: where openEaC is, its example networks, a fake ECU side (a Unix socket server that plays the emulator), and helpers to write ECU Manifests and records.
+
+### What the tests need
+
+| Needs | Found through | Without it |
+|---|---|---|
+| openEaC (its `network.star`, example networks, spec, Containerfile) | `OPENEAC_DIR`; by default `../..` when this is openEaC's `tools/netsim` submodule, otherwise `../openEaC` | those tests skip, unless `NETSIM_REQUIRE_OPENEAC=1`, which makes a missing openEaC an error |
+| the Door ECU, built in openEaC (`testbed/build/mps2-an386/apps/door/`), podman, and openEaC's dev container image | openEaC's `tools/dev` | the end-to-end tests skip; they never build the image (it is large) |
+| the built front end (`src/netsim/gui/static/`) | | its test skips, unless `NETSIM_REQUIRE_GUI=1` |
+
+## CI
+
+`.github/workflows/tests.yml` runs on every pull request and every push to `main`:
+
+- **pytest**, on Python 3.11 and 3.14, with openEaC checked out next to netsim through a read-only deploy key (secret `OPENEAC_DEPLOY_KEY`, without its Upstream submodules). With the key, the tests that need openEaC must run (`NETSIM_REQUIRE_OPENEAC`); without it, they skip. The end-to-end tests skip: nothing builds the Door there.
+- **gui**: installs the front end's locked dependencies (`npm ci --ignore-scripts`, Node 24), runs its tests, builds it, then checks that netsim serves it (`NETSIM_REQUIRE_GUI`) and that the wheel holds `netsim/gui/static/index.html`.
+
+Actions are pinned to commit hashes. Two more workflows let `@claude` answer on issues and pull requests, and review pull requests.
+
+## The GUI's front end
+
+```
+cd gui
+npm ci --ignore-scripts
+npm test                 # Vitest
+npm run build            # type checks, then builds into src/netsim/gui/static/
+npm run dev              # hot reload on :5173; /api goes to a netsim gui on port 7420
+```
+
+Node 22 or later. With `npm run dev`, open `http://localhost:5173/#token=<the token netsim gui printed>`. The wheel includes the built files (`artifacts` in `pyproject.toml`) although git ignores them.
+
+## The link with openEaC
+
+netsim reads three things from openEaC, and openEaC uses netsim:
+
+- **The network model.** Network files `load()` openEaC's `network.star`. netsim never copies it. When openEaC changes how Signals are placed, `test_codec.py` fails: change `codec.signal_bits` to match ([ADR 0001](../adr/0001-python-reading-network-files-by-path.md)).
+- **The Bus Channel spec.** `spec/bus-channel.md` is openEaC's, copied verbatim under a header that says so. When openEaC's changes, `test_spec_copy.py` fails: copy it again under the same header, read what changed, and make the client follow.
+- **The Starlark engine's version.** `pyproject.toml` (and `uv.lock`) pin `starlark-pyo3` at `STARLARK_PYO3_VERSION` of openEaC's `tools/container/Containerfile`. `test_openeac_pins.py` checks it.
+- **openEaC uses netsim** as its submodule `tools/netsim`, pinned at a commit, for its Black-box Tests. What they call is an API ([The library API](design/library-api.md)). openEaC's dev image installs `starlark-pyo3` for netsim, so it must stay netsim's only dependency. Work in a clone of this repository, never in openEaC's copy of it.
+
+## Conventions
+
+- Project files start with an `SPDX-License-Identifier: Apache-2.0` line, in a comment. JSON files cannot carry one.
+- Python 3.11 or later; Linux and WSL 2.
+- No Python dependency other than `starlark-pyo3`. npm dependencies are pinned to exact versions, at least two weeks old when added, and installed with `--ignore-scripts`.
+- `spec/ecu-manifest.md` and `spec/simulation-file.md` are netsim's: change a format, its reader and its tests together. Any change that an older reader would misread needs a new format version.
+- Words follow [GLOSSARY.md](../GLOSSARY.md). A new term goes there first.
+- A decision that is hard to reverse, surprising without its context, and the result of a real trade-off gets an ADR in `adr/`.
+- The docs say what netsim does. A change of behavior changes the docs with it.

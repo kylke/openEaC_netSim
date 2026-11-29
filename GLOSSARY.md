@@ -1,6 +1,6 @@
 # Network Simulator
 
-A host-side tool that plays the Bus Side of the Bus Channels of emulated ECUs: it simulates the Rest of Bus from a network model and shows the Frames it sees. Terms marked _(openEaC)_ are reused unchanged from openEaC's `GLOSSARY.md`.
+A host-side tool that plays the Bus Side of the Bus Channels of emulated ECUs: it runs ECU Applications as ECUs under test, simulates the Rest of Bus around them from a network model, and shows the Frames it sees. Terms marked _(openEaC)_ are reused unchanged from openEaC's `GLOSSARY.md`.
 
 ## Network
 
@@ -85,6 +85,18 @@ _Avoid_: ECU description, run description, config
 **Simulation**:
 One run of the Network Simulator: a network, the ECUs under test added to it from their ECU Manifests, the Rest of Bus played around them, and their Trace.
 _Avoid_: session, scenario (openEaC's Scenario is something else), project
+
+**Simulation file**:
+The file that saves what a Simulation is made of (its network, its ECUs under test by their ECU Manifests, whether the Rest of Bus is played), so that it can be run again.
+_Avoid_: project file, session file, config
+
+**Note**:
+A message the Network Simulator gives the person running a Simulation, about it or one of its ECUs under test (how a Bus Channel started, why an ECU under test ended); not part of the Trace.
+_Avoid_: log, warning, message (alone)
+
+**Host Run** _(openEaC)_:
+A build and test run of openEaC's Test Bed with the tools installed on the host instead of in its Dev Container.
+_Avoid_: native build, local build
 
 **Network Simulator**:
 This tool: the Bus Side that runs ECU Applications as ECUs under test on one simulated network, plays the Rest of Bus around them and shows the Trace, from its command or its GUI.
