@@ -8,6 +8,7 @@
 src/netsim/         the Python package (the library, the CLI, and gui/: the GUI's server)
 gui/                the GUI's front end: React + TypeScript + Vite
 tests/              pytest
+bench/              load scenarios and the black-box parity check (golden/: its golden files)
 spec/               file formats and protocols: bus-channel.md (openEaC's copy), ecu-manifest.md, simulation-file.md
 adr/                decisions
 docs/               this documentation: user/ (how to use netsim), design/ (how it works)
@@ -54,6 +55,22 @@ Clone openEaC next to this repository (`../openEaC`) to run the tests that need 
 | the Door ECU, built in openEaC (`testbed/build/mps2-an386/apps/door/`), podman, and openEaC's dev container image | openEaC's `tools/dev` | the end-to-end tests skip; they never build the image (it is large) |
 | the built front end (`src/netsim/gui/static/`) | | its test skips, unless `NETSIM_REQUIRE_GUI=1` |
 
+## Parity and performance
+
+netsim is being rewritten in Rust ([ADR 0004](../adr/0004-netsim-is-a-rust-workspace-its-core-is-the-api.md), [the plan](../PERF_REWRITE_PLAN.md)). Two tools in `bench/` judge it. Each takes the implementation to check, so the same tool judges the Python netsim and the Rust one.
+
+```
+uv run python bench/parity.py check                    # the netsim command against bench/golden/
+uv run python bench/parity.py check --netsim <command> # another implementation, e.g. rust/target/release/netsim-rs
+uv run python bench/parity.py record [CASE ...]        # re-record goldens (only for a fixed bug: say why in the commit)
+uv run python bench/load.py small|medium|large [--front-end gui] [--seconds 10]
+```
+
+- **`parity.py`** is a black box. It drives the `netsim` command with fake ECU sides over Unix sockets, from streams built with a fixed seed. Most of what it compares must match exactly: stdout, exit status, notes (sorted), and what netsim sent. Numbers may differ by a relative 1e-9. It leaves out what depends on timing: host times, and how many times a periodic Frame went out.
+- **`load.py`** runs a realistic load for a few seconds: ECU sides sending at a fixed rate, in their own processes, and the Rest of Bus playing the other ECUs. It prints one JSON line with CPU use, the rates netsim achieved, the Rest of Bus's period, and how far the Trace lags behind.
+
+Timing depends on the machine. The performance gate is therefore run on a developer's machine, not on CI's shared runners: before merging a step of the rewrite, run the load scenarios and put their numbers in the pull request.
+
 ## CI
 
 `.github/workflows/tests.yml` runs on every pull request and every push to `main`:
@@ -88,7 +105,7 @@ netsim reads three things from openEaC, and openEaC uses netsim:
 
 - Project files start with an `SPDX-License-Identifier: Apache-2.0` line, in a comment. JSON files cannot carry one.
 - Python 3.11 or later; Linux and WSL 2.
-- No Python dependency other than `starlark-pyo3`. npm dependencies are pinned to exact versions, at least two weeks old when added, and installed with `--ignore-scripts`.
+- No Python dependency other than `starlark-pyo3`. Rust crates: exact versions in `Cargo.lock`, at least two weeks old when added, from the allowed list of [ADR 0004](../adr/0004-netsim-is-a-rust-workspace-its-core-is-the-api.md), checked by `cargo-deny`. npm dependencies are pinned to exact versions, at least two weeks old when added, and installed with `--ignore-scripts`.
 - `spec/ecu-manifest.md` and `spec/simulation-file.md` are netsim's: change a format, its reader and its tests together. Any change that an older reader would misread needs a new format version.
 - Words follow [GLOSSARY.md](../GLOSSARY.md). A new term goes there first.
 - A decision that is hard to reverse, surprising without its context, and the result of a real trade-off gets an ADR in `adr/`.

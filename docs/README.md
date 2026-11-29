@@ -46,7 +46,10 @@ The [ADRs](../adr/) say why netsim is built as it is:
 - [0001](../adr/0001-python-reading-network-files-by-path.md): Python, and network files read by their path with starlark-rust.
 - [0002](../adr/0002-the-ecu-manifest-is-netsims.md): the ECU Manifest is netsim's format, and the only way to name an ECU under test.
 - [0003](../adr/0003-the-gui-is-a-web-front-end-served-by-netsim.md): the GUI is a web front end that netsim serves on 127.0.0.1.
+- [0004](../adr/0004-netsim-is-a-rust-workspace-its-core-is-the-api.md): netsim is being rewritten as a Rust workspace, whose core is the API.
 
 ## Working on netsim
 
 [Development](development.md): the repository's layout, the tests and what each covers, CI, the link with openEaC, and the project's conventions.
+
+[The Rust rewrite](../PERF_REWRITE_PLAN.md): the measurements behind ADR 0004, the parity check, the target, and the steps of the migration.

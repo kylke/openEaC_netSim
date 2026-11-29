@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: accepted; amended by 0004 (the server moves to Rust)
 ---
 
 # The GUI is a web front end that netsim serves on 127.0.0.1
@@ -7,6 +7,8 @@ status: accepted
 Customers want a GUI to add their ECUs under test, start a Simulation and watch its Trace, on Linux and on WSL 2. A CAN bus at 500 kbit/s carries up to about 4000 Frames per second. The GUI must keep up with that, and it must stay apart from the core: the CLI and the GUI are two front ends of one Simulation (CLAUDE.md).
 
 ## Decisions
+
+[ADR 0004](0004-netsim-is-a-rust-workspace-its-core-is-the-api.md) moves the server and the core to Rust (axum), with the same API and the same front end. What follows describes the Python server, which stays until the switch.
 
 - **A browser shows the GUI, and `netsim gui` serves it** on `127.0.0.1` (port 7420 by default), from Python's standard library (`http.server`). On WSL 2 the Windows browser reaches it without setup.
 - **The core stays in one Python process.** The server is a thin adapter: HTTP requests become calls on the Workspace (the Simulation setup the GUI edits, and the Simulation made from it). The Simulation's events reach the browser as Server-Sent Events, in batches of up to 50 ms. Decoding stays in Python, and the browser only displays.

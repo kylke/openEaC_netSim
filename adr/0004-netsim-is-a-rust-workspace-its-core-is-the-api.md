@@ -1,0 +1,36 @@
+---
+status: accepted
+---
+
+# netsim is a Rust workspace, and its core is the API
+
+ADR 0001 chose Python because the code netsim started from was Python, and it set aside Rust as "a rewrite of working, tested code before its interfaces have settled". The interfaces have settled since: the docs describe netsim precisely enough to rewrite it from them (`docs/design/`), and its formats are specified (`spec/`). Python has also become the limit. Measured (`PERF_REWRITE_PLAN.md`), netsim keeps up with one full 500 kbit/s bus at one core's worth of CPU. Past that, it falls behind without bound: with four ECUs under test on a 1 Mbit/s bus, the Rest of Bus sends 280 of its 2000 Frames per second, and the Trace runs seconds late. That is a wrong simulation, not a slow one. Each traced Frame costs about 80 µs of Python, and the GIL keeps every thread on one core.
+
+## Decisions
+
+- **netsim is rewritten in Rust**, as a Cargo workspace in `rust/`:
+  - `netsim-core` is a library holding the Bus Channel protocol, the codec, networks, ECU Manifests and Simulation files, the Simulation, the Rest of Bus and the Trace;
+  - `netsim` is the binary: the command line (clap) and the GUI's server (axum).
+- **`netsim-core`'s public API is netsim's API.** It replaces the Python library API (`docs/design/library-api.md`). openEaC's Black-box Tests move to Rust and use it through the `tools/netsim` submodule; the submodule's commit stays the pin.
+- **ADR 0001 holds for everything but the language.** Networks are still evaluated from their file's path, with starlark-rust: the `starlark` crate, at the version of openEaC's Config Generator (its `generator/Cargo.lock`), which a test checks. `network.star` is still never copied; `signal_bits` stays the one exception, checked against the original.
+- **The core runs on threads, not async.** Each Bus Channel gets a reader thread, each bus a writer thread that writes in batches, and the Rest of Bus and the watcher get one thread each. They pass messages over `crossbeam-channel`, and front ends are fed through bounded channels, so a slow front end never slows a bus. tokio runs only behind axum, in the binary.
+- **ADR 0003 holds, with its server in Rust.** `netsim gui` keeps the same HTTP API, Server-Sent Events, history, `127.0.0.1` binding, Host and Origin checks, and token. The React front end does not change. The binary embeds the built front end when `gui/dist` exists at build time; release binaries always contain it.
+- **Crate policy**, replacing "no dependency besides `starlark-pyo3`":
+  - Exact versions in `Cargo.lock`, each at least two weeks old when added.
+  - `cargo-deny` in CI, for licenses and advisories.
+  - A short allowed list: `starlark`, `serde`, `serde_json`, `crossbeam-channel`, `clap`, `axum`, `tokio`, `include_dir`, and `criterion` (for development only).
+  - Adding a crate to the list is a reviewed change.
+- **The switch is made command by command, judged by a black-box parity check.** `bench/parity.py` drives the `netsim` command with fake ECU sides and compares its output with golden files recorded from the Python netsim. The Rust binary is built as `netsim-rs` until it passes every case. It then becomes `netsim`, and the Python package is deleted.
+
+## Considered Options
+
+- **A Rust core behind PyO3 and maturin, keeping the Python API.** This would have kept openEaC's Black-box Tests in Python. But it means two languages and two build systems for good, a GIL boundary at every event, and wheels to build per platform for openEaC's image. Event conversion and the Python GUI server would also cap the speedup. Once openEaC agreed to move its tests, nothing required the Python API any more.
+- **Fixing the Python.** Precomputed Signal layouts, batched writers and JSON encoded once would gain perhaps 2–3×, still on one core. The Q1 target (four full 1 Mbit/s buses, eight ECUs under test) is far beyond that.
+- **Async throughout (tokio in the core).** For tens of channels, threads are enough, they match the documented design, and their timing is easier to reason about.
+
+## Consequences
+
+- netsim needs a Rust toolchain to build (edition 2021, at least the Rust that openEaC's Fedora container ships, pinned in `rust-toolchain.toml`) and no Python to run. It installs with `cargo install --path rust/netsim`, or from release binaries for Linux x86_64 and aarch64.
+- openEaC changes once, at the switch: its Black-box Tests in Rust, its dev image without `starlark-pyo3`, and its `tools/netsim` pin. netsim does not edit openEaC.
+- Until the switch, both implementations live here. The Python one is the shipped `netsim`, and its rules (CLAUDE.md) apply to it. A Python bug found while porting is fixed in Python first, with a test, and only that golden case is re-recorded.
+- Performance is judged on the machine where the target was set: `bench/compare.py`, run before merging each step, with its numbers in the pull request. CI checks parity, and runs a coarse relative check (`netsim-rs` against Python, in the same job).
