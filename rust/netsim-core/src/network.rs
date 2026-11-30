@@ -240,7 +240,8 @@ pub struct Network {
     frame_index: HashMap<String, usize>,
     /// Signal name -> (frame, signal) indexes.
     signal_index: HashMap<String, (usize, usize)>,
-    by_id: HashMap<(String, u32), usize>,
+    /// bus -> CAN id -> frame index.
+    by_id: HashMap<String, HashMap<u32, usize>>,
 }
 
 impl Network {
@@ -293,7 +294,7 @@ impl Network {
         };
         for (i, f) in network.frames.iter().enumerate() {
             network.frame_index.insert(f.name.clone(), i);
-            network.by_id.insert((f.bus.clone(), f.id), i);
+            network.by_id.entry(f.bus.clone()).or_default().insert(f.id, i);
             for (j, s) in f.pdu.signals.iter().enumerate() {
                 network.signal_index.insert(s.name.clone(), (i, j));
             }
@@ -336,7 +337,12 @@ impl Network {
     }
 
     pub fn frame_by_id(&self, bus: &str, can_id: u32) -> Option<&Frame> {
-        self.by_id.get(&(bus.to_string(), can_id)).map(|&i| &self.frames[i])
+        self.frame_index_by_id(bus, can_id).map(|i| &self.frames[i])
+    }
+
+    /// The index in [`Network::frames`] of the Frame with that id on that bus.
+    pub fn frame_index_by_id(&self, bus: &str, can_id: u32) -> Option<usize> {
+        self.by_id.get(bus)?.get(&can_id).copied()
     }
 
     /// The Frames an ECU sends, in order.

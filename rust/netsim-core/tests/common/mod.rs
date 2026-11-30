@@ -114,3 +114,135 @@ pub fn change_json(path: &Path, fields: serde_json::Value) {
     }
     std::fs::write(path, data.to_string()).unwrap();
 }
+
+// --- conftest's FakeEcuSide ---------------------------------------------------
+
+use std::io::{Read, Write};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
+
+use netsim_core::channel::{cobs_decode, cobs_encode, frame_record, parse_record, Record};
+
+/// A hello record on the wire.
+pub fn hello(version: u8, controller: u8) -> Vec<u8> {
+    let mut out = Vec::new();
+    cobs_encode(&[0x00, version, controller], &mut out);
+    out
+}
+
+/// A frame record on the wire.
+pub fn frame_bytes(can_id: u32, data: &[u8], time_us: u32) -> Vec<u8> {
+    let mut record = Vec::new();
+    frame_record(can_id, data, false, time_us, &mut record);
+    let mut out = Vec::new();
+    cobs_encode(&record, &mut out);
+    out
+}
+
+#[derive(Default)]
+struct SideState {
+    client: Option<UnixStream>,
+    received: Vec<u8>,
+    /// The client closed its end (or the side was closed).
+    done: bool,
+}
+
+/// The ECU side of a Bus Channel, as the emulator serves it: a Unix socket
+/// server for one client. `send` writes to the client; `received` holds what
+/// the client wrote.
+pub struct EcuSide {
+    pub path: PathBuf,
+    state: Arc<(Mutex<SideState>, Condvar)>,
+}
+
+impl EcuSide {
+    pub fn new(path: PathBuf) -> EcuSide {
+        let listener = UnixListener::bind(&path).unwrap();
+        let state = Arc::new((Mutex::new(SideState::default()), Condvar::new()));
+        let s = state.clone();
+        std::thread::spawn(move || {
+            let Ok((mut client, _)) = listener.accept() else { return };
+            s.0.lock().unwrap().client = Some(client.try_clone().unwrap());
+            s.1.notify_all();
+            let mut chunk = [0u8; 4096];
+            loop {
+                match client.read(&mut chunk) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => s.0.lock().unwrap().received.extend_from_slice(&chunk[..n]),
+                }
+                s.1.notify_all();
+            }
+            s.0.lock().unwrap().done = true;
+            s.1.notify_all();
+        });
+        EcuSide { path, state }
+    }
+
+    /// Waits for the client to connect.
+    pub fn connected(&self, timeout: Duration) -> bool {
+        let (lock, cv) = &*self.state;
+        let state = cv
+            .wait_timeout_while(lock.lock().unwrap(), timeout, |s| s.client.is_none())
+            .unwrap()
+            .0;
+        state.client.is_some()
+    }
+
+    pub fn send(&self, data: &[u8]) {
+        assert!(self.connected(Duration::from_secs(5)), "no client connected");
+        let state = self.state.0.lock().unwrap();
+        state.client.as_ref().unwrap().write_all(data).unwrap();
+    }
+
+    /// Waits for the client to close its end; true when it did.
+    pub fn wait_done(&self, timeout: Duration) -> bool {
+        let (lock, cv) = &*self.state;
+        cv.wait_timeout_while(lock.lock().unwrap(), timeout, |s| !s.done).unwrap().0.done
+    }
+
+    pub fn received(&self) -> Vec<u8> {
+        self.state.0.lock().unwrap().received.clone()
+    }
+
+    fn records(&self) -> Vec<Vec<u8>> {
+        let mut out = Vec::new();
+        for run in self.received().split(|b| *b == 0).filter(|r| !r.is_empty()) {
+            let mut record = Vec::new();
+            if cobs_decode(run, &mut record).is_ok() {
+                out.push(record);
+            }
+        }
+        out
+    }
+
+    /// How many hello requests the client sent.
+    pub fn hello_requests(&self) -> usize {
+        self.records().iter().filter(|r| r.as_slice() == [0x02]).count()
+    }
+
+    /// The frame records the client sent, as (can_id, data).
+    pub fn frames(&self) -> Vec<(u32, Vec<u8>)> {
+        self.records()
+            .iter()
+            .filter_map(|r| match parse_record(r, std::time::Instant::now()) {
+                Some(Record::Frame(f)) => Some((f.can_id, f.data().to_vec())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Shuts the connection down both ways.
+    pub fn close(&self) {
+        if let Some(client) = &self.state.0.lock().unwrap().client {
+            let _ = client.shutdown(std::net::Shutdown::Both);
+        }
+    }
+}
+
+impl Drop for EcuSide {
+    fn drop(&mut self) {
+        self.close();
+        let _ = std::fs::remove_file(&self.path);
+    }
+}

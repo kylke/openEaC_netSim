@@ -8,16 +8,27 @@
 //! network error; 3 when an ECU speaks a Bus Channel protocol version this
 //! tool does not know.
 
-use std::io::Write;
+mod signals;
+
+use std::io::{BufWriter, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Arc;
+use std::time::Duration;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use netsim_core::network;
 use netsim_core::show::{show_json, show_text};
-use netsim_core::simulation::{SetupEcu, SimulationSetup};
+use netsim_core::simulation::{EcuState, Event, Failure, SetupEcu, SimulationSetup};
 
+/// Events kept for the output: about 2 s of four full 1 Mbit/s buses.
+const OUTPUT_BUFFER: usize = 65_536;
+/// How often the output is printed: the longest a Trace line waits.
+const OUTPUT_TICK: Duration = Duration::from_millis(1);
+const EXIT_OK: u8 = 0;
+const EXIT_CHANNEL: u8 = 1;
 const EXIT_USAGE: u8 = 2;
+const EXIT_PROTOCOL: u8 = 3;
 
 #[derive(Parser)]
 #[command(name = "netsim", about = "The Bus Side of the CAN Bus Channels of emulated ECUs.")]
@@ -42,7 +53,7 @@ enum ShowFormat {
     Json,
 }
 
-#[derive(Clone, Copy, ValueEnum)]
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum TraceFormat {
     Text,
     Jsonl,
@@ -139,7 +150,7 @@ fn note(text: &str) {
     eprintln!("netsim: {text}");
 }
 
-fn show(network: NetworkArgs, format: ShowFormat) -> Result<(), String> {
+fn show(network: NetworkArgs, format: ShowFormat) -> Result<u8, String> {
     let path = network.network.ok_or("show needs --network")?;
     let network = network::load(&path, network.value.as_deref()).map_err(|e| e.to_string())?;
     let text = match format {
@@ -149,7 +160,7 @@ fn show(network: NetworkArgs, format: ShowFormat) -> Result<(), String> {
     let mut out = std::io::stdout().lock();
     // A closed stdout (netsim-rs show | head) is not an error of netsim's.
     let _ = out.write_all(text.as_bytes()).and_then(|_| out.flush());
-    Ok(())
+    Ok(EXIT_OK)
 }
 
 const NOT_YET: &str = "is not in netsim-rs yet (PERF_REWRITE_PLAN.md): use netsim";
@@ -165,10 +176,100 @@ fn setup(network: NetworkArgs, from: Result<SimulationSetup, String>) -> Result<
     }
 }
 
-/// Reads and checks the Simulation; running it comes in step 4.
-fn simulate(setup: Result<SimulationSetup, String>, command: &str) -> Result<(), String> {
-    setup?.check().map_err(|e| e.to_string())?;
-    Err(format!("running a Simulation ({command}) {NOT_YET}"))
+/// Prints the events of a Simulation: the Trace on stdout, notes and
+/// console lines on stderr. Returns once the Simulation unsubscribed it.
+fn print_events(events: std::sync::mpsc::Receiver<Arc<Event>>, format: TraceFormat, quiet: bool) {
+    let mut out = BufWriter::with_capacity(64 * 1024, std::io::stdout());
+    let mut line = String::with_capacity(512);
+    let mut print = |event: &Event, out: &mut BufWriter<std::io::Stdout>| match event {
+        Event::Trace(entry) if !quiet => {
+            line.clear();
+            if format == TraceFormat::Jsonl {
+                entry.write_json(&mut line);
+            } else {
+                line.push_str(&entry.text());
+            }
+            line.push('\n');
+            let _ = out.write_all(line.as_bytes());
+        }
+        Event::Note { text, .. } => {
+            let _ = out.flush();
+            note(text);
+        }
+        Event::Console { application, line } => {
+            let _ = out.flush();
+            eprintln!("{application}| {line}");
+        }
+        Event::Lagged(missed) => {
+            let _ = out.flush();
+            note(&format!("the output could not keep up: {missed} events were not printed"));
+        }
+        _ => {}
+    };
+    // Waits for an event, prints it and all that wait behind it, flushes once,
+    // then lets a tick's worth gather: under load, neither the writes nor the
+    // wake-ups go per Frame, and a line waits at most a tick.
+    while let Ok(event) = events.recv() {
+        print(&event, &mut out);
+        while let Ok(event) = events.try_recv() {
+            print(&event, &mut out);
+        }
+        let _ = out.flush();
+        std::thread::sleep(OUTPUT_TICK);
+    }
+    let _ = out.flush();
+}
+
+/// Runs the Simulation until stopped (Ctrl-C, SIGTERM), or until no ECU
+/// under test runs any more. The exit status says how its ECUs ended.
+fn simulate(setup: Result<SimulationSetup, String>, running: &RunningArgs, save: Option<&PathBuf>) -> Result<u8, String> {
+    let setup = setup?;
+    let timeout = Duration::try_from_secs_f64(running.connect_timeout).map_err(|_| "--connect-timeout must be a number of seconds")?;
+    let simulation = Arc::new(setup.create(timeout).map_err(|e| e.to_string())?);
+    if let Some(path) = save {
+        // once it is known to make a Simulation
+        setup
+            .save(path)
+            .map_err(|e| format!("{}: {}", path.display(), netsim_core::paths::strerror(&e)))?;
+        note(&format!("saved the Simulation in {}", path.display()));
+    }
+    let network = simulation.network();
+    note(&format!("network {}: {}", network.name, network.contributors.join(", ")));
+    // A slow reader of the output must not slow the bus (docs/user/cli.md,
+    // Output): past this many events waiting, the Trace loses entries and a
+    // note says so.
+    let subscription = simulation.subscribe(OUTPUT_BUFFER);
+    let (format, quiet) = (running.format, running.quiet);
+    let printer = std::thread::spawn(move || print_events(subscription.events, format, quiet));
+    signals::catch();
+    let aborter = {
+        let simulation = simulation.clone();
+        std::thread::spawn(move || {
+            while Arc::strong_count(&simulation) > 1 {
+                if signals::stop_requested() {
+                    simulation.abort();
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        })
+    };
+    let _ = simulation.start();
+    while !signals::stop_requested() && !simulation.wait(Duration::from_millis(50)) {}
+    simulation.stop();
+    simulation.unsubscribe(subscription.id);
+    let ecus = simulation.ecus();
+    drop(simulation); // the aborter sees it is the last one
+    let _ = aborter.join();
+    let _ = printer.join();
+    let failed = |f: Failure| ecus.iter().any(|e| e.state == EcuState::Failed && e.failure == Some(f));
+    Ok(if failed(Failure::Protocol) {
+        EXIT_PROTOCOL
+    } else if failed(Failure::Start) {
+        EXIT_CHANNEL
+    } else {
+        EXIT_OK
+    })
 }
 
 fn from_manifests(ecus: &EcuArgs, rest_of_bus: bool) -> SimulationSetup {
@@ -188,13 +289,25 @@ fn main() -> ExitCode {
             return ExitCode::from(EXIT_USAGE);
         }
         Some(Command::Show { network, format }) => show(network, format),
-        Some(Command::RestOfBus(a)) => simulate(setup(a.network, Ok(from_manifests(&a.ecus, true))), "rest-of-bus"),
-        Some(Command::Trace(a)) => simulate(setup(a.network, Ok(from_manifests(&a.ecus, false))), "trace"),
-        Some(Command::Run(a)) => simulate(setup(a.network, SimulationSetup::load(&a.file).map_err(|e| e.to_string())), "run"),
+        Some(Command::RestOfBus(a)) => simulate(
+            setup(a.network, Ok(from_manifests(&a.ecus, true))),
+            &a.running,
+            a.ecus.save.as_ref(),
+        ),
+        Some(Command::Trace(a)) => simulate(
+            setup(a.network, Ok(from_manifests(&a.ecus, false))),
+            &a.running,
+            a.ecus.save.as_ref(),
+        ),
+        Some(Command::Run(a)) => simulate(
+            setup(a.network, SimulationSetup::load(&a.file).map_err(|e| e.to_string())),
+            &a.running,
+            None,
+        ),
         Some(Command::Gui(_)) => Err(format!("the GUI {NOT_YET}")),
     };
     match result {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => ExitCode::from(code),
         Err(text) => {
             note(&text);
             ExitCode::from(EXIT_USAGE)

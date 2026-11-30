@@ -177,12 +177,12 @@ The protocol itself (step 2):
 
 ### ECU Manifests and Simulations
 
-- `manifest::load(path) -> Result<EcuManifest, ManifestError>`. `EcuManifest` has the same fields (paths are `PathBuf`s), plus `directory()`, `check(&Network)` and, in step 4, `ecu(connect_timeout) -> ecu::Builder`.
-- `simulation::SimulationSetup` offers `load(path)`, `new(ecus)`, `with_network(file, value)`, `save(path)` and `check()`, and, in step 4, `create(connect_timeout)`. `check()` does what `create` does before it makes the Simulation. It loads the manifests and the network, checks them against each other, and returns a `CheckedSetup` (the network, the manifests and whether each is attached to). `SetupEcu::new(manifest, attach)` makes the path absolute.
+- `manifest::load(path) -> Result<EcuManifest, ManifestError>`. `EcuManifest` has the same fields (paths are `PathBuf`s), plus `directory()`, `check(&Network)` and `ecu_process() -> Result<ecu::Builder, ManifestError>` (the connect timeout and the listeners go on the builder).
+- `simulation::SimulationSetup` offers `load(path)`, `new(ecus)`, `with_network(file, value)`, `save(path)`, `check()` and `create(connect_timeout) -> Result<Simulation, SimulationError>`. `check()` does what `create` does before it makes the Simulation. It loads the manifests and the network, checks them against each other, and returns a `CheckedSetup` (the network, the manifests and whether each is attached to). `SetupEcu::new(manifest, attach)` makes the path absolute.
 - `paths` holds what the Python netsim takes from `os.path`: `normpath`, `abspath`, `relpath`, and `strerror` (an OS error without Rust's "(os error N)").
-- **`Simulation`** offers `start()`, `wait(timeout)`, `stop()`, `abort()`, `info()`, `state()`, `ecus()`, `network()`, and `subscribe(capacity) -> Receiver<Arc<Event>>`. Unlike Python's callback, `subscribe` returns a bounded channel. A subscriber that falls behind loses events and gets one `Event::Lagged`; it never slows the bus.
-- **`Event`** is an enum (`Simulation`, `Ecu`, `Trace`, `Console`, `Note`) that serializes to today's event JSON.
-- **`trace::Entry`** serializes to today's JSON line, and `trace::text(&Entry)` gives its text line.
+- **`Simulation`** offers `start()`, `wait(timeout)`, `stop()`, `abort()`, `info()`, `state()`, `ecus()`, `network()`, `console(application)`, `played_frames()` (the names of the Frames the Rest of Bus sends while it runs, Python's `simulation.rest.frames`), and `subscribe(capacity) -> Subscription`, with `unsubscribe(id)`. Unlike Python's callback, a `Subscription` holds a bounded channel (`events`) and its `id`. A subscriber that falls behind loses events and then gets one `Event::Lagged(count)`; it never slows the bus. The command line subscribes this way too, so it may lose Trace lines that stdout could not take ([The command line](../user/cli.md#output)). The Simulation is stopped when dropped.
+- **`Event`** is an enum: `Simulation(SimState)`, `Ecu(EcuInfo)`, `Trace(Entry)`, `Console`, `Note` and `Lagged`. Its JSON form, the GUI's, comes with the GUI server (step 5).
+- **`trace::Entry`**: `to_json()` (or `write_json(&mut String)`) gives today's JSON line, `text()` its text line.
 
 ### Porting a Black-box Test
 

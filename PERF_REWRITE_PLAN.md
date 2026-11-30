@@ -197,7 +197,7 @@ Python stays the shipped `netsim` until step 6.
 | 1 | **Harness** (done): parity's 5 new cases (GUI, `run`/`--save`, two ECUs under test, an ECU that stops reading, attaching to a running ECU); `bench/load.py` as a black box, with the `target` scenario and `capacity`; `bench/baseline.json` (Python) and `bench/compare.py`; parity in CI; [PORTING.md](PORTING.md), the checklist of the 154 tests. The toolchain and `cargo-deny` moved to step 2, which creates the workspace they act on. | `bench/compare.py record` (the table in section 2) | 18 cases pass, also with every core busy; CI runs them |
 | 2 | **The workspace and `netsim-core`'s protocol and codec** (done; see below): `rust/Cargo.toml`, edition 2021, with `rust-version` at the Rust of Fedora 44's `cargo` (1.100 today; openEaC's container uses Fedora's `cargo`, not rustup, so `rust-toolchain.toml` would not apply there); `cargo-deny` and its CI job; COBS, records, layouts, `decode`/`encode`/`physical`/`raw`, and the `signal_bits` rule, checked against openEaC's `network.star` as today. | `criterion`: decode 8 Signals < 0.2 µs, COBS + parse < 0.1 µs | Unit tests ported from `test_bus_channel` and `test_codec` (PORTING.md) |
 | 3 | **Networks, manifests, Simulation files** (`starlark` 0.14.2, serde), then **`netsim-rs show`** (done; see below). | `hyperfine`: `show` of a 1000-Frame network ≤ its evaluation time (Python: 5.0 s) | `show-*` parity cases pass |
-| 4 | **The Simulation**: channel client, router per bus with batching writer, Rest of Bus, watcher, ECU processes, events; then **`trace`, `rest-of-bus`, `run`**. | `bench/load.py` against `netsim-rs`: Q1 target (jitter, lag, CPU) | All CLI parity cases pass; load scenarios meet the target |
+| 4 | **The Simulation**: channel client, router per bus with batching writer, Rest of Bus, watcher, ECU processes, events; then **`trace`, `rest-of-bus`, `run`** (done; see below). | `bench/load.py` against `netsim-rs`: Q1 target (jitter, lag, CPU) | All CLI parity cases pass; load scenarios meet the target |
 | 5 | **The GUI server** (axum, SSE, the Workspace history), the front end embedded; then **`netsim-rs gui`**. | Load scenario with a browser client attached: same target | GUI parity cases pass; `npm test` unchanged |
 | 6 | **Switch-over.** Rename `netsim-rs` to `netsim`; port openEaC's Black-box Tests to Rust on `netsim-core` (one openEaC change, then move its `tools/netsim` pin); release binaries from CI for Linux x86_64 and aarch64. | Full suite, against the baseline | openEaC's tests green on the new pin |
 | 7 | **Remove Python**: `src/netsim/`, `pyproject.toml`, the pytest suite (the parity harness stays, or is ported to Rust later). Update `docs/` and `docs/design/library-api.md` for the Rust API. | — | Docs describe only the Rust netsim |
@@ -247,6 +247,34 @@ Found on the way:
 - **A `load()` of a missing file** reads "…/nowhere.star: No such file or directory" instead of Python's "FileNotFoundError: [Errno 2] …".
 - **`load` without a value used to convert every top-level value just to find the network,** a large `FRAMES` list included. Looking at the Starlark dict's keys first saved 150 ms on 1000 Frames.
 - **Step 3's crates (`starlark`, `clap`) bring 165 more.** 9 were younger than two weeks, and `check_crates.py --fix` moved them back. Three are marked unmaintained by RustSec: `derivative`, `paste` and `fxhash`. They come with openEaC's engine, at openEaC's version, so `deny.toml` ignores these three advisories by ID, each with its reason. A vulnerability in them would still fail.
+
+### Step 4, measured
+
+`bench/load.py` against `netsim-rs` (`rest-of-bus --format jsonl`, 10 s each, this machine, 8 cores), with the Q1 target in the last row:
+
+| | CPU | rx Frames/s | tx Frames/s | Trace lag p99 | Rest of Bus period error p99 |
+|---|---|---|---|---|---|
+| small | 5% | 400 / 400 | 400 / 400 | 1.6 ms | 0.18 ms |
+| medium | 8% | 2000 / 2000 | 2000 / 2000 | 1.9 ms | 0.14 ms |
+| large | 32% | 4001 / 4000 | 2000 / 2000 | 1.8 ms | 0.27 ms |
+| **target**: 4 buses of 1 Mbit/s, 8 ECUs under test | **68–77%** | 16001 / 16000 | 16000 / 16000 | **3.1–3.9 ms** | **0.34–0.44 ms** |
+| the Q1 target | < 100% | | | < 10 ms | < 1 ms |
+| Python, target (same harness) | 111% | 9366 / 16000 | 3634 / 16000 | 5.3 s | 446 ms |
+
+Flat out (`capacity`, a 200-Frame network): **446,000 Frames/s** traced, against 2,187 for Python on the same run of `bench/compare.py relative`, which is **206×** (the CI check asks for 5×). The GUI's half of Q1 (a browser attached, lag < 60 ms) is step 5's.
+
+Parity: the 17 CLI cases pass against `netsim-rs` (all but `gui`), three runs in a row, and CI runs them. 57 more pytest tests are ported (98 of 123 in all; the 25 left are the GUI server's), the Door's end-to-end tests among them, run here against openEaC's Door in QEMU.
+
+Found on the way:
+- **The harness measured itself.** At 32,000 lines/s, `bench/load.py` parsed each JSON line as it came, and Python's garbage collector, over the hundreds of thousands of entries it kept, paused the reader for hundreds of milliseconds. Its Trace lag p99 then read 360–390 ms whatever netsim did: split into ECU write to netsim read (p99 0.4 ms) and netsim read to the harness (p99 15 ms, mostly the harness), the lag was the harness's. It now keeps raw lines, parses them once the run is over, and turns the garbage collector off while it measures. Python's numbers with the new harness (the last row above) fail the target as before.
+- **A slow reader of the output must not slow the bus.** The Python netsim's printer was a listener: when stdout could not take more, the Simulation waited, and so did the Rest of Bus. `netsim-rs` prints through `subscribe`, as the GUI will: past about 65,000 waiting events, Trace lines are lost and a note says how many (`docs/user/cli.md`). Under the target, nothing is lost.
+- **Where the CPU went**, by thread, before the fixes below: the printer 50%, the writers 26%, the channel readers 19%, the Rest of Bus 14%. Then:
+  - the printer wakes up every millisecond and writes all that waits in one go, instead of one write and one wake-up per line;
+  - JSON strings with nothing to escape are copied whole, and floats are written without a temporary `String` (whole floats, the usual physical value, without Grisu at all);
+  - the Rest of Bus finds each Signal's value by a slot computed at start, instead of hashing its name for every Frame it sends;
+  - the subscriber list is copy-on-write: an event clones one `Arc` instead of a `Vec`.
+  Together: from 108% to 68–77% of a core on `target`, and the Rest of Bus's period error p99 from 0.5–1.03 ms to 0.35 ms.
+- **The writer batches.** It writes everything waiting for its ECU, up to 64 Frames, in one `write`. An ECU that does not read then fills its socket's buffer later than with Python's one `sendall` per Frame, so `test_an_ecu_that_does_not_read_delays_only_itself` sends 30,000 Frames instead of 3000 before the "not reading" note.
 
 ## Decisions
 

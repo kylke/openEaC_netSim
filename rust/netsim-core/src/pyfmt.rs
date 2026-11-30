@@ -3,50 +3,89 @@
 //! Trace's text read the same: Python's `repr()` of a float and of a string,
 //! `format(x, ".10g")`, and how `json.dumps` writes floats and strings.
 
-/// The shortest decimal digits of a finite, nonzero `x` and its decimal
-/// exponent: x = 0.d1d2d3... * 10^(exponent + 1), that is d1.d2d3... * 10^exponent.
-fn shortest(x: f64) -> (String, i32) {
-    let s = format!("{:e}", x.abs()); // Rust's shortest round-trip digits, as "1.2345e3"
-    let (mantissa, exponent) = s.split_once('e').expect("{:e} has an exponent");
-    (mantissa.replace('.', ""), exponent.parse().expect("an integer exponent"))
+/// A small stack buffer to format into without allocating.
+struct Buf {
+    bytes: [u8; 40],
+    len: usize,
+}
+
+impl std::fmt::Write for Buf {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        let end = self.len + s.len();
+        if end > self.bytes.len() {
+            return Err(std::fmt::Error);
+        }
+        self.bytes[self.len..end].copy_from_slice(s.as_bytes());
+        self.len = end;
+        Ok(())
+    }
 }
 
 /// Python's `repr()` of a float: the shortest digits that read back as the
 /// same float; positional from 1e-4 up to 1e16 (with `.0` when integral),
 /// otherwise scientific with a signed exponent of at least two digits.
 pub(crate) fn float_repr(x: f64) -> String {
+    let mut out = String::with_capacity(24);
+    push_float_repr(&mut out, x);
+    out
+}
+
+pub(crate) fn push_float_repr(out: &mut String, x: f64) {
+    use std::fmt::Write;
     if x.is_nan() {
-        return "nan".into();
+        return out.push_str("nan");
     }
     if x.is_infinite() {
-        return if x > 0.0 { "inf".into() } else { "-inf".into() };
+        return out.push_str(if x > 0.0 { "inf" } else { "-inf" });
     }
-    let sign = if x.is_sign_negative() { "-" } else { "" };
-    if x == 0.0 {
-        return format!("{sign}0.0");
+    if x.is_sign_negative() {
+        out.push('-');
     }
-    let (digits, e) = shortest(x);
-    let n = digits.len() as i32;
-    let body = if (-4..16).contains(&e) {
+    let a = x.abs();
+    if a == 0.0 {
+        return out.push_str("0.0");
+    }
+    if a < 1e16 && a.fract() == 0.0 {
+        // integral: its digits are the integer's (exact below 2^53, and
+        // Rust's shortest digits agree up to 1e16)
+        let _ = write!(out, "{}.0", a as u64);
+        return;
+    }
+    // Rust's shortest round-trip digits, as "1.2345e3"
+    let mut buf = Buf { bytes: [0; 40], len: 0 };
+    let _ = write!(buf, "{a:e}");
+    let text = std::str::from_utf8(&buf.bytes[..buf.len]).expect("ASCII");
+    let (mantissa, exponent) = text.split_once('e').expect("{:e} has an exponent");
+    let e: i32 = exponent.parse().expect("an integer exponent");
+    let (first, rest) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    if (-4..16).contains(&e) {
         if e >= 0 {
-            let int_len = (e + 1) as usize;
-            if digits.len() <= int_len {
-                format!("{}{}.0", digits, "0".repeat(int_len - digits.len()))
+            let int_len = e as usize; // digits of `rest` before the point
+            if rest.len() <= int_len {
+                out.push_str(first);
+                out.push_str(rest);
+                out.extend(std::iter::repeat_n('0', int_len - rest.len()));
+                out.push_str(".0");
             } else {
-                format!("{}.{}", &digits[..int_len], &digits[int_len..])
+                out.push_str(first);
+                out.push_str(&rest[..int_len]);
+                out.push('.');
+                out.push_str(&rest[int_len..]);
             }
         } else {
-            format!("0.{}{}", "0".repeat((-e - 1) as usize), digits)
+            out.push_str("0.");
+            out.extend(std::iter::repeat_n('0', (-e - 1) as usize));
+            out.push_str(first);
+            out.push_str(rest);
         }
     } else {
-        let mantissa = if n > 1 {
-            format!("{}.{}", &digits[..1], &digits[1..])
-        } else {
-            digits.clone()
-        };
-        format!("{}e{}{:02}", mantissa, if e < 0 { '-' } else { '+' }, e.abs())
-    };
-    format!("{sign}{body}")
+        out.push_str(first);
+        if !rest.is_empty() {
+            out.push('.');
+            out.push_str(rest);
+        }
+        let _ = write!(out, "e{}{:02}", if e < 0 { '-' } else { '+' }, e.abs());
+    }
 }
 
 /// Python's `repr()` of a string: in single quotes, or double quotes when it
@@ -107,19 +146,26 @@ pub(crate) fn format_g(x: f64, precision: usize) -> String {
     }
 }
 
+/// A duration in seconds as Python's `f"{seconds}"` writes a float timeout.
+pub(crate) fn seconds(d: std::time::Duration) -> String {
+    float_repr(d.as_secs_f64())
+}
+
 /// How Python's `json.dumps` writes a float: its `repr()`, or `NaN`,
 /// `Infinity`, `-Infinity`.
 pub(crate) fn json_float(x: f64) -> String {
+    let mut out = String::with_capacity(24);
+    push_json_float(&mut out, x);
+    out
+}
+
+pub(crate) fn push_json_float(out: &mut String, x: f64) {
     if x.is_nan() {
-        "NaN".into()
+        out.push_str("NaN");
     } else if x.is_infinite() {
-        if x > 0.0 {
-            "Infinity".into()
-        } else {
-            "-Infinity".into()
-        }
+        out.push_str(if x > 0.0 { "Infinity" } else { "-Infinity" });
     } else {
-        float_repr(x)
+        push_float_repr(out, x);
     }
 }
 
@@ -128,6 +174,11 @@ pub(crate) fn json_float(x: f64) -> String {
 /// Basic Multilingual Plane).
 pub(crate) fn json_str(s: &str, out: &mut String) {
     out.push('"');
+    if s.bytes().all(|b| (0x20..0x7f).contains(&b) && b != b'"' && b != b'\\') {
+        out.push_str(s); // the usual name: nothing to escape
+        out.push('"');
+        return;
+    }
     for c in s.chars() {
         match c {
             '"' => out.push_str("\\\""),
@@ -163,6 +214,11 @@ mod tests {
             (1e16, "1e+16"),
             (1.5e16, "1.5e+16"),
             (9999999999999998.0, "9999999999999998.0"),
+            (9007199254740994.0, "9007199254740994.0"),
+            (1e15, "1000000000000000.0"),
+            (-42.0, "-42.0"),
+            (1e16, "1e+16"),
+            (12.5, "12.5"),
             (0.0001, "0.0001"),
             (0.00001, "1e-05"),
             (1.5e-7, "1.5e-07"),

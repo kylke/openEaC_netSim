@@ -61,6 +61,19 @@ impl EcuManifest {
         self.path.parent().unwrap_or(Path::new("/"))
     }
 
+    /// How to run this ECU Application: its command, from the manifest's
+    /// folder, with its Bus Channels in the manifest's order. Options (the
+    /// connect timeout, listeners...) go on the returned builder.
+    pub fn ecu_process(&self) -> Result<crate::ecu::Builder, ManifestError> {
+        let Some(command) = &self.command else {
+            return Err(ManifestError(format!(
+                "{}: no command: the ECU can only be attached to",
+                self.path.display()
+            )));
+        };
+        Ok(crate::ecu::Ecu::new(command.clone(), self.channels.iter().map(|c| (c.bus.clone(), c.socket.clone()))).cwd(self.directory()))
+    }
+
     /// Refuses an ECU or a bus that is not in the network.
     pub fn check(&self, network: &Network) -> Result<(), ManifestError> {
         if network.ecu(&self.ecu).is_none() {

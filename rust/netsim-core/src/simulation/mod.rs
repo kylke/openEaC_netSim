@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Simulations: what one is made of, saved as a Simulation file
-//! (`spec/simulation-file.md`). Running one comes in step 4 of the rewrite.
+//! Simulations (`docs/design/simulation.md`): what one is made of, saved as a
+//! Simulation file (`spec/simulation-file.md`), and running it ([`run`]).
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -10,6 +10,10 @@ use serde_json::Value as Json;
 use crate::manifest::{self, read_object, unknown_keys, EcuManifest, ManifestError};
 use crate::network::{self, Network, NetworkError};
 use crate::paths::{abspath, normpath, relpath, share_only_the_root};
+
+mod run;
+
+pub use run::{EcuInfo, EcuState, Event, Failure, FramesSentBy, SimState, Simulation, SimulationInfo, Subscription};
 
 pub const FORMAT: &str = "netsim-simulation/1";
 const KEYS: [&str; 4] = ["format", "network", "ecus", "rest_of_bus"];
@@ -195,6 +199,13 @@ impl SimulationSetup {
         out.push(("ecus", Json::Array(ecus)));
         out.push(("rest_of_bus", Json::from(self.rest_of_bus)));
         std::fs::write(path, python_json(&out) + "\n")
+    }
+
+    /// Loads the manifests and the network, checks them against each other,
+    /// and makes the Simulation (stopped).
+    pub fn create(&self, connect_timeout: std::time::Duration) -> Result<Simulation, SimulationError> {
+        let checked = self.check()?;
+        Ok(Simulation::new(checked.network, checked.ecus, checked.rest_of_bus, connect_timeout))
     }
 
     /// Loads the manifests and the network and checks them against each other.

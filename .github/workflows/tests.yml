@@ -8,7 +8,8 @@
 # GUI's front end, then checks that netsim serves it and that the wheel holds it.
 # The parity check (bench/parity.py) runs once, on Python 3.14, with openEaC.
 # The rust job tests the Rust workspace (rust/, adr/0004) on its oldest Rust and
-# on stable, then runs the parity cases netsim-rs passes so far; the crates job checks the crate policy (cargo-deny, check_crates.py).
+# on stable, then runs the parity cases netsim-rs passes so far and the relative
+# capacity check; the crates job checks the crate policy (cargo-deny, check_crates.py).
 name: Tests
 
 on:
@@ -116,7 +117,7 @@ jobs:
 
   rust:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -172,7 +173,26 @@ jobs:
         run: |
           cargo build --locked --release --manifest-path rust/Cargo.toml
           python3 bench/parity.py check --netsim rust/target/release/netsim-rs \
-            show-body-text show-body-json show-door-text show-door-json show-synthetic-json errors
+            show-body-text show-body-json show-door-text show-door-json show-synthetic-json \
+            trace-body-text trace-body-jsonl trace-synthetic-text trace-synthetic-jsonl \
+            rest-of-bus-door-text rest-of-bus-door-jsonl unknown-protocol-version save-and-run \
+            two-ecus-under-test ecu-not-reading attach-running errors
+
+      # The plan's coarse check on shared runners: netsim-rs traces at least 5
+      # times as many Frames/s as the Python netsim, flat out, in this job.
+      - name: Set up uv (the Python netsim, for the relative check)
+        if: env.HAS_OPENEAC_KEY == 'true' && matrix.rust == 'stable'
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+
+      - name: netsim-rs against the Python netsim
+        if: env.HAS_OPENEAC_KEY == 'true' && matrix.rust == 'stable'
+        working-directory: netsim
+        env:
+          OPENEAC_DIR: ${{ github.workspace }}/openEaC
+        run: |
+          uv sync --locked
+          cargo build --locked --release --manifest-path rust/Cargo.toml
+          uv run python bench/compare.py relative --netsim rust/target/release/netsim-rs
 
   crates:
     runs-on: ubuntu-latest

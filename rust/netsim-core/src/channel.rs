@@ -1,11 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The Bus Channel protocol, versions 1 and 2 (`spec/bus-channel.md`, openEaC's):
 //! records framed with COBS, each followed by `0x00`. This module holds the
-//! records and their framing; the client that connects to a Bus Channel comes
-//! with the Simulation (`docs/design/bus-channel-client.md`).
+//! records and their framing, and the client that connects to a Bus Channel
+//! (`docs/design/bus-channel-client.md`).
 
+use std::collections::VecDeque;
 use std::fmt;
-use std::time::Instant;
+use std::io::{self, Read, Write};
+use std::net::Shutdown;
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, RwLock};
+use std::time::{Duration, Instant};
 
 /// The newest protocol version netsim speaks.
 pub const PROTOCOL_VERSION: u8 = 2;
@@ -179,9 +185,506 @@ pub fn hello_request_record() -> [u8; 1] {
     [RECORD_HELLO_REQUEST]
 }
 
+// --- The client (docs/design/bus-channel-client.md) ---------------------------
+
+/// The ECU side does not follow the protocol netsim knows. Its `Display` is
+/// the Python netsim's message, which starts with the socket's path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProtocolError(pub String);
+
+impl fmt::Display for ProtocolError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for ProtocolError {}
+
+/// Why `request_hello` got no hello.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChannelError {
+    /// No hello answered (an ECU of version 1), or an unknown version.
+    Protocol(ProtocolError),
+    /// The channel closed first.
+    Closed(String),
+}
+
+impl fmt::Display for ChannelError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ChannelError::Protocol(e) => e.fmt(f),
+            ChannelError::Closed(text) => f.write_str(text),
+        }
+    }
+}
+
+impl std::error::Error for ChannelError {}
+
+/// A hello: the ECU side's protocol version and controller id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Hello {
+    pub version: u8,
+    pub controller: u8,
+}
+
+/// How a channel started (`BusChannel::start`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Start {
+    /// The ECU sent its hello first.
+    Hello,
+    /// It sent something else first: it was already running. A hello request was sent.
+    Running,
+    /// Nothing came within the timeout. A hello request was sent.
+    Silent,
+    /// The ECU side closed the channel before sending anything.
+    Closed,
+}
+
+/// A listener of a channel's Frames, called on its reader thread (received)
+/// or on the sending thread (sent).
+pub type FrameListener = Arc<dyn Fn(&Frame) + Send + Sync>;
+
+/// How to connect a [`BusChannel`].
+#[derive(Clone)]
+pub struct ConnectOptions {
+    /// How long to retry connecting (default 5 s).
+    pub connect_timeout: Duration,
+    /// Sees every Frame received, from the first one.
+    pub on_received: Option<FrameListener>,
+    /// Sees every Frame sent, once written.
+    pub on_sent: Option<FrameListener>,
+    /// Called while connecting: when it returns false (the ECU side's process
+    /// died), connecting stops.
+    pub alive: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
+    /// Keep received Frames for `receive()` (default true). A client that only
+    /// listens turns it off, so that nothing piles up.
+    pub queue_received: bool,
+}
+
+impl Default for ConnectOptions {
+    fn default() -> Self {
+        ConnectOptions {
+            connect_timeout: Duration::from_secs(5),
+            on_received: None,
+            on_sent: None,
+            alive: None,
+            queue_received: true,
+        }
+    }
+}
+
+#[derive(Default)]
+struct State {
+    /// The first run of bytes was seen (or the channel closed).
+    started: bool,
+    hello: Option<Hello>,
+    /// Hellos received so far.
+    hellos: u64,
+    /// A hello request was sent when the channel started.
+    asked: bool,
+    joined_running: bool,
+    closed: bool,
+    error: Option<ProtocolError>,
+    /// Received Frames, for `receive()`.
+    received: VecDeque<Frame>,
+}
+
+struct Inner {
+    path: PathBuf,
+    /// For writing and shutting down; the reader has its own handle.
+    stream: UnixStream,
+    send_lock: Mutex<()>,
+    state: Mutex<State>,
+    changed: Condvar,
+    listeners: RwLock<Vec<FrameListener>>,
+    sent_listeners: RwLock<Vec<FrameListener>>,
+    queue_received: bool,
+}
+
+/// One Bus Channel, connected to the Unix socket the emulator serves. Cheap
+/// to clone: the clones are the same channel.
+///
+/// The first run of bytes the ECU side sends decides how the channel started:
+/// a hello (the ECU started with this client), or anything else (the client
+/// joined an ECU already running): that first run may be the end of a record
+/// and is dropped, and the channel asks for a hello.
+#[derive(Clone)]
+pub struct BusChannel {
+    inner: Arc<Inner>,
+}
+
+const CONNECT_RETRY: Duration = Duration::from_millis(20);
+
+impl BusChannel {
+    /// Connects, retrying every 20 ms until the socket accepts, the timeout
+    /// passes (the last error), or `alive` returns false.
+    pub fn connect(path: impl AsRef<Path>, options: ConnectOptions) -> io::Result<BusChannel> {
+        let path = path.as_ref().to_path_buf();
+        let deadline = Instant::now() + options.connect_timeout;
+        let stream = loop {
+            match UnixStream::connect(&path) {
+                Ok(stream) => break stream,
+                Err(error) => {
+                    if let Some(alive) = &options.alive {
+                        if !alive() {
+                            return Err(io::Error::new(
+                                io::ErrorKind::ConnectionAborted,
+                                format!("{}: the ECU side ended before serving its socket", path.display()),
+                            ));
+                        }
+                    }
+                    if Instant::now() > deadline {
+                        return Err(error);
+                    }
+                    std::thread::sleep(CONNECT_RETRY);
+                }
+            }
+        };
+        let reader = stream.try_clone()?;
+        let inner = Arc::new(Inner {
+            path,
+            stream,
+            send_lock: Mutex::new(()),
+            state: Mutex::new(State::default()),
+            changed: Condvar::new(),
+            listeners: RwLock::new(options.on_received.into_iter().collect()),
+            sent_listeners: RwLock::new(options.on_sent.into_iter().collect()),
+            queue_received: options.queue_received,
+        });
+        let for_reader = inner.clone();
+        std::thread::Builder::new()
+            .name("bus-channel".into())
+            .spawn(move || read(for_reader, reader))?;
+        Ok(BusChannel { inner })
+    }
+
+    /// The socket's path.
+    pub fn path(&self) -> &Path {
+        &self.inner.path
+    }
+
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.inner.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The last hello received.
+    pub fn hello(&self) -> Option<Hello> {
+        self.state().hello
+    }
+
+    /// Its first record was not a hello: the ECU was already running.
+    pub fn joined_running(&self) -> bool {
+        self.state().joined_running
+    }
+
+    pub fn is_closed(&self) -> bool {
+        self.state().closed
+    }
+
+    /// The protocol error that stopped the reader.
+    pub fn error(&self) -> Option<ProtocolError> {
+        self.state().error.clone()
+    }
+
+    /// Waits until the channel is closed; true if it is.
+    pub fn wait_closed(&self, timeout: Duration) -> bool {
+        let state = self.state();
+        let (state, _) = self
+            .inner
+            .changed
+            .wait_timeout_while(state, timeout, |s| !s.closed)
+            .unwrap_or_else(|e| e.into_inner());
+        state.closed
+    }
+
+    fn wait_until(&self, timeout: Duration, mut done: impl FnMut(&State) -> bool) -> MutexGuard<'_, State> {
+        let state = self.state();
+        let (state, _) = self
+            .inner
+            .changed
+            .wait_timeout_while(state, timeout, |s| !done(s))
+            .unwrap_or_else(|e| e.into_inner());
+        state
+    }
+
+    /// Asks for a hello unless one came or was asked for already; true when
+    /// this call sent the request.
+    fn ask_hello_once(&self) -> bool {
+        ask_hello_once(&self.inner)
+    }
+
+    /// Waits for how the channel starts. With `Running` or `Silent`, the
+    /// channel has asked for a hello: `wait_hello` tells whether one came;
+    /// without one the ECU is taken as version 1. Fails on a protocol version
+    /// this tool does not know.
+    pub fn start(&self, timeout: Duration) -> Result<Start, ProtocolError> {
+        let state = self.wait_until(timeout, |s| s.started);
+        if let Some(error) = &state.error {
+            return Err(error.clone());
+        }
+        if state.joined_running {
+            return Ok(Start::Running);
+        }
+        if state.hello.is_some() {
+            return Ok(Start::Hello);
+        }
+        if state.closed {
+            return Ok(Start::Closed);
+        }
+        drop(state);
+        if !self.ask_hello_once() && self.hello().is_some() {
+            return Ok(Start::Hello); // it came just now, before the request went
+        }
+        Ok(Start::Silent)
+    }
+
+    /// Waits for the ECU's hello and returns the controller id. Fails when
+    /// anything else comes first, nothing comes, or the version is unknown.
+    pub fn expect_hello(&self, timeout: Duration) -> Result<u8, ProtocolError> {
+        let state = self.wait_until(timeout, |s| s.started);
+        if let Some(error) = &state.error {
+            return Err(error.clone());
+        }
+        match (state.started, state.hello) {
+            (true, Some(hello)) => Ok(hello.controller),
+            _ => Err(ProtocolError(format!(
+                "{}: expected a hello record first",
+                self.inner.path.display()
+            ))),
+        }
+    }
+
+    /// Waits until a hello has been received; true if one has.
+    pub fn wait_hello(&self, timeout: Duration) -> bool {
+        self.wait_until(timeout, |s| s.hellos > 0 || s.closed).hello.is_some()
+    }
+
+    /// Sends a hello request and waits for the hello that answers it; returns
+    /// the controller id.
+    pub fn request_hello(&self, timeout: Duration) -> Result<u8, ChannelError> {
+        let seen = self.state().hellos;
+        send_hello_request(&self.inner);
+        let state = self.wait_until(timeout, |s| s.hellos > seen || s.closed);
+        if let Some(error) = &state.error {
+            return Err(ChannelError::Protocol(error.clone()));
+        }
+        if state.hellos > seen {
+            return Ok(state.hello.expect("a hello").controller);
+        }
+        let path = self.inner.path.display();
+        if state.closed {
+            return Err(ChannelError::Closed(format!(
+                "{path}: the Bus Channel closed before a hello answered the hello request"
+            )));
+        }
+        Err(ChannelError::Protocol(ProtocolError(format!(
+            "{path}: no hello within {} s of a hello request",
+            crate::pyfmt::seconds(timeout)
+        ))))
+    }
+
+    /// The next Frame the ECU sent, or `None` when none comes within the
+    /// timeout, or the channel is closed.
+    pub fn receive(&self, timeout: Duration) -> Option<Frame> {
+        let mut state = self.wait_until(timeout, |s| !s.received.is_empty() || s.closed);
+        state.received.pop_front()
+    }
+
+    /// Calls `listener` on the reader thread for every Frame the ECU sends.
+    pub fn listen(&self, listener: impl Fn(&Frame) + Send + Sync + 'static) {
+        self.inner
+            .listeners
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(Arc::new(listener));
+    }
+
+    /// Calls `listener` for every Frame sent to the ECU, once written.
+    pub fn listen_sent(&self, listener: impl Fn(&Frame) + Send + Sync + 'static) {
+        self.inner
+            .sent_listeners
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(Arc::new(listener));
+    }
+
+    /// Sends a Frame (time_us 0), written whole.
+    pub fn send(&self, can_id: u32, data: &[u8], extended: bool) -> io::Result<Frame> {
+        if data.len() > MAX_LENGTH {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "more than 8 data bytes"));
+        }
+        let mut record = Vec::with_capacity(MAX_RECORD);
+        frame_record(can_id, data, extended, 0, &mut record);
+        let mut wire = Vec::with_capacity(MAX_WIRE_RUN + 2);
+        cobs_encode(&record, &mut wire);
+        let frame = {
+            let _guard = self.inner.send_lock.lock().unwrap_or_else(|e| e.into_inner());
+            (&self.inner.stream).write_all(&wire)?;
+            Frame::new(can_id, data, 0, extended, Instant::now()).expect("at most 8 bytes")
+        };
+        let listeners = self.inner.sent_listeners.read().unwrap_or_else(|e| e.into_inner()).clone();
+        for listener in listeners {
+            listener(&frame);
+        }
+        Ok(frame)
+    }
+
+    /// Sends several Frames (time_us 0) in one write; what `send` does for
+    /// each, without its listeners.
+    pub fn send_batch(&self, frames: &[(u32, [u8; MAX_LENGTH], u8, bool)]) -> io::Result<()> {
+        let mut wire = Vec::with_capacity(frames.len() * (MAX_WIRE_RUN + 1));
+        let mut record = Vec::with_capacity(MAX_RECORD);
+        for (can_id, data, len, extended) in frames {
+            record.clear();
+            frame_record(*can_id, &data[..*len as usize], *extended, 0, &mut record);
+            cobs_encode(&record, &mut wire);
+        }
+        let _guard = self.inner.send_lock.lock().unwrap_or_else(|e| e.into_inner());
+        (&self.inner.stream).write_all(&wire)
+    }
+
+    /// Shuts the socket down both ways; the reader then ends.
+    pub fn close(&self) {
+        let _ = self.inner.stream.shutdown(Shutdown::Both);
+    }
+}
+
+fn send_hello_request(inner: &Inner) {
+    let mut wire = Vec::with_capacity(3);
+    cobs_encode(&hello_request_record(), &mut wire);
+    let _guard = inner.send_lock.lock().unwrap_or_else(|e| e.into_inner());
+    let _ = (&inner.stream).write_all(&wire); // closed: the reader reports it
+}
+
+fn ask_hello_once(inner: &Inner) -> bool {
+    {
+        let mut state = inner.state.lock().unwrap_or_else(|e| e.into_inner());
+        if state.hello.is_some() || state.asked {
+            return false;
+        }
+        state.asked = true;
+    }
+    send_hello_request(inner);
+    true
+}
+
+/// The reader thread: splits the stream at each 0x00 and handles each run.
+fn read(inner: Arc<Inner>, mut stream: UnixStream) {
+    let mut buffer: Vec<u8> = Vec::with_capacity(8192);
+    let mut chunk = [0u8; 4096];
+    let mut decoded = Vec::with_capacity(MAX_RECORD);
+    'reading: loop {
+        let n = match stream.read(&mut chunk) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => n,
+        };
+        let host_time = Instant::now();
+        buffer.extend_from_slice(&chunk[..n]);
+        let mut start = 0;
+        while let Some(zero) = buffer[start..].iter().position(|&b| b == 0) {
+            let run = &buffer[start..start + zero];
+            start += zero + 1;
+            if !handle_run(&inner, run, host_time, &mut decoded) {
+                break 'reading;
+            }
+        }
+        buffer.drain(..start);
+    }
+    let mut state = inner.state.lock().unwrap_or_else(|e| e.into_inner());
+    state.started = true;
+    state.closed = true;
+    inner.changed.notify_all();
+}
+
+/// Handles one run; false when the reader must stop (an unknown version).
+fn handle_run(inner: &Inner, run: &[u8], host_time: Instant, decoded: &mut Vec<u8>) -> bool {
+    let record = if !run.is_empty() && run.len() <= MAX_WIRE_RUN {
+        decoded.clear();
+        match cobs_decode(run, decoded) {
+            Ok(()) => parse_record(decoded, host_time),
+            Err(MalformedCobs) => None,
+        }
+    } else {
+        None
+    };
+    let first = !inner.state.lock().unwrap_or_else(|e| e.into_inner()).started;
+    let mut keep_reading = true;
+    match record {
+        Some(Record::Hello { version, controller }) => {
+            let mut state = inner.state.lock().unwrap_or_else(|e| e.into_inner());
+            state.hello = Some(Hello { version, controller });
+            if !KNOWN_VERSIONS.contains(&version) {
+                // Refuse it: close and report, without reading on (spec section 4).
+                let known: Vec<String> = KNOWN_VERSIONS.iter().map(|v| v.to_string()).collect();
+                state.error = Some(ProtocolError(format!(
+                    "{}: Bus Channel protocol version {version}, this tool knows {}",
+                    inner.path.display(),
+                    known.join(", ")
+                )));
+                let _ = inner.stream.shutdown(Shutdown::Both);
+                keep_reading = false;
+            }
+            state.hellos += 1;
+        }
+        _ if first && !run.is_empty() => {
+            // Up to and including the first 0x00: dropped.
+            inner.state.lock().unwrap_or_else(|e| e.into_inner()).joined_running = true;
+            ask_hello_once(inner);
+        }
+        Some(Record::Frame(frame)) => {
+            let listeners = inner.listeners.read().unwrap_or_else(|e| e.into_inner());
+            for listener in listeners.iter() {
+                listener(&frame);
+            }
+            drop(listeners);
+            if inner.queue_received {
+                inner.state.lock().unwrap_or_else(|e| e.into_inner()).received.push_back(frame);
+                inner.changed.notify_all();
+            }
+            return true; // started already: it is not the first run
+        }
+        None => {}
+    }
+    if !run.is_empty() {
+        inner.state.lock().unwrap_or_else(|e| e.into_inner()).started = true;
+    }
+    inner.changed.notify_all();
+    keep_reading
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The reader (a first run that is not a hello) and start() (its timeout)
+    /// may both decide to ask for a hello at the same moment: one request goes
+    /// (test_one_hello_request_when_the_reader_and_start_decide_it_at_once).
+    #[test]
+    fn one_hello_request_when_the_reader_and_start_decide_it_at_once() {
+        use std::os::unix::net::UnixListener;
+        let path = std::env::temp_dir().join(format!("netsim-unit-{}.sock", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let listener = UnixListener::bind(&path).unwrap();
+        let channel = BusChannel::connect(&path, ConnectOptions::default()).unwrap();
+        let (mut side, _) = listener.accept().unwrap();
+        let barrier = Arc::new(std::sync::Barrier::new(8));
+        let threads: Vec<_> = (0..8)
+            .map(|_| {
+                let (channel, barrier) = (channel.clone(), barrier.clone());
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    channel.ask_hello_once()
+                })
+            })
+            .collect();
+        let sent = threads.into_iter().map(|t| t.join().unwrap()).filter(|&asked| asked).count();
+        assert_eq!(sent, 1);
+        channel.close();
+        let mut wire = Vec::new();
+        side.read_to_end(&mut wire).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(wire, [0x02, 0x02, 0x00]);
+    }
 
     fn cobs(data: &[u8]) -> Vec<u8> {
         let mut out = Vec::new();

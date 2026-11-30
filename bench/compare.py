@@ -118,6 +118,8 @@ def main():
     parser.add_argument("--require-target", action="store_true", help="check: also fail when the target scenario misses Q1")
     args = parser.parse_args()
     netsim = shlex.split(args.netsim or default_netsim())
+    if os.sep in netsim[0]:  # runs start in folders of their own
+        netsim[0] = os.path.abspath(netsim[0])
 
     if args.mode == "relative":
         reference = shlex.split(args.reference or default_netsim())
