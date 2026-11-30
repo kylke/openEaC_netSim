@@ -32,24 +32,26 @@ fn until(timeout: Duration, mut condition: impl FnMut() -> bool) {
 /// (dir, ecu, Frame name, problem, can_id, host_us) of a Trace entry.
 type Traced = (Dir, Option<String>, Option<String>, Option<String>, u32, i64);
 
-/// Every event of a Simulation, kept as they come.
-struct Events(Arc<Mutex<Vec<Arc<Event>>>>);
+/// Every event of a Simulation. Read from its channel each time they are
+/// looked at: an event emitted before is there (emit has sent it), as with
+/// Python's listeners, which ran on the emitting thread.
+struct Events {
+    events: mpsc::Receiver<Arc<Event>>,
+    seen: Mutex<Vec<Arc<Event>>>,
+}
 
 impl Events {
     fn new(simulation: &Simulation) -> Events {
-        let all = Arc::new(Mutex::new(Vec::new()));
-        let subscription = simulation.subscribe(1 << 20);
-        let a = all.clone();
-        std::thread::spawn(move || {
-            for event in subscription.events {
-                a.lock().unwrap().push(event);
-            }
-        });
-        Events(all)
+        Events {
+            events: simulation.subscribe(1 << 20).events,
+            seen: Mutex::new(Vec::new()),
+        }
     }
 
     fn all(&self) -> Vec<Arc<Event>> {
-        self.0.lock().unwrap().clone()
+        let mut seen = self.seen.lock().unwrap();
+        seen.extend(self.events.try_iter());
+        seen.clone()
     }
 
     fn trace(&self) -> Vec<Traced> {
