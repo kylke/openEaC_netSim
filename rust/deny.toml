@@ -27,6 +27,8 @@ allow = ["Apache-2.0", "MIT", "BSD-2-Clause", "BSD-3-Clause", "Unicode-3.0", "Un
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
+# A path dependency between the workspace's own crates (unpublished) has no version.
+allow-wildcard-paths = true
 
 [sources]
 unknown-registry = "deny"
