@@ -9,11 +9,13 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+# The Config Generator's Starlark engine, at openEaC's version (generator/Cargo.lock;
+# tests/openeac_pins.rs checks it): networks are evaluated from their file (adr/0001).
+starlark = "=0.14.2"
+# ECU Manifests and Simulation files.
+serde_json = { version = "=1.0.154", features = ["float_roundtrip"] }
 
 [dev-dependencies]
-# Reads the codec's test vectors, written by the Python netsim (bench/codec_vectors.py).
-# float_roundtrip: parses floats exactly, so that physical values compare bit for bit.
-serde_json = { version = "=1.0.154", features = ["float_roundtrip"] }
 criterion = { version = "=0.8.2", default-features = false }
 
 [[bench]]

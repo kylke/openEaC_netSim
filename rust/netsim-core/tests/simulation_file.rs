@@ -1,0 +1,181 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Simulation files (spec/simulation-file.md), and the network of a
+//! Simulation. Ported from tests/test_simulation.py (the Simulation file, and
+//! the network of a Simulation); running one comes in step 4.
+
+mod common;
+
+use common::{body_star, change_json, door_star, needs_openeac, write_manifest, TempDir};
+use netsim_core::simulation::{SetupEcu, SimulationSetup};
+use serde_json::{json, Value};
+
+#[test]
+fn the_network_comes_from_the_manifests_when_they_agree() {
+    let Some(openeac) = needs_openeac() else { return };
+    let tmp = TempDir::new();
+    let door = door_star(&openeac);
+    let a = write_manifest(tmp.path(), &[("Body", "a.sock")], "Door", Some((&door, Some("DOOR"))), "a.ecu.json");
+    let b = write_manifest(tmp.path(), &[("Body", "b.sock")], "Bcm", Some((&door, Some("DOOR"))), "b.ecu.json");
+    change_json(&b, json!({"application": "bcm"}));
+    let setup = SimulationSetup::new(vec![SetupEcu::new(&a, false), SetupEcu::new(&b, false)]);
+    assert_eq!(setup.check().unwrap().network.name, "DOOR");
+}
+
+#[test]
+fn manifests_naming_different_networks_need_the_simulations() {
+    let Some(openeac) = needs_openeac() else { return };
+    let tmp = TempDir::new();
+    let a = write_manifest(
+        tmp.path(),
+        &[("Body", "a.sock")],
+        "Door",
+        Some((&door_star(&openeac), None)),
+        "a.ecu.json",
+    );
+    let b = write_manifest(
+        tmp.path(),
+        &[("Body", "b.sock")],
+        "Bcm",
+        Some((&body_star(&openeac), None)),
+        "b.ecu.json",
+    );
+    change_json(&b, json!({"application": "bcm"}));
+    let setup = SimulationSetup::new(vec![SetupEcu::new(&a, false), SetupEcu::new(&b, false)]);
+    let error = setup.check().unwrap_err().to_string();
+    assert_eq!(
+        error,
+        "the ECU Manifests name different networks (body.star, door.star): give the Simulation's"
+    );
+    assert_eq!(setup.with_network(body_star(&openeac), None).check().unwrap().network.name, "BODY");
+}
+
+#[test]
+fn no_network_at_all() {
+    let tmp = TempDir::new();
+    let a = write_manifest(tmp.path(), &[("Body", "a.sock")], "Door", None, "door.ecu.json");
+    let error = SimulationSetup::new(vec![SetupEcu::new(&a, false)])
+        .check()
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("no network"), "{error}");
+}
+
+#[test]
+fn a_network_file_that_is_missing() {
+    let tmp = TempDir::new();
+    let none = tmp.join("none.star");
+    let a = write_manifest(tmp.path(), &[("Body", "a.sock")], "Door", Some((&none, None)), "door.ecu.json");
+    let error = SimulationSetup::new(vec![SetupEcu::new(&a, false)])
+        .check()
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("none.star: No such file"), "{error}");
+}
+
+#[test]
+fn an_ecu_under_test_twice() {
+    let Some(openeac) = needs_openeac() else { return };
+    let tmp = TempDir::new();
+    let door = write_manifest(tmp.path(), &[("Body", "/nowhere")], "Door", None, "door.ecu.json");
+    let setup =
+        SimulationSetup::new(vec![SetupEcu::new(&door, false), SetupEcu::new(&door, false)]).with_network(body_star(&openeac), None);
+    assert_eq!(setup.check().unwrap_err().to_string(), "ECU `Door` is under test twice");
+}
+
+#[test]
+fn a_simulation_file_round_trips_with_relative_paths() {
+    let tmp = TempDir::new();
+    std::fs::create_dir(tmp.join("ecus")).unwrap();
+    let manifest = write_manifest(&tmp.join("ecus"), &[("Body", "door.sock")], "Door", None, "door.ecu.json");
+    let setup = SimulationSetup {
+        rest_of_bus: false,
+        ..SimulationSetup::new(vec![SetupEcu::new(&manifest, true)]).with_network(tmp.join("net/body.star"), Some("BODY"))
+    };
+    let path = tmp.join("door.sim.json");
+    setup.save(&path).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    let saved: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        saved,
+        json!({
+            "format": "netsim-simulation/1",
+            "network": {"file": "net/body.star", "value": "BODY"},
+            "ecus": [{"manifest": "ecus/door.ecu.json", "attach": true}],
+            "rest_of_bus": false,
+        })
+    );
+    // Written as the Python netsim writes it (json.dump, indent 2), in this order.
+    assert_eq!(
+        text,
+        "{\n  \"format\": \"netsim-simulation/1\",\n  \"network\": {\n    \"file\": \"net/body.star\",\n    \"value\": \"BODY\"\n  },\n  \"ecus\": [\n    {\n      \"manifest\": \"ecus/door.ecu.json\",\n      \"attach\": true\n    }\n  ],\n  \"rest_of_bus\": false\n}\n"
+    );
+    assert_eq!(SimulationSetup::load(&path).unwrap(), setup);
+}
+
+#[test]
+fn only_format_and_ecus_are_required() {
+    let tmp = TempDir::new();
+    let path = tmp.write(
+        "door.sim.json",
+        &json!({"format": "netsim-simulation/1", "ecus": [{"manifest": "door.ecu.json"}]}).to_string(),
+    );
+    assert_eq!(
+        SimulationSetup::load(&path).unwrap(),
+        SimulationSetup::new(vec![SetupEcu::new(tmp.join("door.ecu.json"), false)])
+    );
+}
+
+#[test]
+fn refused() {
+    let cases = [
+        (
+            json!({"format": "netsim-simulation/2", "ecus": []}),
+            "format 'netsim-simulation/2' is not known",
+        ),
+        (
+            json!({"format": "netsim-simulation/1", "ecus": []}),
+            "ecus must be a non-empty list",
+        ),
+        (
+            json!({"format": "netsim-simulation/1", "ecus": [{"manifest": "a"}], "speed": 2}),
+            "unknown key 'speed'",
+        ),
+        (
+            json!({"format": "netsim-simulation/1", "ecus": [{"manifest": "a", "atach": true}]}),
+            "unknown ecus[0] key 'atach'",
+        ),
+        (
+            json!({"format": "netsim-simulation/1", "ecus": [{"manifest": "a", "attach": "yes"}]}),
+            "attach must be true or false",
+        ),
+        (
+            json!({"format": "netsim-simulation/1", "ecus": [{}]}),
+            "must be an object with a manifest",
+        ),
+        (
+            json!({"format": "netsim-simulation/1", "ecus": [{"manifest": "a"}], "network": {"value": "X"}}),
+            "network must be an object with a file",
+        ),
+        (
+            json!({"format": "netsim-simulation/1", "ecus": [{"manifest": "a"}], "rest_of_bus": 1}),
+            "rest_of_bus must be true or false",
+        ),
+    ];
+    for (data, message) in cases {
+        let tmp = TempDir::new();
+        let path = tmp.write("bad.sim.json", &data.to_string());
+        let error = SimulationSetup::load(&path).unwrap_err().to_string();
+        assert!(error.contains(message), "{data}: {error}");
+    }
+}
+
+#[test]
+fn a_path_sharing_only_the_root_is_saved_absolute() {
+    let tmp = TempDir::new();
+    let setup = SimulationSetup::new(vec![SetupEcu::new("/opt/ecus/door.ecu.json", false)]);
+    let path = tmp.join("door.sim.json");
+    setup.save(&path).unwrap();
+    let saved: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(saved["ecus"][0]["manifest"], "/opt/ecus/door.ecu.json");
+    assert_eq!(SimulationSetup::load(&path).unwrap(), setup);
+}

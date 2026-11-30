@@ -2,7 +2,7 @@
 
 # Porting the tests
 
-The checklist of the Rust rewrite ([PERF_REWRITE_PLAN.md](PERF_REWRITE_PLAN.md), Q24). Each of today's 154 pytest tests (123 functions, some of them parametrized) gets a Rust counterpart in the step that replaces its module, or is covered by a case of the parity check (`bench/parity.py`). A step ticks its tests, and writes where each one went. Ticked so far: step 2. The pytest files are deleted in step 7, once every box is ticked.
+The checklist of the Rust rewrite ([PERF_REWRITE_PLAN.md](PERF_REWRITE_PLAN.md), Q24). Each of today's 154 pytest tests (123 functions, some of them parametrized) gets a Rust counterpart in the step that replaces its module, or is covered by a case of the parity check (`bench/parity.py`). A step ticks its tests, and writes where each one went. Ticked so far: steps 2 and 3. The pytest files are deleted in step 7, once every box is ticked.
 
 | Test file | Tests | Step | Goes to |
 |---|---|---|---|
@@ -42,28 +42,28 @@ The checklist of the Rust rewrite ([PERF_REWRITE_PLAN.md](PERF_REWRITE_PLAN.md),
 
 ## `test_cli.py`
 
-- [ ] `test_a_bad_manifest_is_a_usage_error`
+- [x] `test_a_bad_manifest_is_a_usage_error`: `rust/netsim/tests/cli.rs`, on the `netsim-rs` binary
 - [ ] `test_a_channel_closed_at_once_is_only_reported_closed`
 - [ ] `test_a_channel_that_cannot_be_reached`
 - [ ] `test_a_manifest_is_required`
 - [ ] `test_an_ecu_that_cannot_be_started`
-- [ ] `test_an_ecu_under_test_twice`
-- [ ] `test_a_network_that_does_not_load`
+- [x] `test_an_ecu_under_test_twice`: `rust/netsim/tests/cli.rs`, on the `netsim-rs` binary
+- [x] `test_a_network_that_does_not_load`: `rust/netsim/tests/cli.rs`, on the `netsim-rs` binary
 - [ ] `test_an_unknown_protocol_version_exits_3`
-- [ ] `test_no_network_at_all`
+- [x] `test_no_network_at_all`: `rust/netsim-core/tests/simulation_file.rs` (`SimulationSetup::check`, the part of `create` before the Simulation)
 - [ ] `test_rest_of_bus_plays_the_bcm_and_traces_both_ways`
 - [ ] `test_rest_of_bus_quiet`
 - [ ] `test_rest_of_bus_starts_the_ecu_from_its_manifest`
 - [ ] `test_run_a_missing_simulation_file`
 - [ ] `test_save_then_run_the_simulation`
 - [ ] `test_save_writes_nothing_for_a_simulation_that_is_refused`
-- [ ] `test_show_json`
-- [ ] `test_show_text`
+- [x] `test_show_json`: `rust/netsim/tests/cli.rs`, on the `netsim-rs` binary
+- [x] `test_show_text`: `rust/netsim/tests/cli.rs`, on the `netsim-rs` binary
 - [ ] `test_sigterm_while_starting_stops_netsim`
 - [ ] `test_the_network_comes_from_the_manifest`
 - [ ] `test_trace_decodes_what_the_ecu_sends`
 - [ ] `test_trace_of_a_silent_ecu_that_answers_the_hello_request`
-- [ ] `test_unknown_bus_and_ecu_are_usage_errors`
+- [x] `test_unknown_bus_and_ecu_are_usage_errors`: `rust/netsim/tests/cli.rs`, on the `netsim-rs` binary
 
 ## `test_codec.py`
 
@@ -71,8 +71,8 @@ The checklist of the Rust rewrite ([PERF_REWRITE_PLAN.md](PERF_REWRITE_PLAN.md),
 - [x] `test_initial_values`: `netsim-core` `codec` tests, on the Body's Frames made by hand (step 3 loads them from `body.star`); `tests/codec_vectors.rs` checks the codec against the Python one on 818 Signals
 - [x] `test_little_big_endian_and_signed_signals`: `netsim-core` `codec` tests, on the Body's Frames made by hand (step 3 loads them from `body.star`); `tests/codec_vectors.rs` checks the codec against the Python one on 818 Signals
 - [x] `test_physical_values`: `netsim-core` `codec` tests, on the Body's Frames made by hand (step 3 loads them from `body.star`); `tests/codec_vectors.rs` checks the codec against the Python one on 818 Signals
-- [ ] `test_signal_bits_is_network_stars` (2 cases)
-- [ ] `test_signal_bits_is_network_stars_for_both_byte_orders`
+- [x] `test_signal_bits_is_network_stars` (2 cases): `rust/netsim-core/tests/network.rs`
+- [x] `test_signal_bits_is_network_stars_for_both_byte_orders`: `rust/netsim-core/tests/network.rs`
 
 ## `test_door_e2e.py`
 
@@ -116,29 +116,29 @@ The checklist of the Rust rewrite ([PERF_REWRITE_PLAN.md](PERF_REWRITE_PLAN.md),
 
 ## `test_manifest.py`
 
-- [ ] `test_absolute_paths_stay`
+- [x] `test_absolute_paths_stay`: `rust/netsim-core/tests/manifest.rs`
 - [ ] `test_an_attach_only_manifest_has_no_process`
-- [ ] `test_a_program_without_a_slash_is_found_on_path`
-- [ ] `test_check_against_the_network`
-- [ ] `test_missing_file`
-- [ ] `test_not_json`
-- [ ] `test_only_format_application_ecu_and_channels_are_required`
-- [ ] `test_paths_are_relative_to_the_manifest`
-- [ ] `test_refused` (12 cases)
+- [x] `test_a_program_without_a_slash_is_found_on_path`: `rust/netsim-core/tests/manifest.rs`
+- [x] `test_check_against_the_network`: `rust/netsim-core/tests/manifest.rs`
+- [x] `test_missing_file`: `rust/netsim-core/tests/manifest.rs`
+- [x] `test_not_json`: `rust/netsim-core/tests/manifest.rs`
+- [x] `test_only_format_application_ecu_and_channels_are_required`: `rust/netsim-core/tests/manifest.rs`
+- [x] `test_paths_are_relative_to_the_manifest`: `rust/netsim-core/tests/manifest.rs`
+- [x] `test_refused` (12 cases): `rust/netsim-core/tests/manifest.rs`
 
 ## `test_network.py`
 
-- [ ] `test_a_broken_network_fails_at_its_line`
-- [ ] `test_a_file_without_a_network`
-- [ ] `test_a_file_with_two_networks_needs_a_value`
-- [ ] `test_an_unknown_language_is_refused`
-- [ ] `test_body_is_plain_data`
-- [ ] `test_the_door_supplier_extends_the_body_network`
-- [ ] `test_the_value_is_found_when_the_file_defines_one`
+- [x] `test_a_broken_network_fails_at_its_line`: `rust/netsim-core/tests/network.rs`
+- [x] `test_a_file_without_a_network`: `rust/netsim-core/tests/network.rs`
+- [x] `test_a_file_with_two_networks_needs_a_value`: `rust/netsim-core/tests/network.rs`
+- [x] `test_an_unknown_language_is_refused`: `rust/netsim-core/tests/network.rs`
+- [x] `test_body_is_plain_data`: `rust/netsim-core/tests/network.rs`
+- [x] `test_the_door_supplier_extends_the_body_network`: `rust/netsim-core/tests/network.rs`
+- [x] `test_the_value_is_found_when_the_file_defines_one`: `rust/netsim-core/tests/network.rs`
 
 ## `test_openeac_pins.py`
 
-- [ ] `test_starlark_pyo3_is_at_openeacs_version`
+- [x] `test_starlark_pyo3_is_at_openeacs_version`: `rust/netsim-core/tests/network.rs` (`starlark_is_at_openeacs_version`: the `starlark` crate against openEaC's `generator/Cargo.lock`)
 
 ## `test_rest_of_bus.py`
 
@@ -157,19 +157,19 @@ The checklist of the Rust rewrite ([PERF_REWRITE_PLAN.md](PERF_REWRITE_PLAN.md),
 - [ ] `test_an_ecu_under_test_that_cannot_start_is_played_by_the_rest_of_bus`
 - [ ] `test_an_ecu_under_test_that_ends_mid_run_falls_silent`
 - [ ] `test_an_ecu_whose_launcher_returns_at_once_is_still_waited_for`
-- [ ] `test_a_network_file_that_is_missing`
-- [ ] `test_a_path_sharing_only_the_root_is_saved_absolute`
+- [x] `test_a_network_file_that_is_missing`: `rust/netsim-core/tests/simulation_file.rs` (`SimulationSetup::check`, the part of `create` before the Simulation)
+- [x] `test_a_path_sharing_only_the_root_is_saved_absolute`: `rust/netsim-core/tests/simulation_file.rs` (`SimulationSetup::check`, the part of `create` before the Simulation)
 - [ ] `test_a_simulation_can_start_again`
-- [ ] `test_a_simulation_file_round_trips_with_relative_paths`
+- [x] `test_a_simulation_file_round_trips_with_relative_paths`: `rust/netsim-core/tests/simulation_file.rs` (`SimulationSetup::check`, the part of `create` before the Simulation)
 - [ ] `test_connecting_gives_up_when_the_ecu_side_is_gone`
-- [ ] `test_manifests_naming_different_networks_need_the_simulations`
+- [x] `test_manifests_naming_different_networks_need_the_simulations`: `rust/netsim-core/tests/simulation_file.rs` (`SimulationSetup::check`, the part of `create` before the Simulation)
 - [ ] `test_no_network_at_all`
 - [ ] `test_one_ecu_under_test_ending_leaves_the_others_running`
-- [ ] `test_only_format_and_ecus_are_required`
-- [ ] `test_refused` (8 cases)
+- [x] `test_only_format_and_ecus_are_required`: `rust/netsim-core/tests/simulation_file.rs` (`SimulationSetup::check`, the part of `create` before the Simulation)
+- [x] `test_refused` (8 cases): `rust/netsim-core/tests/simulation_file.rs`
 - [ ] `test_stop_aborts_a_start_waiting_for_a_socket`
 - [ ] `test_the_info_of_a_simulation`
-- [ ] `test_the_network_comes_from_the_manifests_when_they_agree`
+- [x] `test_the_network_comes_from_the_manifests_when_they_agree`: `rust/netsim-core/tests/simulation_file.rs` (`SimulationSetup::check`, the part of `create` before the Simulation)
 - [ ] `test_the_rest_of_bus_goes_to_every_ecu_under_test_on_its_bus_and_once_to_the_trace`
 - [ ] `test_the_rest_of_bus_leaves_out_every_ecu_under_test`
 - [ ] `test_the_router_forwards_between_ecus_under_test`
