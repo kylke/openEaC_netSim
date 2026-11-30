@@ -1,0 +1,53 @@
+{
+ "exit": 0,
+ "hello_requested": true,
+ "hello_requests": 1,
+ "stderr": [
+  "netsim: door: Bus Channel Body closed",
+  "netsim: door: Bus Channel Body: joined a running ECU: controller 0, protocol version 2",
+  "netsim: door: the manifest has no command: attaching to the running ECU",
+  "netsim: network BODY: oem"
+ ],
+ "stdout": [
+  {
+   "bus": "Body",
+   "data": "0100000000000000",
+   "dir": "rx",
+   "ecu": "Door",
+   "extended": false,
+   "id": 288,
+   "name": "DoorStatus",
+   "physical": {
+    "DoorAngle": 0,
+    "DoorLocked": 0,
+    "DoorOpen": "open",
+    "DoorTemp": 0
+   },
+   "problem": null,
+   "signals": {
+    "DoorAngle": 0,
+    "DoorLocked": 0,
+    "DoorOpen": 1,
+    "DoorTemp": 0
+   },
+   "time_us": 60
+  },
+  {
+   "bus": "Body",
+   "data": "0002",
+   "dir": "rx",
+   "ecu": "Door",
+   "extended": false,
+   "id": 289,
+   "name": "DoorWindow",
+   "physical": {
+    "WindowPos": 512
+   },
+   "problem": null,
+   "signals": {
+    "WindowPos": 512
+   },
+   "time_us": 70
+  }
+ ]
+}

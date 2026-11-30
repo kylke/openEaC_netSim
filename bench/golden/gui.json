@@ -1,0 +1,4768 @@
+{
+ "calls": [
+  {
+   "body": {
+    "error": "missing or wrong token: open the URL netsim gui printed"
+   },
+   "content_type": "application/json",
+   "nosniff": "nosniff",
+   "request": "GET /api/state",
+   "status": 401
+  },
+  {
+   "body": {
+    "error": "unexpected Host"
+   },
+   "content_type": "application/json",
+   "nosniff": "nosniff",
+   "request": "GET /api/state",
+   "status": 403
+  },
+  {
+   "body": {
+    "error": "unexpected Origin"
+   },
+   "content_type": "application/json",
+   "nosniff": "nosniff",
+   "request": "GET /api/state",
+   "status": 403
+  },
+  {
+   "body": {
+    "file": null,
+    "network": null,
+    "problem": "a Simulation needs at least one ECU under test",
+    "running": false,
+    "setup": {
+     "ecus": [],
+     "network": {
+      "file": null,
+      "value": null
+     },
+     "rest_of_bus": true
+    },
+    "simulation": null
+   },
+   "content_type": "application/json",
+   "nosniff": "nosniff",
+   "request": "GET /api/state",
+   "status": 200
+  },
+  {
+   "body": {
+    "error": "<tmp>/nowhere.ecu.json: No such file or directory"
+   },
+   "content_type": "application/json",
+   "nosniff": "nosniff",
+   "request": "POST /api/ecus",
+   "status": 400
+  },
+  {
+   "body": {
+    "error": "manifest must be a non-empty string"
+   },
+   "content_type": "application/json",
+   "nosniff": "nosniff",
+   "request": "POST /api/ecus",
+   "status": 400
+  },
+  {
+   "body": {
+    "file": null,
+    "network": null,
+    "problem": "no network: give one, or ECU Manifests that name one",
+    "running": false,
+    "setup": {
+     "ecus": [
+      {
+       "application": "door",
+       "attach": false,
+       "buses": [
+        "Body"
+       ],
+       "command": null,
+       "ecu": "Door",
+       "index": 0,
+       "manifest": "<tmp>/door.ecu.json",
+       "problem": null
+      }
+     ],
+     "network": {
+      "file": null,
+      "value": null
+     },
+     "rest_of_bus": true
+    },
+    "simulation": null
+   },
+   "content_type": "application/json",
+   "nosniff": "nosniff",
+   "request": "POST /api/ecus",
+   "status": 200
+  },
+  {
+   "body": {
+    "error": "<tmp>/door.ecu.json is already under test"
+   },
+   "content_type": "application/json",
+   "nosniff": "nosniff",
+   "request": "POST /api/ecus",
+   "status": 400
+  },
+  {
+   "body": {
+    "error": "send application/json"
+   },
+   "content_type": "application/json",
+   "nosniff": "nosniff",
+   "request": "POST /api/ecus",
+   "status": 415
+  },
+  {
+   "body": {
+    "error": "send a JSON object"
+   },
+   "content_type": "application/json",
+   "nosniff": "nosniff",
+   "request": "POST /api/ecus",
+   "status": 400
+  },
+  {
+   "body": {
+    "error": "no ECU under test 3"
+   },
+   "content_type": "application/json",
+   "nosniff": "nosniff",
+   "request": "PATCH /api/ecus/3",
+   "status": 400
+  },
+  {
+   "body": {
+    "file": null,
+    "network": {
+     "buses": [
+      "Body"
+     ],
+     "contributors": [
+      "oem",
+      "door-supplier"
+     ],
+     "ecus": [
+      "Door",
+      "Bcm"
+     ],
+     "frames": [
+      {
+       "bus": "Body",
+       "id": 288,
+       "length": 8,
+       "name": "DoorStatus",
+       "sender": "Door"
+      },
+      {
+       "bus": "Body",
+       "id": 289,
+       "length": 2,
+       "name": "DoorWindow",
+       "sender": "Door"
+      },
+      {
+       "bus": "Body",
+       "id": 512,
+       "length": 4,
+       "name": "BcmCommand",
+       "sender": "Bcm"
+      }
+     ],
+     "name": "DOOR",
+     "units": {
+      "DoorTemp": "degC",
+      "VehicleSpeed": "km/h"
+     }
+    },
+    "problem": null,
+    "running": false,
+    "setup": {
+     "ecus": [
+      {
+       "application": "door",
+       "attach": false,
+       "buses": [
+        "Body"
+       ],
+       "command": null,
+       "ecu": "Door",
+       "index": 0,
+       "manifest": "<tmp>/door.ecu.json",
+       "problem": null
+      }
+     ],
+     "network": {
+      "file": "<openEaC>/testbed/networks/door-supplier/door.star",
+      "value": null
+     },
+     "rest_of_bus": true
+    },
+    "simulation": null
+   },
+   "content_type": "application/json",
+   "nosniff": "nosniff",
+   "request": "PUT /api/network",
+   "status": 200
+  },
+  {
+   "body": {
+    "file": null,
+    "network": {
+     "buses": [
+      "Body"
+     ],
+     "contributors": [
+      "oem",
+      "door-supplier"
+     ],
+     "ecus": [
+      "Door",
+      "Bcm"
+     ],
+     "frames": [
+      {
+       "bus": "Body",
+       "id": 288,
+       "length": 8,
+       "name": "DoorStatus",
+       "sender": "Door"
+      },
+      {
+       "bus": "Body",
+       "id": 289,
+       "length": 2,
+       "name": "DoorWindow",
+       "sender": "Door"
+      },
+      {
+       "bus": "Body",
+       "id": 512,
+       "length": 4,
+       "name": "BcmCommand",
+       "sender": "Bcm"
+      }
+     ],
+     "name": "DOOR",
+     "units": {
+      "DoorTemp": "degC",
+      "VehicleSpeed": "km/h"
+     }
+    },
+    "problem": null,
+    "running": false,
+    "setup": {
+     "ecus": [
+      {
+       "application": "door",
+       "attach": false,
+       "buses": [
+        "Body"
+       ],
+       "command": null,
+       "ecu": "Door",
+       "index": 0,
+       "manifest": "<tmp>/door.ecu.json",
+       "problem": null
+      }
+     ],
+     "network": {
+      "file": "<openEaC>/testbed/networks/door-supplier/door.star",
+      "value": null
+     },
+     "rest_of_bus": true
+    },
+    "simulation": null
+   },
+   "content_type": "application/json",
+   "nosniff": "nosniff",
+   "request": "PUT /api/rest-of-bus",
+   "status": 200
+  },
+  {
+   "body": {
+    "error": "give the Simulation file to save to"
+   },
+   "content_type": "application/json",
+   "nosniff": "nosniff",
+   "request": "POST /api/save",
+   "status": 400
+  },
+  {
+   "body": {
+    "file": "<tmp>/door.sim.json",
+    "network": {
+     "buses": [
+      "Body"
+     ],
+     "contributors": [
+      "oem",
+      "door-supplier"
+     ],
+     "ecus": [
+      "Door",
+      "Bcm"
+     ],
+     "frames": [
+      {
+       "bus": "Body",
+       "id": 288,
+       "length": 8,
+       "name": "DoorStatus",
+       "sender": "Door"
+      },
+      {
+       "bus": "Body",
+       "id": 289,
+       "length": 2,
+       "name": "DoorWindow",
+       "sender": "Door"
+      },
+      {
+       "bus": "Body",
+       "id": 512,
+       "length": 4,
+       "name": "BcmCommand",
+       "sender": "Bcm"
+      }
+     ],
+     "name": "DOOR",
+     "units": {
+      "DoorTemp": "degC",
+      "VehicleSpeed": "km/h"
+     }
+    },
+    "problem": null,
+    "running": false,
+    "setup": {
+     "ecus": [
+      {
+       "application": "door",
+       "attach": false,
+       "buses": [
+        "Body"
+       ],
+       "command": null,
+       "ecu": "Door",
+       "index": 0,
+       "manifest": "<tmp>/door.ecu.json",
+       "problem": null
+      }
+     ],
+     "network": {
+      "file": "<openEaC>/testbed/networks/door-supplier/door.star",
+      "value": null
+     },
+     "rest_of_bus": true
+    },
+    "simulation": null
+   },
+   "content_type": "application/json",
+   "nosniff": "nosniff",
+   "request": "POST /api/save",
+   "status": 200
+  },
+  {
+   "body": {
+    "entries": [
+     {
+      "kind": "manifest",
+      "name": "door.ecu.json",
+      "path": "<tmp>/door.ecu.json"
+     },
+     {
+      "kind": "simulation",
+      "name": "door.sim.json",
+      "path": "<tmp>/door.sim.json"
+     }
+    ],
+    "parent": "/tmp",
+    "path": "<tmp>"
+   },
+   "content_type": "application/json",
+   "nosniff": "nosniff",
+   "request": "GET /api/browse?path=<tmp>",
+   "status": 200
+  },
+  {
+   "body": {
+    "error": "no GET /api/nope"
+   },
+   "content_type": "application/json",
+   "nosniff": "nosniff",
+   "request": "GET /api/nope",
+   "status": 404
+  },
+  {
+   "body": {
+    "error": "not allowed"
+   },
+   "content_type": "application/json",
+   "nosniff": "nosniff",
+   "request": "DELETE /index.html",
+   "status": 405
+  },
+  {
+   "body": {
+    "file": "<tmp>/door.sim.json",
+    "network": {
+     "buses": [
+      "Body"
+     ],
+     "contributors": [
+      "oem",
+      "door-supplier"
+     ],
+     "ecus": [
+      "Door",
+      "Bcm"
+     ],
+     "frames": [
+      {
+       "bus": "Body",
+       "id": 288,
+       "length": 8,
+       "name": "DoorStatus",
+       "sender": "Door"
+      },
+      {
+       "bus": "Body",
+       "id": 289,
+       "length": 2,
+       "name": "DoorWindow",
+       "sender": "Door"
+      },
+      {
+       "bus": "Body",
+       "id": 512,
+       "length": 4,
+       "name": "BcmCommand",
+       "sender": "Bcm"
+      }
+     ],
+     "name": "DOOR",
+     "units": {
+      "DoorTemp": "degC",
+      "VehicleSpeed": "km/h"
+     }
+    },
+    "problem": null,
+    "running": true,
+    "setup": {
+     "ecus": [
+      {
+       "application": "door",
+       "attach": false,
+       "buses": [
+        "Body"
+       ],
+       "command": null,
+       "ecu": "Door",
+       "index": 0,
+       "manifest": "<tmp>/door.ecu.json",
+       "problem": null
+      }
+     ],
+     "network": {
+      "file": "<openEaC>/testbed/networks/door-supplier/door.star",
+      "value": null
+     },
+     "rest_of_bus": true
+    },
+    "simulation": "<starting: depends on timing>"
+   },
+   "content_type": "application/json",
+   "nosniff": "nosniff",
+   "request": "POST /api/start",
+   "status": 200
+  },
+  {
+   "body": {
+    "error": "<tmp>/door.ecu.json is already under test"
+   },
+   "content_type": "application/json",
+   "nosniff": "nosniff",
+   "request": "POST /api/ecus",
+   "status": 400
+  },
+  {
+   "body": {
+    "file": "<tmp>/door.sim.json",
+    "network": {
+     "buses": [
+      "Body"
+     ],
+     "contributors": [
+      "oem",
+      "door-supplier"
+     ],
+     "ecus": [
+      "Door",
+      "Bcm"
+     ],
+     "frames": [
+      {
+       "bus": "Body",
+       "id": 288,
+       "length": 8,
+       "name": "DoorStatus",
+       "sender": "Door"
+      },
+      {
+       "bus": "Body",
+       "id": 289,
+       "length": 2,
+       "name": "DoorWindow",
+       "sender": "Door"
+      },
+      {
+       "bus": "Body",
+       "id": 512,
+       "length": 4,
+       "name": "BcmCommand",
+       "sender": "Bcm"
+      }
+     ],
+     "name": "DOOR",
+     "units": {
+      "DoorTemp": "degC",
+      "VehicleSpeed": "km/h"
+     }
+    },
+    "problem": null,
+    "running": false,
+    "setup": {
+     "ecus": [
+      {
+       "application": "door",
+       "attach": false,
+       "buses": [
+        "Body"
+       ],
+       "command": null,
+       "ecu": "Door",
+       "index": 0,
+       "manifest": "<tmp>/door.ecu.json",
+       "problem": null
+      }
+     ],
+     "network": {
+      "file": "<openEaC>/testbed/networks/door-supplier/door.star",
+      "value": null
+     },
+     "rest_of_bus": true
+    },
+    "simulation": {
+     "ecus": [
+      {
+       "application": "door",
+       "attach": true,
+       "buses": [
+        "Body"
+       ],
+       "ecu": "Door",
+       "ended_mid_run": true,
+       "failure": null,
+       "frames_sent_by": null,
+       "manifest": "<tmp>/door.ecu.json",
+       "reason": "Bus Channel Body closed",
+       "state": "closed"
+      }
+     ],
+     "network": {
+      "buses": [
+       "Body"
+      ],
+      "contributors": [
+       "oem",
+       "door-supplier"
+      ],
+      "name": "DOOR"
+     },
+     "rest_of_bus": true,
+     "state": "stopped"
+    }
+   },
+   "content_type": "application/json",
+   "nosniff": "nosniff",
+   "request": "POST /api/stop",
+   "status": 200
+  }
+ ],
+ "events_other": [
+  {
+   "type": "state"
+  },
+  {
+   "type": "reset"
+  },
+  {
+   "state": "starting",
+   "type": "simulation"
+  },
+  {
+   "type": "state"
+  },
+  {
+   "application": "door",
+   "attach": true,
+   "buses": [
+    "Body"
+   ],
+   "ecu": "Door",
+   "ended_mid_run": false,
+   "failure": null,
+   "frames_sent_by": null,
+   "manifest": "<tmp>/door.ecu.json",
+   "reason": null,
+   "state": "stopped",
+   "type": "ecu"
+  },
+  {
+   "type": "state"
+  },
+  {
+   "application": "door",
+   "attach": true,
+   "buses": [
+    "Body"
+   ],
+   "ecu": "Door",
+   "ended_mid_run": false,
+   "failure": null,
+   "frames_sent_by": null,
+   "manifest": "<tmp>/door.ecu.json",
+   "reason": null,
+   "state": "starting",
+   "type": "ecu"
+  },
+  {
+   "type": "state"
+  },
+  {
+   "application": "door",
+   "text": "door: the manifest has no command: attaching to the running ECU",
+   "type": "note"
+  },
+  {
+   "application": "door",
+   "text": "door: Bus Channel Body: controller 0, protocol version 2",
+   "type": "note"
+  },
+  {
+   "application": "door",
+   "attach": true,
+   "buses": [
+    "Body"
+   ],
+   "ecu": "Door",
+   "ended_mid_run": false,
+   "failure": null,
+   "frames_sent_by": "ecu",
+   "manifest": "<tmp>/door.ecu.json",
+   "reason": null,
+   "state": "running",
+   "type": "ecu"
+  },
+  {
+   "type": "state"
+  },
+  {
+   "state": "running",
+   "type": "simulation"
+  },
+  {
+   "type": "state"
+  },
+  {
+   "application": "door",
+   "text": "door: Bus Channel Body closed",
+   "type": "note"
+  },
+  {
+   "application": "door",
+   "attach": true,
+   "buses": [
+    "Body"
+   ],
+   "ecu": "Door",
+   "ended_mid_run": true,
+   "failure": null,
+   "frames_sent_by": null,
+   "manifest": "<tmp>/door.ecu.json",
+   "reason": "Bus Channel Body closed",
+   "state": "closed",
+   "type": "ecu"
+  },
+  {
+   "type": "state"
+  },
+  {
+   "state": "stopping",
+   "type": "simulation"
+  },
+  {
+   "type": "state"
+  },
+  {
+   "state": "stopped",
+   "type": "simulation"
+  }
+ ],
+ "events_trace": {
+  "rx_by_ecu": {
+   "Door": [
+    {
+     "bus": "Body",
+     "data": "e341",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 256,
+      "DoorLocked": 1,
+      "DoorOpen": "open",
+      "DoorTemp": 0
+     },
+     "problem": "length 2, expected 8",
+     "signals": {
+      "DoorAngle": 256,
+      "DoorLocked": 1,
+      "DoorOpen": 1,
+      "DoorTemp": 0
+     },
+     "time_us": 5974
+    },
+    {
+     "bus": "Body",
+     "data": "88f270ab78e7a229",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 648
+     },
+     "problem": "length 8, expected 2",
+     "signals": {
+      "WindowPos": 648
+     },
+     "time_us": 15142
+    },
+    {
+     "bus": "Body",
+     "data": "fa0662c6209ab4fe",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 1634,
+      "DoorLocked": 1,
+      "DoorOpen": "closed",
+      "DoorTemp": -58
+     },
+     "problem": null,
+     "signals": {
+      "DoorAngle": 1634,
+      "DoorLocked": 1,
+      "DoorOpen": 0,
+      "DoorTemp": -58
+     },
+     "time_us": 16631
+    },
+    {
+     "bus": "Body",
+     "data": "1a93",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 768,
+      "DoorLocked": 1,
+      "DoorOpen": "closed",
+      "DoorTemp": 0
+     },
+     "problem": "length 2, expected 8",
+     "signals": {
+      "DoorAngle": 768,
+      "DoorLocked": 1,
+      "DoorOpen": 0,
+      "DoorTemp": 0
+     },
+     "time_us": 21698
+    },
+    {
+     "bus": "Body",
+     "data": "e985",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 489
+     },
+     "problem": null,
+     "signals": {
+      "WindowPos": 489
+     },
+     "time_us": 27495
+    },
+    {
+     "bus": "Body",
+     "data": "884b",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 904
+     },
+     "problem": null,
+     "signals": {
+      "WindowPos": 904
+     },
+     "time_us": 30451
+    },
+    {
+     "bus": "Body",
+     "data": "0964e80db4081f20",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 9
+     },
+     "problem": "length 8, expected 2",
+     "signals": {
+      "WindowPos": 9
+     },
+     "time_us": 39250
+    },
+    {
+     "bus": "Body",
+     "data": "3d6b",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 829
+     },
+     "problem": null,
+     "signals": {
+      "WindowPos": 829
+     },
+     "time_us": 48516
+    },
+    {
+     "bus": "Body",
+     "data": "07ee",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 3584,
+      "DoorLocked": 1,
+      "DoorOpen": "open",
+      "DoorTemp": 0
+     },
+     "problem": "length 2, expected 8",
+     "signals": {
+      "DoorAngle": 3584,
+      "DoorLocked": 1,
+      "DoorOpen": 1,
+      "DoorTemp": 0
+     },
+     "time_us": 57187
+    },
+    {
+     "bus": "Body",
+     "data": "8aa8b3de6cd31230",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 138
+     },
+     "problem": "length 8, expected 2",
+     "signals": {
+      "WindowPos": 138
+     },
+     "time_us": 62894
+    },
+    {
+     "bus": "Body",
+     "data": "8025",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 1280,
+      "DoorLocked": 0,
+      "DoorOpen": "closed",
+      "DoorTemp": 0
+     },
+     "problem": "length 2, expected 8",
+     "signals": {
+      "DoorAngle": 1280,
+      "DoorLocked": 0,
+      "DoorOpen": 0,
+      "DoorTemp": 0
+     },
+     "time_us": 65518
+    },
+    {
+     "bus": "Body",
+     "data": "07f3",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 775
+     },
+     "problem": null,
+     "signals": {
+      "WindowPos": 775
+     },
+     "time_us": 67345
+    },
+    {
+     "bus": "Body",
+     "data": "8d1c",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 141
+     },
+     "problem": null,
+     "signals": {
+      "WindowPos": 141
+     },
+     "time_us": 73399
+    },
+    {
+     "bus": "Body",
+     "data": "d52004698743c770",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 213
+     },
+     "problem": "length 8, expected 2",
+     "signals": {
+      "WindowPos": 213
+     },
+     "time_us": 76579
+    },
+    {
+     "bus": "Body",
+     "data": "4a90",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 0,
+      "DoorLocked": 1,
+      "DoorOpen": "closed",
+      "DoorTemp": 0
+     },
+     "problem": "length 2, expected 8",
+     "signals": {
+      "DoorAngle": 0,
+      "DoorLocked": 1,
+      "DoorOpen": 0,
+      "DoorTemp": 0
+     },
+     "time_us": 85221
+    },
+    {
+     "bus": "Body",
+     "data": "1222e1e369d5c1e9",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 530
+     },
+     "problem": "length 8, expected 2",
+     "signals": {
+      "WindowPos": 530
+     },
+     "time_us": 91409
+    },
+    {
+     "bus": "Body",
+     "data": "1465",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 276
+     },
+     "problem": null,
+     "signals": {
+      "WindowPos": 276
+     },
+     "time_us": 96569
+    },
+    {
+     "bus": "Body",
+     "data": "d4ec8a3ed8898012",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 212
+     },
+     "problem": "length 8, expected 2",
+     "signals": {
+      "WindowPos": 212
+     },
+     "time_us": 106303
+    },
+    {
+     "bus": "Body",
+     "data": "d70c",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 3072,
+      "DoorLocked": 1,
+      "DoorOpen": "open",
+      "DoorTemp": 0
+     },
+     "problem": "length 2, expected 8",
+     "signals": {
+      "DoorAngle": 3072,
+      "DoorLocked": 1,
+      "DoorOpen": 1,
+      "DoorTemp": 0
+     },
+     "time_us": 109919
+    },
+    {
+     "bus": "Body",
+     "data": "1eea7cc0ecea7b2b",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 542
+     },
+     "problem": "length 8, expected 2",
+     "signals": {
+      "WindowPos": 542
+     },
+     "time_us": 118667
+    },
+    {
+     "bus": "Body",
+     "data": "4d7c037a4cb5a415",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 77
+     },
+     "problem": "length 8, expected 2",
+     "signals": {
+      "WindowPos": 77
+     },
+     "time_us": 125422
+    },
+    {
+     "bus": "Body",
+     "data": "18a3cd959617fdbd",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 973,
+      "DoorLocked": 0,
+      "DoorOpen": "closed",
+      "DoorTemp": -107
+     },
+     "problem": null,
+     "signals": {
+      "DoorAngle": 973,
+      "DoorLocked": 0,
+      "DoorOpen": 0,
+      "DoorTemp": -107
+     },
+     "time_us": 134789
+    },
+    {
+     "bus": "Body",
+     "data": "d65d",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 3328,
+      "DoorLocked": 1,
+      "DoorOpen": "closed",
+      "DoorTemp": 0
+     },
+     "problem": "length 2, expected 8",
+     "signals": {
+      "DoorAngle": 3328,
+      "DoorLocked": 1,
+      "DoorOpen": 0,
+      "DoorTemp": 0
+     },
+     "time_us": 137808
+    },
+    {
+     "bus": "Body",
+     "data": "e61cef20fce78d2a",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 230
+     },
+     "problem": "length 8, expected 2",
+     "signals": {
+      "WindowPos": 230
+     },
+     "time_us": 144128
+    },
+    {
+     "bus": "Body",
+     "data": "737de6d332aa9eca",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 3558,
+      "DoorLocked": 1,
+      "DoorOpen": "open",
+      "DoorTemp": -45
+     },
+     "problem": null,
+     "signals": {
+      "DoorAngle": 3558,
+      "DoorLocked": 1,
+      "DoorOpen": 1,
+      "DoorTemp": -45
+     },
+     "time_us": 149031
+    },
+    {
+     "bus": "Body",
+     "data": "288933464ac7ef1e",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 296
+     },
+     "problem": "length 8, expected 2",
+     "signals": {
+      "WindowPos": 296
+     },
+     "time_us": 154461
+    },
+    {
+     "bus": "Body",
+     "data": "764b53f89aab571e",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 2899,
+      "DoorLocked": 1,
+      "DoorOpen": "closed",
+      "DoorTemp": -8
+     },
+     "problem": null,
+     "signals": {
+      "DoorAngle": 2899,
+      "DoorLocked": 1,
+      "DoorOpen": 0,
+      "DoorTemp": -8
+     },
+     "time_us": 160871
+    },
+    {
+     "bus": "Body",
+     "data": "88ae722fde0f21f6",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 3698,
+      "DoorLocked": 0,
+      "DoorOpen": "closed",
+      "DoorTemp": 47
+     },
+     "problem": null,
+     "signals": {
+      "DoorAngle": 3698,
+      "DoorLocked": 0,
+      "DoorOpen": 0,
+      "DoorTemp": 47
+     },
+     "time_us": 167349
+    },
+    {
+     "bus": "Body",
+     "data": "2b33",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 811
+     },
+     "problem": null,
+     "signals": {
+      "WindowPos": 811
+     },
+     "time_us": 175940
+    },
+    {
+     "bus": "Body",
+     "data": "1cbd",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 284
+     },
+     "problem": null,
+     "signals": {
+      "WindowPos": 284
+     },
+     "time_us": 182558
+    },
+    {
+     "bus": "Body",
+     "data": "c75e6394982c52ce",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 3683,
+      "DoorLocked": 1,
+      "DoorOpen": "open",
+      "DoorTemp": -108
+     },
+     "problem": null,
+     "signals": {
+      "DoorAngle": 3683,
+      "DoorLocked": 1,
+      "DoorOpen": 1,
+      "DoorTemp": -108
+     },
+     "time_us": 187191
+    },
+    {
+     "bus": "Body",
+     "data": "801e",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 3584,
+      "DoorLocked": 0,
+      "DoorOpen": "closed",
+      "DoorTemp": 0
+     },
+     "problem": "length 2, expected 8",
+     "signals": {
+      "DoorAngle": 3584,
+      "DoorLocked": 0,
+      "DoorOpen": 0,
+      "DoorTemp": 0
+     },
+     "time_us": 194648
+    },
+    {
+     "bus": "Body",
+     "data": "df8887d4681da9be",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 2183,
+      "DoorLocked": 1,
+      "DoorOpen": "open",
+      "DoorTemp": -44
+     },
+     "problem": null,
+     "signals": {
+      "DoorAngle": 2183,
+      "DoorLocked": 1,
+      "DoorOpen": 1,
+      "DoorTemp": -44
+     },
+     "time_us": 197707
+    },
+    {
+     "bus": "Body",
+     "data": "7c60247a81adf07d",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 124
+     },
+     "problem": "length 8, expected 2",
+     "signals": {
+      "WindowPos": 124
+     },
+     "time_us": 200932
+    },
+    {
+     "bus": "Body",
+     "data": "0b61a1122e689829",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 267
+     },
+     "problem": "length 8, expected 2",
+     "signals": {
+      "WindowPos": 267
+     },
+     "time_us": 210170
+    },
+    {
+     "bus": "Body",
+     "data": "e333",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 768,
+      "DoorLocked": 1,
+      "DoorOpen": "open",
+      "DoorTemp": 0
+     },
+     "problem": "length 2, expected 8",
+     "signals": {
+      "DoorAngle": 768,
+      "DoorLocked": 1,
+      "DoorOpen": 1,
+      "DoorTemp": 0
+     },
+     "time_us": 214927
+    },
+    {
+     "bus": "Body",
+     "data": "02a2dbdf8209928e",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 514
+     },
+     "problem": "length 8, expected 2",
+     "signals": {
+      "WindowPos": 514
+     },
+     "time_us": 220608
+    },
+    {
+     "bus": "Body",
+     "data": "0285",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 1280,
+      "DoorLocked": 1,
+      "DoorOpen": "closed",
+      "DoorTemp": 0
+     },
+     "problem": "length 2, expected 8",
+     "signals": {
+      "DoorAngle": 1280,
+      "DoorLocked": 1,
+      "DoorOpen": 0,
+      "DoorTemp": 0
+     },
+     "time_us": 228933
+    },
+    {
+     "bus": "Body",
+     "data": "94ff3e72fd57ce91",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 916
+     },
+     "problem": "length 8, expected 2",
+     "signals": {
+      "WindowPos": 916
+     },
+     "time_us": 233747
+    },
+    {
+     "bus": "Body",
+     "data": "0b0f",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 779
+     },
+     "problem": null,
+     "signals": {
+      "WindowPos": 779
+     },
+     "time_us": 239125
+    },
+    {
+     "bus": "Body",
+     "data": "3b53",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 827
+     },
+     "problem": null,
+     "signals": {
+      "WindowPos": 827
+     },
+     "time_us": 242481
+    },
+    {
+     "bus": "Body",
+     "data": "bdbe",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 3584,
+      "DoorLocked": 0,
+      "DoorOpen": "open",
+      "DoorTemp": 0
+     },
+     "problem": "length 2, expected 8",
+     "signals": {
+      "DoorAngle": 3584,
+      "DoorLocked": 0,
+      "DoorOpen": 1,
+      "DoorTemp": 0
+     },
+     "time_us": 247814
+    },
+    {
+     "bus": "Body",
+     "data": "1115",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 1280,
+      "DoorLocked": 0,
+      "DoorOpen": "open",
+      "DoorTemp": 0
+     },
+     "problem": "length 2, expected 8",
+     "signals": {
+      "DoorAngle": 1280,
+      "DoorLocked": 0,
+      "DoorOpen": 1,
+      "DoorTemp": 0
+     },
+     "time_us": 252900
+    },
+    {
+     "bus": "Body",
+     "data": "fc1f",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 3840,
+      "DoorLocked": 0,
+      "DoorOpen": "closed",
+      "DoorTemp": 0
+     },
+     "problem": "length 2, expected 8",
+     "signals": {
+      "DoorAngle": 3840,
+      "DoorLocked": 0,
+      "DoorOpen": 0,
+      "DoorTemp": 0
+     },
+     "time_us": 256330
+    },
+    {
+     "bus": "Body",
+     "data": "5cc7cee607953fba",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 860
+     },
+     "problem": "length 8, expected 2",
+     "signals": {
+      "WindowPos": 860
+     },
+     "time_us": 258084
+    },
+    {
+     "bus": "Body",
+     "data": "3d80",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 61
+     },
+     "problem": null,
+     "signals": {
+      "WindowPos": 61
+     },
+     "time_us": 267706
+    },
+    {
+     "bus": "Body",
+     "data": "6cbcf8f5b4e976cd",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 3320,
+      "DoorLocked": 0,
+      "DoorOpen": "closed",
+      "DoorTemp": -11
+     },
+     "problem": null,
+     "signals": {
+      "DoorAngle": 3320,
+      "DoorLocked": 0,
+      "DoorOpen": 0,
+      "DoorTemp": -11
+     },
+     "time_us": 274009
+    },
+    {
+     "bus": "Body",
+     "data": "32edd218cfa0824f",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 3538,
+      "DoorLocked": 1,
+      "DoorOpen": "closed",
+      "DoorTemp": 24
+     },
+     "problem": null,
+     "signals": {
+      "DoorAngle": 3538,
+      "DoorLocked": 1,
+      "DoorOpen": 0,
+      "DoorTemp": 24
+     },
+     "time_us": 276857
+    },
+    {
+     "bus": "Body",
+     "data": "01173292d707ab9b",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 769
+     },
+     "problem": "length 8, expected 2",
+     "signals": {
+      "WindowPos": 769
+     },
+     "time_us": 285249
+    },
+    {
+     "bus": "Body",
+     "data": "5ee20d8c5525dcff",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 606
+     },
+     "problem": "length 8, expected 2",
+     "signals": {
+      "WindowPos": 606
+     },
+     "time_us": 289989
+    },
+    {
+     "bus": "Body",
+     "data": "c0e78cbbdb0aa324",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 960
+     },
+     "problem": "length 8, expected 2",
+     "signals": {
+      "WindowPos": 960
+     },
+     "time_us": 297547
+    },
+    {
+     "bus": "Body",
+     "data": "c6a1",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 256,
+      "DoorLocked": 1,
+      "DoorOpen": "closed",
+      "DoorTemp": 0
+     },
+     "problem": "length 2, expected 8",
+     "signals": {
+      "DoorAngle": 256,
+      "DoorLocked": 1,
+      "DoorOpen": 0,
+      "DoorTemp": 0
+     },
+     "time_us": 303735
+    },
+    {
+     "bus": "Body",
+     "data": "eb29",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 2304,
+      "DoorLocked": 1,
+      "DoorOpen": "open",
+      "DoorTemp": 0
+     },
+     "problem": "length 2, expected 8",
+     "signals": {
+      "DoorAngle": 2304,
+      "DoorLocked": 1,
+      "DoorOpen": 1,
+      "DoorTemp": 0
+     },
+     "time_us": 305209
+    },
+    {
+     "bus": "Body",
+     "data": "5fc8e83ee305bd96",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 95
+     },
+     "problem": "length 8, expected 2",
+     "signals": {
+      "WindowPos": 95
+     },
+     "time_us": 313347
+    },
+    {
+     "bus": "Body",
+     "data": "65d1",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 256,
+      "DoorLocked": 0,
+      "DoorOpen": "open",
+      "DoorTemp": 0
+     },
+     "problem": "length 2, expected 8",
+     "signals": {
+      "DoorAngle": 256,
+      "DoorLocked": 0,
+      "DoorOpen": 1,
+      "DoorTemp": 0
+     },
+     "time_us": 320034
+    },
+    {
+     "bus": "Body",
+     "data": "3cb3",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 768,
+      "DoorLocked": 0,
+      "DoorOpen": "closed",
+      "DoorTemp": 0
+     },
+     "problem": "length 2, expected 8",
+     "signals": {
+      "DoorAngle": 768,
+      "DoorLocked": 0,
+      "DoorOpen": 0,
+      "DoorTemp": 0
+     },
+     "time_us": 325513
+    },
+    {
+     "bus": "Body",
+     "data": "d09b",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 976
+     },
+     "problem": null,
+     "signals": {
+      "WindowPos": 976
+     },
+     "time_us": 335257
+    },
+    {
+     "bus": "Body",
+     "data": "6a47",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 1792,
+      "DoorLocked": 1,
+      "DoorOpen": "closed",
+      "DoorTemp": 0
+     },
+     "problem": "length 2, expected 8",
+     "signals": {
+      "DoorAngle": 1792,
+      "DoorLocked": 1,
+      "DoorOpen": 0,
+      "DoorTemp": 0
+     },
+     "time_us": 341427
+    },
+    {
+     "bus": "Body",
+     "data": "ca6e",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 714
+     },
+     "problem": null,
+     "signals": {
+      "WindowPos": 714
+     },
+     "time_us": 345604
+    },
+    {
+     "bus": "Body",
+     "data": "b0a6a6d444071cf5",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 1702,
+      "DoorLocked": 0,
+      "DoorOpen": "closed",
+      "DoorTemp": -44
+     },
+     "problem": null,
+     "signals": {
+      "DoorAngle": 1702,
+      "DoorLocked": 0,
+      "DoorOpen": 0,
+      "DoorTemp": -44
+     },
+     "time_us": 352698
+    },
+    {
+     "bus": "Body",
+     "data": "dbb8",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 2048,
+      "DoorLocked": 1,
+      "DoorOpen": "open",
+      "DoorTemp": 0
+     },
+     "problem": "length 2, expected 8",
+     "signals": {
+      "DoorAngle": 2048,
+      "DoorLocked": 1,
+      "DoorOpen": 1,
+      "DoorTemp": 0
+     },
+     "time_us": 357080
+    },
+    {
+     "bus": "Body",
+     "data": "654f77730a05142b",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 869
+     },
+     "problem": "length 8, expected 2",
+     "signals": {
+      "WindowPos": 869
+     },
+     "time_us": 359465
+    },
+    {
+     "bus": "Body",
+     "data": "864c567dc93e1e7e",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 3158,
+      "DoorLocked": 1,
+      "DoorOpen": "closed",
+      "DoorTemp": 125
+     },
+     "problem": null,
+     "signals": {
+      "DoorAngle": 3158,
+      "DoorLocked": 1,
+      "DoorOpen": 0,
+      "DoorTemp": 125
+     },
+     "time_us": 362495
+    },
+    {
+     "bus": "Body",
+     "data": "63d9",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 2304,
+      "DoorLocked": 1,
+      "DoorOpen": "open",
+      "DoorTemp": 0
+     },
+     "problem": "length 2, expected 8",
+     "signals": {
+      "DoorAngle": 2304,
+      "DoorLocked": 1,
+      "DoorOpen": 1,
+      "DoorTemp": 0
+     },
+     "time_us": 370460
+    },
+    {
+     "bus": "Body",
+     "data": "a5909e13c9f584da",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 158,
+      "DoorLocked": 0,
+      "DoorOpen": "open",
+      "DoorTemp": 19
+     },
+     "problem": null,
+     "signals": {
+      "DoorAngle": 158,
+      "DoorLocked": 0,
+      "DoorOpen": 1,
+      "DoorTemp": 19
+     },
+     "time_us": 377521
+    },
+    {
+     "bus": "Body",
+     "data": "eb13",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 1003
+     },
+     "problem": null,
+     "signals": {
+      "WindowPos": 1003
+     },
+     "time_us": 385501
+    },
+    {
+     "bus": "Body",
+     "data": "8d0f",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 909
+     },
+     "problem": null,
+     "signals": {
+      "WindowPos": 909
+     },
+     "time_us": 389739
+    },
+    {
+     "bus": "Body",
+     "data": "7b36",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 1536,
+      "DoorLocked": 1,
+      "DoorOpen": "open",
+      "DoorTemp": 0
+     },
+     "problem": "length 2, expected 8",
+     "signals": {
+      "DoorAngle": 1536,
+      "DoorLocked": 1,
+      "DoorOpen": 1,
+      "DoorTemp": 0
+     },
+     "time_us": 397113
+    },
+    {
+     "bus": "Body",
+     "data": "53dc",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 3072,
+      "DoorLocked": 1,
+      "DoorOpen": "open",
+      "DoorTemp": 0
+     },
+     "problem": "length 2, expected 8",
+     "signals": {
+      "DoorAngle": 3072,
+      "DoorLocked": 1,
+      "DoorOpen": 1,
+      "DoorTemp": 0
+     },
+     "time_us": 403138
+    },
+    {
+     "bus": "Body",
+     "data": "3802",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 568
+     },
+     "problem": null,
+     "signals": {
+      "WindowPos": 568
+     },
+     "time_us": 410374
+    },
+    {
+     "bus": "Body",
+     "data": "f11a",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 2560,
+      "DoorLocked": 0,
+      "DoorOpen": "open",
+      "DoorTemp": 0
+     },
+     "problem": "length 2, expected 8",
+     "signals": {
+      "DoorAngle": 2560,
+      "DoorLocked": 0,
+      "DoorOpen": 1,
+      "DoorTemp": 0
+     },
+     "time_us": 417003
+    },
+    {
+     "bus": "Body",
+     "data": "500a",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 592
+     },
+     "problem": null,
+     "signals": {
+      "WindowPos": 592
+     },
+     "time_us": 420709
+    },
+    {
+     "bus": "Body",
+     "data": "8769",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 2304,
+      "DoorLocked": 1,
+      "DoorOpen": "open",
+      "DoorTemp": 0
+     },
+     "problem": "length 2, expected 8",
+     "signals": {
+      "DoorAngle": 2304,
+      "DoorLocked": 1,
+      "DoorOpen": 1,
+      "DoorTemp": 0
+     },
+     "time_us": 427593
+    },
+    {
+     "bus": "Body",
+     "data": "da2a",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 2560,
+      "DoorLocked": 1,
+      "DoorOpen": "closed",
+      "DoorTemp": 0
+     },
+     "problem": "length 2, expected 8",
+     "signals": {
+      "DoorAngle": 2560,
+      "DoorLocked": 1,
+      "DoorOpen": 0,
+      "DoorTemp": 0
+     },
+     "time_us": 437260
+    },
+    {
+     "bus": "Body",
+     "data": "8b3be68211f3387a",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 907
+     },
+     "problem": "length 8, expected 2",
+     "signals": {
+      "WindowPos": 907
+     },
+     "time_us": 442233
+    },
+    {
+     "bus": "Body",
+     "data": "6a6695aa2acfbd0a",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 618
+     },
+     "problem": "length 8, expected 2",
+     "signals": {
+      "WindowPos": 618
+     },
+     "time_us": 446918
+    },
+    {
+     "bus": "Body",
+     "data": "d28cf3f7f2e58de8",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 3315,
+      "DoorLocked": 1,
+      "DoorOpen": "closed",
+      "DoorTemp": -9
+     },
+     "problem": null,
+     "signals": {
+      "DoorAngle": 3315,
+      "DoorLocked": 1,
+      "DoorOpen": 0,
+      "DoorTemp": -9
+     },
+     "time_us": 452304
+    },
+    {
+     "bus": "Body",
+     "data": "03ec",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 3
+     },
+     "problem": null,
+     "signals": {
+      "WindowPos": 3
+     },
+     "time_us": 454966
+    },
+    {
+     "bus": "Body",
+     "data": "d586ddd0358b0a00",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 725
+     },
+     "problem": "length 8, expected 2",
+     "signals": {
+      "WindowPos": 725
+     },
+     "time_us": 464941
+    },
+    {
+     "bus": "Body",
+     "data": "24e5",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 292
+     },
+     "problem": null,
+     "signals": {
+      "WindowPos": 292
+     },
+     "time_us": 470370
+    },
+    {
+     "bus": "Body",
+     "data": "ea31e940a44397a4",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 489,
+      "DoorLocked": 1,
+      "DoorOpen": "closed",
+      "DoorTemp": 64
+     },
+     "problem": null,
+     "signals": {
+      "DoorAngle": 489,
+      "DoorLocked": 1,
+      "DoorOpen": 0,
+      "DoorTemp": 64
+     },
+     "time_us": 472646
+    },
+    {
+     "bus": "Body",
+     "data": "8f6e",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 3584,
+      "DoorLocked": 1,
+      "DoorOpen": "open",
+      "DoorTemp": 0
+     },
+     "problem": "length 2, expected 8",
+     "signals": {
+      "DoorAngle": 3584,
+      "DoorLocked": 1,
+      "DoorOpen": 1,
+      "DoorTemp": 0
+     },
+     "time_us": 474090
+    },
+    {
+     "bus": "Body",
+     "data": "fa61",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 256,
+      "DoorLocked": 1,
+      "DoorOpen": "closed",
+      "DoorTemp": 0
+     },
+     "problem": "length 2, expected 8",
+     "signals": {
+      "DoorAngle": 256,
+      "DoorLocked": 1,
+      "DoorOpen": 0,
+      "DoorTemp": 0
+     },
+     "time_us": 481898
+    },
+    {
+     "bus": "Body",
+     "data": "5a53",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 858
+     },
+     "problem": null,
+     "signals": {
+      "WindowPos": 858
+     },
+     "time_us": 491868
+    },
+    {
+     "bus": "Body",
+     "data": "e2562aa0a9331298",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 738
+     },
+     "problem": "length 8, expected 2",
+     "signals": {
+      "WindowPos": 738
+     },
+     "time_us": 498318
+    },
+    {
+     "bus": "Body",
+     "data": "221c53720bc7cae5",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 3155,
+      "DoorLocked": 1,
+      "DoorOpen": "closed",
+      "DoorTemp": 114
+     },
+     "problem": null,
+     "signals": {
+      "DoorAngle": 3155,
+      "DoorLocked": 1,
+      "DoorOpen": 0,
+      "DoorTemp": 114
+     },
+     "time_us": 505163
+    },
+    {
+     "bus": "Body",
+     "data": "6d1c",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 109
+     },
+     "problem": null,
+     "signals": {
+      "WindowPos": 109
+     },
+     "time_us": 506656
+    },
+    {
+     "bus": "Body",
+     "data": "b8cd",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 440
+     },
+     "problem": null,
+     "signals": {
+      "WindowPos": 440
+     },
+     "time_us": 510114
+    },
+    {
+     "bus": "Body",
+     "data": "6725",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 359
+     },
+     "problem": null,
+     "signals": {
+      "WindowPos": 359
+     },
+     "time_us": 518520
+    },
+    {
+     "bus": "Body",
+     "data": "7457",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 1792,
+      "DoorLocked": 0,
+      "DoorOpen": "closed",
+      "DoorTemp": 0
+     },
+     "problem": "length 2, expected 8",
+     "signals": {
+      "DoorAngle": 1792,
+      "DoorLocked": 0,
+      "DoorOpen": 0,
+      "DoorTemp": 0
+     },
+     "time_us": 524953
+    },
+    {
+     "bus": "Body",
+     "data": "cccb",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 972
+     },
+     "problem": null,
+     "signals": {
+      "WindowPos": 972
+     },
+     "time_us": 528212
+    },
+    {
+     "bus": "Body",
+     "data": "f51c",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 3072,
+      "DoorLocked": 0,
+      "DoorOpen": "open",
+      "DoorTemp": 0
+     },
+     "problem": "length 2, expected 8",
+     "signals": {
+      "DoorAngle": 3072,
+      "DoorLocked": 0,
+      "DoorOpen": 1,
+      "DoorTemp": 0
+     },
+     "time_us": 530534
+    },
+    {
+     "bus": "Body",
+     "data": "0224",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 1024,
+      "DoorLocked": 1,
+      "DoorOpen": "closed",
+      "DoorTemp": 0
+     },
+     "problem": "length 2, expected 8",
+     "signals": {
+      "DoorAngle": 1024,
+      "DoorLocked": 1,
+      "DoorOpen": 0,
+      "DoorTemp": 0
+     },
+     "time_us": 533851
+    },
+    {
+     "bus": "Body",
+     "data": "b98b",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 953
+     },
+     "problem": null,
+     "signals": {
+      "WindowPos": 953
+     },
+     "time_us": 543556
+    },
+    {
+     "bus": "Body",
+     "data": "1c5c",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 3072,
+      "DoorLocked": 0,
+      "DoorOpen": "closed",
+      "DoorTemp": 0
+     },
+     "problem": "length 2, expected 8",
+     "signals": {
+      "DoorAngle": 3072,
+      "DoorLocked": 0,
+      "DoorOpen": 0,
+      "DoorTemp": 0
+     },
+     "time_us": 550034
+    },
+    {
+     "bus": "Body",
+     "data": "0401",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 260
+     },
+     "problem": null,
+     "signals": {
+      "WindowPos": 260
+     },
+     "time_us": 556818
+    },
+    {
+     "bus": "Body",
+     "data": "b2c721b79fccd04b",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 1825,
+      "DoorLocked": 1,
+      "DoorOpen": "closed",
+      "DoorTemp": -73
+     },
+     "problem": null,
+     "signals": {
+      "DoorAngle": 1825,
+      "DoorLocked": 1,
+      "DoorOpen": 0,
+      "DoorTemp": -73
+     },
+     "time_us": 565894
+    },
+    {
+     "bus": "Body",
+     "data": "78f3b49e290c495d",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 288,
+     "name": "DoorStatus",
+     "physical": {
+      "DoorAngle": 948,
+      "DoorLocked": 0,
+      "DoorOpen": "closed",
+      "DoorTemp": -98
+     },
+     "problem": null,
+     "signals": {
+      "DoorAngle": 948,
+      "DoorLocked": 0,
+      "DoorOpen": 0,
+      "DoorTemp": -98
+     },
+     "time_us": 567055
+    },
+    {
+     "bus": "Body",
+     "data": "2ade",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 554
+     },
+     "problem": null,
+     "signals": {
+      "WindowPos": 554
+     },
+     "time_us": 573980
+    },
+    {
+     "bus": "Body",
+     "data": "825e",
+     "dir": "rx",
+     "ecu": "Door",
+     "extended": false,
+     "id": 289,
+     "name": "DoorWindow",
+     "physical": {
+      "WindowPos": 642
+     },
+     "problem": null,
+     "signals": {
+      "WindowPos": 642
+     },
+     "time_us": 575246
+    }
+   ]
+  },
+  "tx_first": [
+   {
+    "bus": "Body",
+    "data": "00000000",
+    "dir": "tx",
+    "ecu": null,
+    "extended": false,
+    "id": 512,
+    "name": "BcmCommand",
+    "physical": {
+     "LockRequest": 0,
+     "VehicleSpeed": 0.0
+    },
+    "problem": null,
+    "signals": {
+     "LockRequest": 0,
+     "VehicleSpeed": 0
+    },
+    "time_us": null
+   }
+  ]
+ },
+ "exit": 0,
+ "export": {
+  "body": {
+   "rx_by_ecu": {
+    "Door": [
+     {
+      "bus": "Body",
+      "data": "e341",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 256,
+       "DoorLocked": 1,
+       "DoorOpen": "open",
+       "DoorTemp": 0
+      },
+      "problem": "length 2, expected 8",
+      "signals": {
+       "DoorAngle": 256,
+       "DoorLocked": 1,
+       "DoorOpen": 1,
+       "DoorTemp": 0
+      },
+      "time_us": 5974
+     },
+     {
+      "bus": "Body",
+      "data": "88f270ab78e7a229",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 648
+      },
+      "problem": "length 8, expected 2",
+      "signals": {
+       "WindowPos": 648
+      },
+      "time_us": 15142
+     },
+     {
+      "bus": "Body",
+      "data": "fa0662c6209ab4fe",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 1634,
+       "DoorLocked": 1,
+       "DoorOpen": "closed",
+       "DoorTemp": -58
+      },
+      "problem": null,
+      "signals": {
+       "DoorAngle": 1634,
+       "DoorLocked": 1,
+       "DoorOpen": 0,
+       "DoorTemp": -58
+      },
+      "time_us": 16631
+     },
+     {
+      "bus": "Body",
+      "data": "1a93",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 768,
+       "DoorLocked": 1,
+       "DoorOpen": "closed",
+       "DoorTemp": 0
+      },
+      "problem": "length 2, expected 8",
+      "signals": {
+       "DoorAngle": 768,
+       "DoorLocked": 1,
+       "DoorOpen": 0,
+       "DoorTemp": 0
+      },
+      "time_us": 21698
+     },
+     {
+      "bus": "Body",
+      "data": "e985",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 489
+      },
+      "problem": null,
+      "signals": {
+       "WindowPos": 489
+      },
+      "time_us": 27495
+     },
+     {
+      "bus": "Body",
+      "data": "884b",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 904
+      },
+      "problem": null,
+      "signals": {
+       "WindowPos": 904
+      },
+      "time_us": 30451
+     },
+     {
+      "bus": "Body",
+      "data": "0964e80db4081f20",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 9
+      },
+      "problem": "length 8, expected 2",
+      "signals": {
+       "WindowPos": 9
+      },
+      "time_us": 39250
+     },
+     {
+      "bus": "Body",
+      "data": "3d6b",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 829
+      },
+      "problem": null,
+      "signals": {
+       "WindowPos": 829
+      },
+      "time_us": 48516
+     },
+     {
+      "bus": "Body",
+      "data": "07ee",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 3584,
+       "DoorLocked": 1,
+       "DoorOpen": "open",
+       "DoorTemp": 0
+      },
+      "problem": "length 2, expected 8",
+      "signals": {
+       "DoorAngle": 3584,
+       "DoorLocked": 1,
+       "DoorOpen": 1,
+       "DoorTemp": 0
+      },
+      "time_us": 57187
+     },
+     {
+      "bus": "Body",
+      "data": "8aa8b3de6cd31230",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 138
+      },
+      "problem": "length 8, expected 2",
+      "signals": {
+       "WindowPos": 138
+      },
+      "time_us": 62894
+     },
+     {
+      "bus": "Body",
+      "data": "8025",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 1280,
+       "DoorLocked": 0,
+       "DoorOpen": "closed",
+       "DoorTemp": 0
+      },
+      "problem": "length 2, expected 8",
+      "signals": {
+       "DoorAngle": 1280,
+       "DoorLocked": 0,
+       "DoorOpen": 0,
+       "DoorTemp": 0
+      },
+      "time_us": 65518
+     },
+     {
+      "bus": "Body",
+      "data": "07f3",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 775
+      },
+      "problem": null,
+      "signals": {
+       "WindowPos": 775
+      },
+      "time_us": 67345
+     },
+     {
+      "bus": "Body",
+      "data": "8d1c",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 141
+      },
+      "problem": null,
+      "signals": {
+       "WindowPos": 141
+      },
+      "time_us": 73399
+     },
+     {
+      "bus": "Body",
+      "data": "d52004698743c770",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 213
+      },
+      "problem": "length 8, expected 2",
+      "signals": {
+       "WindowPos": 213
+      },
+      "time_us": 76579
+     },
+     {
+      "bus": "Body",
+      "data": "4a90",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 0,
+       "DoorLocked": 1,
+       "DoorOpen": "closed",
+       "DoorTemp": 0
+      },
+      "problem": "length 2, expected 8",
+      "signals": {
+       "DoorAngle": 0,
+       "DoorLocked": 1,
+       "DoorOpen": 0,
+       "DoorTemp": 0
+      },
+      "time_us": 85221
+     },
+     {
+      "bus": "Body",
+      "data": "1222e1e369d5c1e9",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 530
+      },
+      "problem": "length 8, expected 2",
+      "signals": {
+       "WindowPos": 530
+      },
+      "time_us": 91409
+     },
+     {
+      "bus": "Body",
+      "data": "1465",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 276
+      },
+      "problem": null,
+      "signals": {
+       "WindowPos": 276
+      },
+      "time_us": 96569
+     },
+     {
+      "bus": "Body",
+      "data": "d4ec8a3ed8898012",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 212
+      },
+      "problem": "length 8, expected 2",
+      "signals": {
+       "WindowPos": 212
+      },
+      "time_us": 106303
+     },
+     {
+      "bus": "Body",
+      "data": "d70c",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 3072,
+       "DoorLocked": 1,
+       "DoorOpen": "open",
+       "DoorTemp": 0
+      },
+      "problem": "length 2, expected 8",
+      "signals": {
+       "DoorAngle": 3072,
+       "DoorLocked": 1,
+       "DoorOpen": 1,
+       "DoorTemp": 0
+      },
+      "time_us": 109919
+     },
+     {
+      "bus": "Body",
+      "data": "1eea7cc0ecea7b2b",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 542
+      },
+      "problem": "length 8, expected 2",
+      "signals": {
+       "WindowPos": 542
+      },
+      "time_us": 118667
+     },
+     {
+      "bus": "Body",
+      "data": "4d7c037a4cb5a415",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 77
+      },
+      "problem": "length 8, expected 2",
+      "signals": {
+       "WindowPos": 77
+      },
+      "time_us": 125422
+     },
+     {
+      "bus": "Body",
+      "data": "18a3cd959617fdbd",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 973,
+       "DoorLocked": 0,
+       "DoorOpen": "closed",
+       "DoorTemp": -107
+      },
+      "problem": null,
+      "signals": {
+       "DoorAngle": 973,
+       "DoorLocked": 0,
+       "DoorOpen": 0,
+       "DoorTemp": -107
+      },
+      "time_us": 134789
+     },
+     {
+      "bus": "Body",
+      "data": "d65d",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 3328,
+       "DoorLocked": 1,
+       "DoorOpen": "closed",
+       "DoorTemp": 0
+      },
+      "problem": "length 2, expected 8",
+      "signals": {
+       "DoorAngle": 3328,
+       "DoorLocked": 1,
+       "DoorOpen": 0,
+       "DoorTemp": 0
+      },
+      "time_us": 137808
+     },
+     {
+      "bus": "Body",
+      "data": "e61cef20fce78d2a",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 230
+      },
+      "problem": "length 8, expected 2",
+      "signals": {
+       "WindowPos": 230
+      },
+      "time_us": 144128
+     },
+     {
+      "bus": "Body",
+      "data": "737de6d332aa9eca",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 3558,
+       "DoorLocked": 1,
+       "DoorOpen": "open",
+       "DoorTemp": -45
+      },
+      "problem": null,
+      "signals": {
+       "DoorAngle": 3558,
+       "DoorLocked": 1,
+       "DoorOpen": 1,
+       "DoorTemp": -45
+      },
+      "time_us": 149031
+     },
+     {
+      "bus": "Body",
+      "data": "288933464ac7ef1e",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 296
+      },
+      "problem": "length 8, expected 2",
+      "signals": {
+       "WindowPos": 296
+      },
+      "time_us": 154461
+     },
+     {
+      "bus": "Body",
+      "data": "764b53f89aab571e",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 2899,
+       "DoorLocked": 1,
+       "DoorOpen": "closed",
+       "DoorTemp": -8
+      },
+      "problem": null,
+      "signals": {
+       "DoorAngle": 2899,
+       "DoorLocked": 1,
+       "DoorOpen": 0,
+       "DoorTemp": -8
+      },
+      "time_us": 160871
+     },
+     {
+      "bus": "Body",
+      "data": "88ae722fde0f21f6",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 3698,
+       "DoorLocked": 0,
+       "DoorOpen": "closed",
+       "DoorTemp": 47
+      },
+      "problem": null,
+      "signals": {
+       "DoorAngle": 3698,
+       "DoorLocked": 0,
+       "DoorOpen": 0,
+       "DoorTemp": 47
+      },
+      "time_us": 167349
+     },
+     {
+      "bus": "Body",
+      "data": "2b33",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 811
+      },
+      "problem": null,
+      "signals": {
+       "WindowPos": 811
+      },
+      "time_us": 175940
+     },
+     {
+      "bus": "Body",
+      "data": "1cbd",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 284
+      },
+      "problem": null,
+      "signals": {
+       "WindowPos": 284
+      },
+      "time_us": 182558
+     },
+     {
+      "bus": "Body",
+      "data": "c75e6394982c52ce",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 3683,
+       "DoorLocked": 1,
+       "DoorOpen": "open",
+       "DoorTemp": -108
+      },
+      "problem": null,
+      "signals": {
+       "DoorAngle": 3683,
+       "DoorLocked": 1,
+       "DoorOpen": 1,
+       "DoorTemp": -108
+      },
+      "time_us": 187191
+     },
+     {
+      "bus": "Body",
+      "data": "801e",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 3584,
+       "DoorLocked": 0,
+       "DoorOpen": "closed",
+       "DoorTemp": 0
+      },
+      "problem": "length 2, expected 8",
+      "signals": {
+       "DoorAngle": 3584,
+       "DoorLocked": 0,
+       "DoorOpen": 0,
+       "DoorTemp": 0
+      },
+      "time_us": 194648
+     },
+     {
+      "bus": "Body",
+      "data": "df8887d4681da9be",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 2183,
+       "DoorLocked": 1,
+       "DoorOpen": "open",
+       "DoorTemp": -44
+      },
+      "problem": null,
+      "signals": {
+       "DoorAngle": 2183,
+       "DoorLocked": 1,
+       "DoorOpen": 1,
+       "DoorTemp": -44
+      },
+      "time_us": 197707
+     },
+     {
+      "bus": "Body",
+      "data": "7c60247a81adf07d",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 124
+      },
+      "problem": "length 8, expected 2",
+      "signals": {
+       "WindowPos": 124
+      },
+      "time_us": 200932
+     },
+     {
+      "bus": "Body",
+      "data": "0b61a1122e689829",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 267
+      },
+      "problem": "length 8, expected 2",
+      "signals": {
+       "WindowPos": 267
+      },
+      "time_us": 210170
+     },
+     {
+      "bus": "Body",
+      "data": "e333",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 768,
+       "DoorLocked": 1,
+       "DoorOpen": "open",
+       "DoorTemp": 0
+      },
+      "problem": "length 2, expected 8",
+      "signals": {
+       "DoorAngle": 768,
+       "DoorLocked": 1,
+       "DoorOpen": 1,
+       "DoorTemp": 0
+      },
+      "time_us": 214927
+     },
+     {
+      "bus": "Body",
+      "data": "02a2dbdf8209928e",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 514
+      },
+      "problem": "length 8, expected 2",
+      "signals": {
+       "WindowPos": 514
+      },
+      "time_us": 220608
+     },
+     {
+      "bus": "Body",
+      "data": "0285",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 1280,
+       "DoorLocked": 1,
+       "DoorOpen": "closed",
+       "DoorTemp": 0
+      },
+      "problem": "length 2, expected 8",
+      "signals": {
+       "DoorAngle": 1280,
+       "DoorLocked": 1,
+       "DoorOpen": 0,
+       "DoorTemp": 0
+      },
+      "time_us": 228933
+     },
+     {
+      "bus": "Body",
+      "data": "94ff3e72fd57ce91",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 916
+      },
+      "problem": "length 8, expected 2",
+      "signals": {
+       "WindowPos": 916
+      },
+      "time_us": 233747
+     },
+     {
+      "bus": "Body",
+      "data": "0b0f",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 779
+      },
+      "problem": null,
+      "signals": {
+       "WindowPos": 779
+      },
+      "time_us": 239125
+     },
+     {
+      "bus": "Body",
+      "data": "3b53",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 827
+      },
+      "problem": null,
+      "signals": {
+       "WindowPos": 827
+      },
+      "time_us": 242481
+     },
+     {
+      "bus": "Body",
+      "data": "bdbe",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 3584,
+       "DoorLocked": 0,
+       "DoorOpen": "open",
+       "DoorTemp": 0
+      },
+      "problem": "length 2, expected 8",
+      "signals": {
+       "DoorAngle": 3584,
+       "DoorLocked": 0,
+       "DoorOpen": 1,
+       "DoorTemp": 0
+      },
+      "time_us": 247814
+     },
+     {
+      "bus": "Body",
+      "data": "1115",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 1280,
+       "DoorLocked": 0,
+       "DoorOpen": "open",
+       "DoorTemp": 0
+      },
+      "problem": "length 2, expected 8",
+      "signals": {
+       "DoorAngle": 1280,
+       "DoorLocked": 0,
+       "DoorOpen": 1,
+       "DoorTemp": 0
+      },
+      "time_us": 252900
+     },
+     {
+      "bus": "Body",
+      "data": "fc1f",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 3840,
+       "DoorLocked": 0,
+       "DoorOpen": "closed",
+       "DoorTemp": 0
+      },
+      "problem": "length 2, expected 8",
+      "signals": {
+       "DoorAngle": 3840,
+       "DoorLocked": 0,
+       "DoorOpen": 0,
+       "DoorTemp": 0
+      },
+      "time_us": 256330
+     },
+     {
+      "bus": "Body",
+      "data": "5cc7cee607953fba",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 860
+      },
+      "problem": "length 8, expected 2",
+      "signals": {
+       "WindowPos": 860
+      },
+      "time_us": 258084
+     },
+     {
+      "bus": "Body",
+      "data": "3d80",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 61
+      },
+      "problem": null,
+      "signals": {
+       "WindowPos": 61
+      },
+      "time_us": 267706
+     },
+     {
+      "bus": "Body",
+      "data": "6cbcf8f5b4e976cd",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 3320,
+       "DoorLocked": 0,
+       "DoorOpen": "closed",
+       "DoorTemp": -11
+      },
+      "problem": null,
+      "signals": {
+       "DoorAngle": 3320,
+       "DoorLocked": 0,
+       "DoorOpen": 0,
+       "DoorTemp": -11
+      },
+      "time_us": 274009
+     },
+     {
+      "bus": "Body",
+      "data": "32edd218cfa0824f",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 3538,
+       "DoorLocked": 1,
+       "DoorOpen": "closed",
+       "DoorTemp": 24
+      },
+      "problem": null,
+      "signals": {
+       "DoorAngle": 3538,
+       "DoorLocked": 1,
+       "DoorOpen": 0,
+       "DoorTemp": 24
+      },
+      "time_us": 276857
+     },
+     {
+      "bus": "Body",
+      "data": "01173292d707ab9b",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 769
+      },
+      "problem": "length 8, expected 2",
+      "signals": {
+       "WindowPos": 769
+      },
+      "time_us": 285249
+     },
+     {
+      "bus": "Body",
+      "data": "5ee20d8c5525dcff",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 606
+      },
+      "problem": "length 8, expected 2",
+      "signals": {
+       "WindowPos": 606
+      },
+      "time_us": 289989
+     },
+     {
+      "bus": "Body",
+      "data": "c0e78cbbdb0aa324",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 960
+      },
+      "problem": "length 8, expected 2",
+      "signals": {
+       "WindowPos": 960
+      },
+      "time_us": 297547
+     },
+     {
+      "bus": "Body",
+      "data": "c6a1",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 256,
+       "DoorLocked": 1,
+       "DoorOpen": "closed",
+       "DoorTemp": 0
+      },
+      "problem": "length 2, expected 8",
+      "signals": {
+       "DoorAngle": 256,
+       "DoorLocked": 1,
+       "DoorOpen": 0,
+       "DoorTemp": 0
+      },
+      "time_us": 303735
+     },
+     {
+      "bus": "Body",
+      "data": "eb29",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 2304,
+       "DoorLocked": 1,
+       "DoorOpen": "open",
+       "DoorTemp": 0
+      },
+      "problem": "length 2, expected 8",
+      "signals": {
+       "DoorAngle": 2304,
+       "DoorLocked": 1,
+       "DoorOpen": 1,
+       "DoorTemp": 0
+      },
+      "time_us": 305209
+     },
+     {
+      "bus": "Body",
+      "data": "5fc8e83ee305bd96",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 95
+      },
+      "problem": "length 8, expected 2",
+      "signals": {
+       "WindowPos": 95
+      },
+      "time_us": 313347
+     },
+     {
+      "bus": "Body",
+      "data": "65d1",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 256,
+       "DoorLocked": 0,
+       "DoorOpen": "open",
+       "DoorTemp": 0
+      },
+      "problem": "length 2, expected 8",
+      "signals": {
+       "DoorAngle": 256,
+       "DoorLocked": 0,
+       "DoorOpen": 1,
+       "DoorTemp": 0
+      },
+      "time_us": 320034
+     },
+     {
+      "bus": "Body",
+      "data": "3cb3",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 768,
+       "DoorLocked": 0,
+       "DoorOpen": "closed",
+       "DoorTemp": 0
+      },
+      "problem": "length 2, expected 8",
+      "signals": {
+       "DoorAngle": 768,
+       "DoorLocked": 0,
+       "DoorOpen": 0,
+       "DoorTemp": 0
+      },
+      "time_us": 325513
+     },
+     {
+      "bus": "Body",
+      "data": "d09b",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 976
+      },
+      "problem": null,
+      "signals": {
+       "WindowPos": 976
+      },
+      "time_us": 335257
+     },
+     {
+      "bus": "Body",
+      "data": "6a47",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 1792,
+       "DoorLocked": 1,
+       "DoorOpen": "closed",
+       "DoorTemp": 0
+      },
+      "problem": "length 2, expected 8",
+      "signals": {
+       "DoorAngle": 1792,
+       "DoorLocked": 1,
+       "DoorOpen": 0,
+       "DoorTemp": 0
+      },
+      "time_us": 341427
+     },
+     {
+      "bus": "Body",
+      "data": "ca6e",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 714
+      },
+      "problem": null,
+      "signals": {
+       "WindowPos": 714
+      },
+      "time_us": 345604
+     },
+     {
+      "bus": "Body",
+      "data": "b0a6a6d444071cf5",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 1702,
+       "DoorLocked": 0,
+       "DoorOpen": "closed",
+       "DoorTemp": -44
+      },
+      "problem": null,
+      "signals": {
+       "DoorAngle": 1702,
+       "DoorLocked": 0,
+       "DoorOpen": 0,
+       "DoorTemp": -44
+      },
+      "time_us": 352698
+     },
+     {
+      "bus": "Body",
+      "data": "dbb8",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 2048,
+       "DoorLocked": 1,
+       "DoorOpen": "open",
+       "DoorTemp": 0
+      },
+      "problem": "length 2, expected 8",
+      "signals": {
+       "DoorAngle": 2048,
+       "DoorLocked": 1,
+       "DoorOpen": 1,
+       "DoorTemp": 0
+      },
+      "time_us": 357080
+     },
+     {
+      "bus": "Body",
+      "data": "654f77730a05142b",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 869
+      },
+      "problem": "length 8, expected 2",
+      "signals": {
+       "WindowPos": 869
+      },
+      "time_us": 359465
+     },
+     {
+      "bus": "Body",
+      "data": "864c567dc93e1e7e",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 3158,
+       "DoorLocked": 1,
+       "DoorOpen": "closed",
+       "DoorTemp": 125
+      },
+      "problem": null,
+      "signals": {
+       "DoorAngle": 3158,
+       "DoorLocked": 1,
+       "DoorOpen": 0,
+       "DoorTemp": 125
+      },
+      "time_us": 362495
+     },
+     {
+      "bus": "Body",
+      "data": "63d9",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 2304,
+       "DoorLocked": 1,
+       "DoorOpen": "open",
+       "DoorTemp": 0
+      },
+      "problem": "length 2, expected 8",
+      "signals": {
+       "DoorAngle": 2304,
+       "DoorLocked": 1,
+       "DoorOpen": 1,
+       "DoorTemp": 0
+      },
+      "time_us": 370460
+     },
+     {
+      "bus": "Body",
+      "data": "a5909e13c9f584da",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 158,
+       "DoorLocked": 0,
+       "DoorOpen": "open",
+       "DoorTemp": 19
+      },
+      "problem": null,
+      "signals": {
+       "DoorAngle": 158,
+       "DoorLocked": 0,
+       "DoorOpen": 1,
+       "DoorTemp": 19
+      },
+      "time_us": 377521
+     },
+     {
+      "bus": "Body",
+      "data": "eb13",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 1003
+      },
+      "problem": null,
+      "signals": {
+       "WindowPos": 1003
+      },
+      "time_us": 385501
+     },
+     {
+      "bus": "Body",
+      "data": "8d0f",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 909
+      },
+      "problem": null,
+      "signals": {
+       "WindowPos": 909
+      },
+      "time_us": 389739
+     },
+     {
+      "bus": "Body",
+      "data": "7b36",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 1536,
+       "DoorLocked": 1,
+       "DoorOpen": "open",
+       "DoorTemp": 0
+      },
+      "problem": "length 2, expected 8",
+      "signals": {
+       "DoorAngle": 1536,
+       "DoorLocked": 1,
+       "DoorOpen": 1,
+       "DoorTemp": 0
+      },
+      "time_us": 397113
+     },
+     {
+      "bus": "Body",
+      "data": "53dc",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 3072,
+       "DoorLocked": 1,
+       "DoorOpen": "open",
+       "DoorTemp": 0
+      },
+      "problem": "length 2, expected 8",
+      "signals": {
+       "DoorAngle": 3072,
+       "DoorLocked": 1,
+       "DoorOpen": 1,
+       "DoorTemp": 0
+      },
+      "time_us": 403138
+     },
+     {
+      "bus": "Body",
+      "data": "3802",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 568
+      },
+      "problem": null,
+      "signals": {
+       "WindowPos": 568
+      },
+      "time_us": 410374
+     },
+     {
+      "bus": "Body",
+      "data": "f11a",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 2560,
+       "DoorLocked": 0,
+       "DoorOpen": "open",
+       "DoorTemp": 0
+      },
+      "problem": "length 2, expected 8",
+      "signals": {
+       "DoorAngle": 2560,
+       "DoorLocked": 0,
+       "DoorOpen": 1,
+       "DoorTemp": 0
+      },
+      "time_us": 417003
+     },
+     {
+      "bus": "Body",
+      "data": "500a",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 592
+      },
+      "problem": null,
+      "signals": {
+       "WindowPos": 592
+      },
+      "time_us": 420709
+     },
+     {
+      "bus": "Body",
+      "data": "8769",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 2304,
+       "DoorLocked": 1,
+       "DoorOpen": "open",
+       "DoorTemp": 0
+      },
+      "problem": "length 2, expected 8",
+      "signals": {
+       "DoorAngle": 2304,
+       "DoorLocked": 1,
+       "DoorOpen": 1,
+       "DoorTemp": 0
+      },
+      "time_us": 427593
+     },
+     {
+      "bus": "Body",
+      "data": "da2a",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 2560,
+       "DoorLocked": 1,
+       "DoorOpen": "closed",
+       "DoorTemp": 0
+      },
+      "problem": "length 2, expected 8",
+      "signals": {
+       "DoorAngle": 2560,
+       "DoorLocked": 1,
+       "DoorOpen": 0,
+       "DoorTemp": 0
+      },
+      "time_us": 437260
+     },
+     {
+      "bus": "Body",
+      "data": "8b3be68211f3387a",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 907
+      },
+      "problem": "length 8, expected 2",
+      "signals": {
+       "WindowPos": 907
+      },
+      "time_us": 442233
+     },
+     {
+      "bus": "Body",
+      "data": "6a6695aa2acfbd0a",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 618
+      },
+      "problem": "length 8, expected 2",
+      "signals": {
+       "WindowPos": 618
+      },
+      "time_us": 446918
+     },
+     {
+      "bus": "Body",
+      "data": "d28cf3f7f2e58de8",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 3315,
+       "DoorLocked": 1,
+       "DoorOpen": "closed",
+       "DoorTemp": -9
+      },
+      "problem": null,
+      "signals": {
+       "DoorAngle": 3315,
+       "DoorLocked": 1,
+       "DoorOpen": 0,
+       "DoorTemp": -9
+      },
+      "time_us": 452304
+     },
+     {
+      "bus": "Body",
+      "data": "03ec",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 3
+      },
+      "problem": null,
+      "signals": {
+       "WindowPos": 3
+      },
+      "time_us": 454966
+     },
+     {
+      "bus": "Body",
+      "data": "d586ddd0358b0a00",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 725
+      },
+      "problem": "length 8, expected 2",
+      "signals": {
+       "WindowPos": 725
+      },
+      "time_us": 464941
+     },
+     {
+      "bus": "Body",
+      "data": "24e5",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 292
+      },
+      "problem": null,
+      "signals": {
+       "WindowPos": 292
+      },
+      "time_us": 470370
+     },
+     {
+      "bus": "Body",
+      "data": "ea31e940a44397a4",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 489,
+       "DoorLocked": 1,
+       "DoorOpen": "closed",
+       "DoorTemp": 64
+      },
+      "problem": null,
+      "signals": {
+       "DoorAngle": 489,
+       "DoorLocked": 1,
+       "DoorOpen": 0,
+       "DoorTemp": 64
+      },
+      "time_us": 472646
+     },
+     {
+      "bus": "Body",
+      "data": "8f6e",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 3584,
+       "DoorLocked": 1,
+       "DoorOpen": "open",
+       "DoorTemp": 0
+      },
+      "problem": "length 2, expected 8",
+      "signals": {
+       "DoorAngle": 3584,
+       "DoorLocked": 1,
+       "DoorOpen": 1,
+       "DoorTemp": 0
+      },
+      "time_us": 474090
+     },
+     {
+      "bus": "Body",
+      "data": "fa61",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 256,
+       "DoorLocked": 1,
+       "DoorOpen": "closed",
+       "DoorTemp": 0
+      },
+      "problem": "length 2, expected 8",
+      "signals": {
+       "DoorAngle": 256,
+       "DoorLocked": 1,
+       "DoorOpen": 0,
+       "DoorTemp": 0
+      },
+      "time_us": 481898
+     },
+     {
+      "bus": "Body",
+      "data": "5a53",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 858
+      },
+      "problem": null,
+      "signals": {
+       "WindowPos": 858
+      },
+      "time_us": 491868
+     },
+     {
+      "bus": "Body",
+      "data": "e2562aa0a9331298",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 738
+      },
+      "problem": "length 8, expected 2",
+      "signals": {
+       "WindowPos": 738
+      },
+      "time_us": 498318
+     },
+     {
+      "bus": "Body",
+      "data": "221c53720bc7cae5",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 3155,
+       "DoorLocked": 1,
+       "DoorOpen": "closed",
+       "DoorTemp": 114
+      },
+      "problem": null,
+      "signals": {
+       "DoorAngle": 3155,
+       "DoorLocked": 1,
+       "DoorOpen": 0,
+       "DoorTemp": 114
+      },
+      "time_us": 505163
+     },
+     {
+      "bus": "Body",
+      "data": "6d1c",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 109
+      },
+      "problem": null,
+      "signals": {
+       "WindowPos": 109
+      },
+      "time_us": 506656
+     },
+     {
+      "bus": "Body",
+      "data": "b8cd",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 440
+      },
+      "problem": null,
+      "signals": {
+       "WindowPos": 440
+      },
+      "time_us": 510114
+     },
+     {
+      "bus": "Body",
+      "data": "6725",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 359
+      },
+      "problem": null,
+      "signals": {
+       "WindowPos": 359
+      },
+      "time_us": 518520
+     },
+     {
+      "bus": "Body",
+      "data": "7457",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 1792,
+       "DoorLocked": 0,
+       "DoorOpen": "closed",
+       "DoorTemp": 0
+      },
+      "problem": "length 2, expected 8",
+      "signals": {
+       "DoorAngle": 1792,
+       "DoorLocked": 0,
+       "DoorOpen": 0,
+       "DoorTemp": 0
+      },
+      "time_us": 524953
+     },
+     {
+      "bus": "Body",
+      "data": "cccb",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 972
+      },
+      "problem": null,
+      "signals": {
+       "WindowPos": 972
+      },
+      "time_us": 528212
+     },
+     {
+      "bus": "Body",
+      "data": "f51c",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 3072,
+       "DoorLocked": 0,
+       "DoorOpen": "open",
+       "DoorTemp": 0
+      },
+      "problem": "length 2, expected 8",
+      "signals": {
+       "DoorAngle": 3072,
+       "DoorLocked": 0,
+       "DoorOpen": 1,
+       "DoorTemp": 0
+      },
+      "time_us": 530534
+     },
+     {
+      "bus": "Body",
+      "data": "0224",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 1024,
+       "DoorLocked": 1,
+       "DoorOpen": "closed",
+       "DoorTemp": 0
+      },
+      "problem": "length 2, expected 8",
+      "signals": {
+       "DoorAngle": 1024,
+       "DoorLocked": 1,
+       "DoorOpen": 0,
+       "DoorTemp": 0
+      },
+      "time_us": 533851
+     },
+     {
+      "bus": "Body",
+      "data": "b98b",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 953
+      },
+      "problem": null,
+      "signals": {
+       "WindowPos": 953
+      },
+      "time_us": 543556
+     },
+     {
+      "bus": "Body",
+      "data": "1c5c",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 3072,
+       "DoorLocked": 0,
+       "DoorOpen": "closed",
+       "DoorTemp": 0
+      },
+      "problem": "length 2, expected 8",
+      "signals": {
+       "DoorAngle": 3072,
+       "DoorLocked": 0,
+       "DoorOpen": 0,
+       "DoorTemp": 0
+      },
+      "time_us": 550034
+     },
+     {
+      "bus": "Body",
+      "data": "0401",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 260
+      },
+      "problem": null,
+      "signals": {
+       "WindowPos": 260
+      },
+      "time_us": 556818
+     },
+     {
+      "bus": "Body",
+      "data": "b2c721b79fccd04b",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 1825,
+       "DoorLocked": 1,
+       "DoorOpen": "closed",
+       "DoorTemp": -73
+      },
+      "problem": null,
+      "signals": {
+       "DoorAngle": 1825,
+       "DoorLocked": 1,
+       "DoorOpen": 0,
+       "DoorTemp": -73
+      },
+      "time_us": 565894
+     },
+     {
+      "bus": "Body",
+      "data": "78f3b49e290c495d",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+       "DoorAngle": 948,
+       "DoorLocked": 0,
+       "DoorOpen": "closed",
+       "DoorTemp": -98
+      },
+      "problem": null,
+      "signals": {
+       "DoorAngle": 948,
+       "DoorLocked": 0,
+       "DoorOpen": 0,
+       "DoorTemp": -98
+      },
+      "time_us": 567055
+     },
+     {
+      "bus": "Body",
+      "data": "2ade",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 554
+      },
+      "problem": null,
+      "signals": {
+       "WindowPos": 554
+      },
+      "time_us": 573980
+     },
+     {
+      "bus": "Body",
+      "data": "825e",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+       "WindowPos": 642
+      },
+      "problem": null,
+      "signals": {
+       "WindowPos": 642
+      },
+      "time_us": 575246
+     }
+    ]
+   },
+   "tx_first": [
+    {
+     "bus": "Body",
+     "data": "00000000",
+     "dir": "tx",
+     "ecu": null,
+     "extended": false,
+     "id": 512,
+     "name": "BcmCommand",
+     "physical": {
+      "LockRequest": 0,
+      "VehicleSpeed": 0.0
+     },
+     "problem": null,
+     "signals": {
+      "LockRequest": 0,
+      "VehicleSpeed": 0
+     },
+     "time_us": null
+    }
+   ]
+  },
+  "content_type": "application/x-ndjson",
+  "nosniff": "nosniff",
+  "request": "GET /api/trace.jsonl",
+  "status": 200
+ },
+ "saved": {
+  "ecus": [
+   {
+    "attach": false,
+    "manifest": "door.ecu.json"
+   }
+  ],
+  "format": "netsim-simulation/1",
+  "network": {
+   "file": "<openEaC>/testbed/networks/door-supplier/door.star"
+  },
+  "rest_of_bus": true
+ },
+ "stderr": []
+}
