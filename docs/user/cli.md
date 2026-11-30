@@ -92,6 +92,8 @@ ecu    1000001 us  rx Body 0x555  ab  [unknown]
 
 `rx` lines carry the ECU time (`time_us`) of the Frame, `tx` lines the host time since the Simulation started. Physical values are shown with their unit or their value name. A problem (an unknown id, a wrong length, a Frame the network gives to another sender) is shown in brackets. `--format jsonl` prints one JSON object per Frame instead. [The Trace](../design/trace.md) defines both forms field by field.
 
+Printing never slows the bus. In `netsim-rs` (the Rust netsim, [PERF_REWRITE_PLAN.md](../../PERF_REWRITE_PLAN.md)), when whatever reads stdout falls behind by more than about 65,000 events (some 2 s of four full 1 Mbit/s buses), the later ones are not printed until it catches up, and a note says how many were lost: `netsim: the output could not keep up: 1234 events were not printed`. The Python netsim instead waits for the reader, and the Simulation waits with it.
+
 The first notes say which network is played (`netsim: network DOOR: oem, door-supplier`) and, for each ECU under test, how it started and which protocol version each of its Bus Channels speaks.
 
 ## Exit status

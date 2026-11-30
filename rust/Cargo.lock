@@ -1040,6 +1040,7 @@ name = "netsim-core"
 version = "0.0.0"
 dependencies = [
  "criterion",
+ "regex",
  "serde_json",
  "starlark",
 ]

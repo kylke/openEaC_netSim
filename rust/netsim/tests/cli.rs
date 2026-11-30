@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The netsim-rs command, run as a process: what step 3 gives it (show, and
-//! the checks before a Simulation runs). Ported from tests/test_cli.py.
+//! The netsim-rs command, run as a process, against fake ECU sides. Ported
+//! from tests/test_cli.py.
 
 #[path = "../../netsim-core/tests/common/mod.rs"]
 mod common;
 
-use std::process::{Command, Output};
+use std::io::Write;
+use std::path::Path;
+use std::process::{Child, Command, Output, Stdio};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
-use common::{body_star, door_star, needs_openeac, write_manifest, TempDir};
+use common::{body_star, change_json, door_star, frame_bytes, hello, needs_openeac, write_manifest, EcuSide, TempDir};
 
 fn netsim(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_netsim-rs")).args(args).output().unwrap()
@@ -157,4 +161,443 @@ fn value_needs_a_network() {
         (o.status.code(), stderr(&o).as_str()),
         (Some(2), "netsim: --value names a value of --network\n")
     );
+}
+
+// Running a Simulation
+
+const SECOND: Duration = Duration::from_secs(1);
+
+fn sleep_ms(ms: u64) {
+    std::thread::sleep(Duration::from_millis(ms));
+}
+
+/// Starts netsim-rs; `finish` collects what it printed.
+fn spawn(args: &[&str]) -> Child {
+    Command::new(env!("CARGO_BIN_EXE_netsim-rs"))
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap()
+}
+
+/// Waits for it to exit (at most 5 s).
+fn finish(child: Child) -> Output {
+    let pid = child.id();
+    let (done, output) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = done.send(child.wait_with_output().unwrap());
+    });
+    output.recv_timeout(5 * SECOND).unwrap_or_else(|_| {
+        let _ = Command::new("kill").args(["-KILL", &pid.to_string()]).status();
+        panic!("netsim-rs did not exit within 5 s")
+    })
+}
+
+fn path(p: &Path) -> &str {
+    p.to_str().unwrap()
+}
+
+fn door_manifest(tmp: &TempDir, side: &EcuSide) -> String {
+    path(&write_manifest(
+        tmp.path(),
+        &[("Body", path(&side.path))],
+        "Door",
+        None,
+        "door.ecu.json",
+    ))
+    .to_string()
+}
+
+fn jsonl(o: &Output) -> Vec<serde_json::Value> {
+    stdout(o).lines().map(|l| serde_json::from_str(l).unwrap()).collect()
+}
+
+#[test]
+fn the_network_comes_from_the_manifest() {
+    let Some(openeac) = needs_openeac() else { return };
+    let tmp = TempDir::new();
+    let side = EcuSide::new(tmp.join("can0.sock"));
+    let door = write_manifest(
+        tmp.path(),
+        &[("Body", path(&side.path))],
+        "Door",
+        Some((&door_star(&openeac), Some("DOOR"))),
+        "door.ecu.json",
+    );
+    let child = spawn(&["rest-of-bus", "--manifest", path(&door), "--quiet"]);
+    side.send(&hello(2, 0));
+    sleep_ms(120);
+    side.close();
+    let o = finish(child);
+    assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
+    let err = stderr(&o);
+    assert!(err.contains("network DOOR: oem, door-supplier"), "{err}");
+    assert!(err.contains("the manifest has no command: attaching"), "{err}");
+}
+
+#[test]
+fn a_channel_that_cannot_be_reached() {
+    let Some(openeac) = needs_openeac() else { return };
+    let tmp = TempDir::new();
+    let none = tmp.join("none.sock");
+    let door = write_manifest(tmp.path(), &[("Body", path(&none))], "Door", None, "door.ecu.json");
+    let o = netsim(&[
+        "trace",
+        "--network",
+        path(&body_star(&openeac)),
+        "--manifest",
+        path(&door),
+        "--attach",
+        "--connect-timeout",
+        "0.1",
+    ]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(stderr(&o).contains("cannot connect"), "{}", stderr(&o));
+}
+
+#[test]
+fn a_manifest_is_required() {
+    let Some(openeac) = needs_openeac() else { return };
+    let o = netsim(&["trace", "--network", path(&body_star(&openeac))]);
+    assert_eq!(o.status.code(), Some(2));
+}
+
+/// The stand-in ECU of `rest_of_bus_starts_the_ecu_from_its_manifest`: this
+/// test binary, run by netsim-rs from the manifest's folder. It serves
+/// door.can0.sock, says it is ready, sends its hello and a DoorStatus, and
+/// exits 0.3 s later. Ignored, and only acts next to its marker file.
+#[test]
+#[ignore]
+fn stand_in_ecu() {
+    if !Path::new("stand-in.marker").exists() {
+        return;
+    }
+    let server = std::os::unix::net::UnixListener::bind("door.can0.sock").unwrap();
+    let (mut client, _) = server.accept().unwrap();
+    println!("\ndoor ready"); // on a line of its own: the test harness wrote part of one
+    std::io::stdout().flush().unwrap();
+    client
+        .write_all(&[hello(2, 0), frame_bytes(0x120, &[0x02, 0x01, 0x23, 0x15, 0, 0, 0, 0], 100_000)].concat())
+        .unwrap();
+    sleep_ms(300);
+}
+
+/// The manifest's command runs from its folder; the ECU's console goes to
+/// stderr; netsim stops when the ECU exits.
+#[test]
+fn rest_of_bus_starts_the_ecu_from_its_manifest() {
+    let Some(openeac) = needs_openeac() else { return };
+    let tmp = TempDir::new();
+    tmp.write("stand-in.marker", "");
+    let door = write_manifest(
+        tmp.path(),
+        &[("Body", "door.can0.sock")],
+        "Door",
+        Some((&door_star(&openeac), None)),
+        "door.ecu.json",
+    );
+    let me = std::env::current_exe().unwrap();
+    change_json(
+        &door,
+        serde_json::json!({"command": [path(&me), "--exact", "stand_in_ecu", "--ignored", "--nocapture", "--test-threads=1"]}),
+    );
+    let o = finish(spawn(&["rest-of-bus", "--manifest", path(&door), "--connect-timeout", "10"]));
+    let (out, err) = (stdout(&o), stderr(&o));
+    assert_eq!(o.status.code(), Some(0), "{err}");
+    assert!(
+        out.contains("ecu     100000 us  rx Body 0x120 DoorStatus  DoorOpen=closed"),
+        "{out}"
+    );
+    assert!(out.contains(" tx Body 0x200 BcmCommand"), "{out}");
+    assert!(err.contains("door| door ready"), "{err}");
+    assert!(err.contains("Bus Channel Body: controller 0, protocol version 2"), "{err}");
+    assert!(!tmp.join("door.can0.sock").exists()); // removed when the ECU stops
+}
+
+#[test]
+fn an_ecu_that_cannot_be_started() {
+    let Some(openeac) = needs_openeac() else { return };
+    let tmp = TempDir::new();
+    let door = write_manifest(tmp.path(), &[("Body", "door.can0.sock")], "Door", None, "door.ecu.json");
+    change_json(&door, serde_json::json!({"command": ["./missing-run"]}));
+    let o = netsim(&["trace", "--network", path(&body_star(&openeac)), "--manifest", path(&door)]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(
+        stderr(&o).contains("door: cannot start: No such file or directory"),
+        "{}",
+        stderr(&o)
+    );
+}
+
+#[test]
+fn trace_decodes_what_the_ecu_sends() {
+    let Some(openeac) = needs_openeac() else { return };
+    let tmp = TempDir::new();
+    let side = EcuSide::new(tmp.join("can0.sock"));
+    let child = spawn(&[
+        "trace",
+        "--network",
+        path(&body_star(&openeac)),
+        "--manifest",
+        &door_manifest(&tmp, &side),
+    ]);
+    side.send(&hello(2, 0));
+    side.send(&frame_bytes(0x120, &[0x02, 0x01, 0x23, 0x15, 0, 0, 0, 0], 100_000));
+    side.send(&frame_bytes(0x121, &[0x00, 0x02], 1_000_000));
+    side.send(&frame_bytes(0x555, &[0xab], 1_000_001));
+    side.send(&frame_bytes(0x120, &[0x01], 1_000_002));
+    sleep_ms(200);
+    side.close();
+    let o = finish(child);
+    assert_eq!(o.status.code(), Some(0));
+    assert_eq!(
+        stdout(&o).lines().collect::<Vec<_>>(),
+        [
+            "ecu     100000 us  rx Body 0x120 DoorStatus  DoorOpen=closed DoorLocked=1 DoorAngle=291 DoorTemp=21 degC",
+            "ecu    1000000 us  rx Body 0x121 DoorWindow  WindowPos=512",
+            "ecu    1000001 us  rx Body 0x555  ab  [unknown]",
+            "ecu    1000002 us  rx Body 0x120 DoorStatus  DoorOpen=open DoorLocked=0 DoorAngle=0 DoorTemp=0 degC  [length 1, expected 8]",
+        ]
+    );
+    let err = stderr(&o);
+    assert!(err.contains("network BODY: oem"), "{err}");
+    assert!(err.contains("Bus Channel Body: controller 0, protocol version 2"), "{err}");
+    assert!(err.contains("Bus Channel Body closed"), "{err}");
+}
+
+#[test]
+fn rest_of_bus_plays_the_bcm_and_traces_both_ways() {
+    let Some(openeac) = needs_openeac() else { return };
+    let tmp = TempDir::new();
+    let side = EcuSide::new(tmp.join("can0.sock"));
+    let child = spawn(&[
+        "rest-of-bus",
+        "--network",
+        path(&door_star(&openeac)),
+        "--manifest",
+        &door_manifest(&tmp, &side),
+        "--format",
+        "jsonl",
+    ]);
+    side.send(&hello(2, 0));
+    side.send(&frame_bytes(0x120, &[0x02, 0x01, 0x23, 0x15, 0, 0, 0, 0], 100_000));
+    side.send(&frame_bytes(0x200, &[0, 0, 0, 0], 100_001)); // the Bcm's Frame, from the ECU
+    sleep_ms(230);
+    side.close();
+    let o = finish(child);
+    assert_eq!(o.status.code(), Some(0));
+    let sent = side.frames();
+    assert!((4..=6).contains(&sent.len()) && sent.iter().all(|(id, _)| *id == 0x200), "{sent:?}");
+    let entries = jsonl(&o);
+    let rx: Vec<_> = entries.iter().filter(|e| e["dir"] == "rx").collect();
+    let tx: Vec<_> = entries.iter().filter(|e| e["dir"] == "tx").collect();
+    assert!(rx[0]["name"] == "DoorStatus" && rx[0]["time_us"] == 100_000 && rx[0]["problem"].is_null());
+    assert!(rx[0]["physical"]["DoorOpen"] == "closed" && rx[0]["signals"]["DoorAngle"] == 0x123);
+    assert_eq!(rx[1]["problem"], "sent by Bcm in the network");
+    assert!(!tx.is_empty() && tx.iter().all(|e| e["name"] == "BcmCommand" && e["time_us"].is_null()));
+    // VehicleSpeed is 0.0 (a factor of 0.01), as Python writes it
+    assert_eq!(
+        (
+            tx[0]["physical"]["LockRequest"].as_f64(),
+            tx[0]["physical"]["VehicleSpeed"].as_f64()
+        ),
+        (Some(0.0), Some(0.0))
+    );
+    assert_eq!(tx[0]["physical"].as_object().unwrap().len(), 2);
+}
+
+#[test]
+fn rest_of_bus_quiet() {
+    let Some(openeac) = needs_openeac() else { return };
+    let tmp = TempDir::new();
+    let side = EcuSide::new(tmp.join("can0.sock"));
+    let child = spawn(&[
+        "rest-of-bus",
+        "--network",
+        path(&door_star(&openeac)),
+        "--manifest",
+        &door_manifest(&tmp, &side),
+        "--quiet",
+    ]);
+    side.send(&hello(2, 0));
+    sleep_ms(120);
+    side.close();
+    let o = finish(child);
+    assert_eq!(o.status.code(), Some(0));
+    assert!(!side.frames().is_empty());
+    assert_eq!(stdout(&o), "");
+}
+
+#[test]
+fn an_unknown_protocol_version_exits_3() {
+    let Some(openeac) = needs_openeac() else { return };
+    let tmp = TempDir::new();
+    let side = EcuSide::new(tmp.join("can0.sock"));
+    let child = spawn(&[
+        "trace",
+        "--network",
+        path(&body_star(&openeac)),
+        "--manifest",
+        &door_manifest(&tmp, &side),
+    ]);
+    side.send(&hello(3, 0));
+    let o = finish(child);
+    assert_eq!(o.status.code(), Some(3));
+    assert!(stderr(&o).contains("protocol version 3, this tool knows 1, 2"), "{}", stderr(&o));
+}
+
+/// Nothing within 1 s: netsim asks for a hello and says only what it knows (a
+/// running ECU with nothing to send, or one slow to start).
+#[test]
+fn trace_of_a_silent_ecu_that_answers_the_hello_request() {
+    let Some(openeac) = needs_openeac() else { return };
+    let tmp = TempDir::new();
+    let side = EcuSide::new(tmp.join("can0.sock"));
+    let child = spawn(&[
+        "trace",
+        "--network",
+        path(&body_star(&openeac)),
+        "--manifest",
+        &door_manifest(&tmp, &side),
+    ]);
+    let deadline = Instant::now() + 5 * SECOND;
+    while side.hello_requests() == 0 && Instant::now() < deadline {
+        sleep_ms(20);
+    }
+    side.send(&hello(2, 0));
+    sleep_ms(100);
+    side.close();
+    let o = finish(child);
+    assert_eq!(o.status.code(), Some(0));
+    let err = stderr(&o);
+    assert!(
+        err.contains("Bus Channel Body: nothing within 1 s, asked for a hello: controller 0, protocol version 2"),
+        "{err}"
+    );
+}
+
+#[test]
+fn a_channel_closed_at_once_is_only_reported_closed() {
+    let Some(openeac) = needs_openeac() else { return };
+    let tmp = TempDir::new();
+    let side = EcuSide::new(tmp.join("can0.sock"));
+    let child = spawn(&[
+        "trace",
+        "--network",
+        path(&body_star(&openeac)),
+        "--manifest",
+        &door_manifest(&tmp, &side),
+    ]);
+    assert!(side.connected(5 * SECOND));
+    side.close();
+    let o = finish(child);
+    assert_eq!(o.status.code(), Some(0));
+    let err = stderr(&o);
+    assert!(err.contains("Bus Channel Body closed"), "{err}");
+    assert!(!err.contains("joined") && !err.contains("assuming"), "{err}");
+}
+
+#[test]
+fn save_then_run_the_simulation() {
+    let Some(openeac) = needs_openeac() else { return };
+    let tmp = TempDir::new();
+    let side = EcuSide::new(tmp.join("can0.sock"));
+    let door = door_manifest(&tmp, &side);
+    let saved = tmp.join("door.sim.json");
+    let child = spawn(&[
+        "rest-of-bus",
+        "--network",
+        path(&door_star(&openeac)),
+        "--manifest",
+        &door,
+        "--save",
+        path(&saved),
+        "--quiet",
+    ]);
+    side.send(&hello(2, 0));
+    sleep_ms(100);
+    side.close();
+    let o = finish(child);
+    assert_eq!(o.status.code(), Some(0));
+    let file: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&saved).unwrap()).unwrap();
+    assert_eq!(file["ecus"], serde_json::json!([{"manifest": "door.ecu.json", "attach": false}]));
+    assert!(stderr(&o).contains(&format!("saved the Simulation in {}", saved.display())));
+
+    drop(side); // removes its socket
+    let again = EcuSide::new(tmp.join("can0.sock"));
+    let child = spawn(&["run", path(&saved), "--format", "jsonl"]);
+    again.send(&hello(2, 0));
+    again.send(&frame_bytes(0x120, &[0x02, 0x01, 0x23, 0x15, 0, 0, 0, 0], 5));
+    sleep_ms(120);
+    again.close();
+    let o = finish(child);
+    assert_eq!(o.status.code(), Some(0));
+    let mut kinds: Vec<(String, String)> = jsonl(&o)
+        .iter()
+        .map(|e| (e["dir"].as_str().unwrap().to_string(), e["name"].as_str().unwrap().to_string()))
+        .collect();
+    kinds.sort();
+    kinds.dedup();
+    assert_eq!(
+        kinds,
+        [
+            ("rx".to_string(), "DoorStatus".to_string()),
+            ("tx".to_string(), "BcmCommand".to_string())
+        ]
+    );
+    assert!(!again.frames().is_empty());
+}
+
+#[test]
+fn run_a_missing_simulation_file() {
+    let tmp = TempDir::new();
+    let o = netsim(&["run", path(&tmp.join("none.sim.json"))]);
+    assert_eq!(o.status.code(), Some(2));
+    assert!(stderr(&o).contains("No such file"), "{}", stderr(&o));
+}
+
+#[test]
+fn save_writes_nothing_for_a_simulation_that_is_refused() {
+    let Some(openeac) = needs_openeac() else { return };
+    let tmp = TempDir::new();
+    let door = write_manifest(tmp.path(), &[("Body", "/nowhere")], "Door", None, "door.ecu.json");
+    let saved = tmp.join("door.sim.json");
+    let o = netsim(&[
+        "trace",
+        "--network",
+        path(&body_star(&openeac)),
+        "--manifest",
+        path(&door),
+        "--manifest",
+        path(&door),
+        "--save",
+        path(&saved),
+    ]);
+    assert_eq!(o.status.code(), Some(2));
+    assert!(!saved.exists());
+}
+
+/// SIGTERM while start() waits for a socket that never appears (the timeout
+/// is 60 s) stops netsim at once.
+#[test]
+fn sigterm_while_starting_stops_netsim() {
+    let Some(openeac) = needs_openeac() else { return };
+    let tmp = TempDir::new();
+    let never = tmp.join("never.sock");
+    let door = write_manifest(tmp.path(), &[("Body", path(&never))], "Door", None, "door.ecu.json");
+    let child = spawn(&[
+        "trace",
+        "--network",
+        path(&body_star(&openeac)),
+        "--manifest",
+        path(&door),
+        "--attach",
+        "--connect-timeout",
+        "60",
+    ]);
+    sleep_ms(1500);
+    Command::new("kill").args(["-TERM", &child.id().to_string()]).status().unwrap();
+    let o = finish(child);
+    assert!(o.status.code().is_some(), "{:?}", o.status);
 }

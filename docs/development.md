@@ -107,13 +107,14 @@ Actions are pinned to commit hashes, of releases at least two weeks old when the
 cd rust
 cargo test                       # netsim-core's tests; those that need openEaC pass with a note without it
 cargo bench --bench codec        # criterion: the codec and the protocol
-cargo build --release            # target/release/netsim-rs: show for now (the plan's step 3)
+cargo build --release            # target/release/netsim-rs: every command but gui (the plan's step 4)
 cargo fmt && cargo clippy --all-targets -- -D warnings
 python3 check_crates.py [--fix]  # the allowed list, exact versions, crates at least two weeks old
 ```
 
 - `netsim-core` follows [the Rust API](design/library-api.md#the-rust-api-planned), and is being filled step by step ([the plan](../PERF_REWRITE_PLAN.md)). It depends on `starlark` (at openEaC's version: `tests/network.rs` checks it) and `serde_json`; its benchmarks use `criterion`.
-- `netsim` builds the command `netsim-rs`, which answers as `netsim`. Until the switch, the commands it does not run yet read and check their input, then say so (exit status 2). Run the parity check against it: `uv run python bench/parity.py check --netsim rust/target/release/netsim-rs show-body-text ...`.
+- `netsim` builds the command `netsim-rs`, which answers as `netsim`. Until the switch, the command it does not run yet (`gui`) says so (exit status 2). Run the parity check against it: `uv run python bench/parity.py check --netsim rust/target/release/netsim-rs show-body-text ...`, and the load scenarios: `uv run python bench/load.py target --netsim rust/target/release/netsim-rs`.
+- Its tests port the pytest suite one test at a time ([PORTING.md](../PORTING.md)). `tests/door_e2e.rs` runs openEaC's Door, like `test_door_e2e.py`, and skips the same way. A test that needs a stand-in ECU process runs the test binary itself (`stand_in_ecu` in `netsim/tests/cli.rs`), so that the Rust tests need no Python.
 - `netsim-core/tests/common/mod.rs` is the tests' conftest: openEaC's folder, temporary folders, ECU Manifests. `netsim/tests/cli.rs` uses it too.
 - The tests find openEaC as pytest does (`OPENEAC_DIR`, `../..`, `../openEaC`). Without it, a test that needs it passes with a note on stderr, since Rust has no skip; with `NETSIM_REQUIRE_OPENEAC` set, it fails.
 - **The codec's test vectors** (`netsim-core/tests/data/codec_vectors.json`) come from the Python netsim's codec, the reference: `uv run python bench/codec_vectors.py` writes them, from a fixed seed. Write them again only when the Python codec changes for a fixed bug.

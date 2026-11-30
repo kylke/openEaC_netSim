@@ -19,6 +19,7 @@ reads; it measures how many Frames/s netsim traces.
 Front ends: cli (`netsim rest-of-bus --format jsonl`, its stdout read here) or
 gui (`netsim gui`, its event stream read here, as a browser would)."""
 import argparse
+import gc
 import http.client
 import json
 import multiprocessing
@@ -191,15 +192,16 @@ class Run:
             raise RuntimeError(f"{method} {path}: {r.status}")
 
     def entries(self, parse):
-        """Reads the Trace as it comes: parse=True keeps (arrival, entry), else counts rx lines."""
+        """Reads the Trace as it comes: parse=True keeps (arrival, line), parsed
+        once the run is over (parsing 32,000 lines/s here made this reader fall
+        behind, and its delay counted as Trace lag), else counts rx lines."""
         if self.front_end == "cli":
             for line in self.proc.stdout:
                 now = monotonic_us()
                 if parse:
-                    entry = json.loads(line)
                     with self.lock:
-                        self.lines.append((now, entry))
-                    if entry["dir"] == "tx":
+                        self.lines.append((now, line))
+                    if b'"dir": "tx"' in line:
                         self.first_tx.set()
                 else:
                     if RX.search(line):
@@ -250,6 +252,17 @@ class Run:
 
 
 def paced(name, netsim, front_end="cli", seconds=10.0):
+    # No garbage collection while measuring: its pauses, over the hundreds of
+    # thousands of entries kept, stalled this reader for hundreds of ms, and the
+    # Trace lag measured then was this tool's. The entries hold no cycles.
+    gc.disable()
+    try:
+        return _paced(name, netsim, front_end, seconds)
+    finally:
+        gc.enable()
+
+
+def _paced(name, netsim, front_end, seconds):
     p = SCENARIOS[name]
     run = Run(netsim, p, front_end, paced_ecu, p["rate"])
     try:
@@ -264,6 +277,8 @@ def paced(name, netsim, front_end="cli", seconds=10.0):
             window = run.lines[skip:]
     finally:
         run.close()
+    if front_end == "cli":
+        window = [(now, json.loads(line)) for now, line in window]
     wall = t1 - t0
     rx = [(now - e["time_us"]) % 2**32 / 1000 for now, e in window if e["dir"] == "rx"]
     tx_times = {}
@@ -333,6 +348,8 @@ def main():
     parser.add_argument("--netsim", default=None, help="the netsim command to judge (default: this Python's netsim)")
     args = parser.parse_args()
     netsim = shlex.split(args.netsim or default_netsim())
+    if os.sep in netsim[0]:  # runs start in folders of their own
+        netsim[0] = os.path.abspath(netsim[0])
     if args.scenario == "capacity":
         print(json.dumps(capacity(netsim)))
     else:

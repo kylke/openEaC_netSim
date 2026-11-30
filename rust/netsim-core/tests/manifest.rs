@@ -160,3 +160,11 @@ fn check_against_the_network() {
         .to_string()
         .contains("bus `Chassis` is not in network DOOR (it has Body)"));
 }
+
+#[test]
+fn an_attach_only_manifest_has_no_process() {
+    let tmp = TempDir::new();
+    let m = manifest::load(&write(tmp.path(), &only(&["format", "application", "ecu", "channels"]))).unwrap();
+    let error = m.ecu_process().err().unwrap().to_string();
+    assert!(error.contains("can only be attached to"), "{error}");
+}
