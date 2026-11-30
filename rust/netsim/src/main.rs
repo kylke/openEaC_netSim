@@ -8,6 +8,7 @@
 //! network error; 3 when an ECU speaks a Bus Channel protocol version this
 //! tool does not know.
 
+mod gui;
 mod signals;
 
 use std::io::{BufWriter, Write};
@@ -117,7 +118,7 @@ struct GuiArgs {
     #[arg(long, value_name = "FILE")]
     manifest: Vec<PathBuf>,
     /// the port on 127.0.0.1 (default 7420; 0: any free one)
-    #[arg(long, default_value_t = 7420)]
+    #[arg(long, default_value_t = gui::server::DEFAULT_PORT)]
     port: u16,
     /// only print the URL
     #[arg(long)]
@@ -162,8 +163,6 @@ fn show(network: NetworkArgs, format: ShowFormat) -> Result<u8, String> {
     let _ = out.write_all(text.as_bytes()).and_then(|_| out.flush());
     Ok(EXIT_OK)
 }
-
-const NOT_YET: &str = "is not in netsim-rs yet (PERF_REWRITE_PLAN.md): use netsim";
 
 /// The Simulation a command runs, from a Simulation file or ECU Manifests,
 /// with --network in place of the one it names.
@@ -272,6 +271,22 @@ fn simulate(setup: Result<SimulationSetup, String>, running: &RunningArgs, save:
     })
 }
 
+/// Serves the GUI on the Simulation file, the manifests and the network given.
+fn run_gui(a: GuiArgs) -> Result<u8, String> {
+    let from = match &a.file {
+        Some(file) => SimulationSetup::load(file).map_err(|e| e.to_string()),
+        None => Ok(SimulationSetup::new(Vec::new())),
+    };
+    let mut setup = setup(a.network, from)?;
+    // the manifests come after the file's ECUs
+    setup.ecus.extend(a.manifest.iter().map(|m| SetupEcu::new(m, false)));
+    let timeout = Duration::try_from_secs_f64(a.connect_timeout).map_err(|_| "--connect-timeout must be a number of seconds")?;
+    let workspace = gui::workspace::Workspace::new(setup, a.file.as_deref(), timeout);
+    signals::catch(); // SIGTERM stops like Ctrl-C: the Simulation is stopped on the way out
+    gui::server::serve(workspace, a.port, !a.no_browser, signals::stop_requested)?;
+    Ok(EXIT_OK)
+}
+
 fn from_manifests(ecus: &EcuArgs, rest_of_bus: bool) -> SimulationSetup {
     SimulationSetup {
         rest_of_bus,
@@ -304,7 +319,7 @@ fn main() -> ExitCode {
             &a.running,
             None,
         ),
-        Some(Command::Gui(_)) => Err(format!("the GUI {NOT_YET}")),
+        Some(Command::Gui(a)) => run_gui(a),
     };
     match result {
         Ok(code) => ExitCode::from(code),

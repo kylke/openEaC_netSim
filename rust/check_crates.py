@@ -25,7 +25,7 @@ from pathlib import Path
 
 LOCK = Path(__file__).resolve().parent / "Cargo.lock"
 # adr/0004's allowed list; criterion only for benchmarks.
-ALLOWED = {"starlark", "serde", "serde_json", "crossbeam-channel", "clap", "axum", "tokio", "include_dir", "regex"}
+ALLOWED = {"starlark", "serde", "serde_json", "crossbeam-channel", "clap", "axum", "tokio", "include_dir", "regex", "futures-core"}
 ALLOWED_DEV = ALLOWED | {"criterion"}
 API = "https://crates.io/api/v1/crates/{name}/{version}"
 AGENT = "netsim-crate-age-check (adr/0004)"

@@ -1,0 +1,559 @@
+// SPDX-License-Identifier: Apache-2.0
+//! What the GUI edits and runs (`docs/design/gui-server.md`, The Workspace): a
+//! Simulation setup, the Simulation made from it, and the history of what
+//! happened. No HTTP here: the server is an adapter on top.
+//!
+//! Every event gets a sequence number `seq` and is kept as JSON, ready to
+//! send. Numbering, keeping and delivering happen under one lock, so each
+//! listener gets events in `seq` order, whichever thread emits them.
+
+use std::collections::{HashMap, VecDeque};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+use netsim_core::manifest;
+use netsim_core::network::{Conversion, Network};
+use netsim_core::paths::{abspath, strerror};
+use netsim_core::simulation::{Event, SetupEcu, Simulation, SimulationSetup};
+use serde_json::{json, Value};
+
+/// Trace entries kept for browsers that open or reload.
+pub const HISTORY: usize = 100_000;
+pub const NOTES: usize = 500;
+/// Console lines kept per ECU Application, as the browser keeps them (gui/src/events.ts).
+pub const CONSOLE_LINES: usize = 500;
+/// Events the Simulation may hold for the Workspace before it loses some.
+const SIMULATION_BUFFER: usize = 1 << 18;
+
+/// The Workspace refused an edit; answered as 400.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkspaceError(pub String);
+
+impl std::fmt::Display for WorkspaceError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+fn err<T>(text: impl Into<String>) -> Result<T, WorkspaceError> {
+    Err(WorkspaceError(text.into()))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Trace,
+    Note,
+    Console,
+    Reset,
+    Other,
+}
+
+/// An event as the browser gets it: a JSON object with its `seq` first.
+#[derive(Debug)]
+pub struct WsEvent {
+    pub seq: u64,
+    pub kind: Kind,
+    /// For a console line, its ECU Application.
+    pub application: Option<String>,
+    pub json: String,
+}
+
+impl WsEvent {
+    /// `{"seq": n, ...}` from an event's JSON object `{...}`.
+    fn new(seq: u64, kind: Kind, application: Option<String>, object: &str) -> WsEvent {
+        let rest = object.strip_prefix('{').unwrap_or(object);
+        let json = if rest == "}" {
+            format!("{{\"seq\": {seq}}}")
+        } else {
+            format!("{{\"seq\": {seq}, {rest}")
+        };
+        WsEvent {
+            seq,
+            kind,
+            application,
+            json,
+        }
+    }
+}
+
+/// A browser's queue: the Workspace pushes, the browser's stream takes.
+#[derive(Default)]
+pub struct Listener {
+    queue: Mutex<VecDeque<Arc<WsEvent>>>,
+    changed: Condvar,
+}
+
+impl Listener {
+    /// Waits for the first event, at most `timeout`; `None` when none came.
+    pub fn wait(&self, timeout: Duration) -> Option<()> {
+        let queue = self.queue.lock().unwrap_or_else(|e| e.into_inner());
+        let (queue, _) = self
+            .changed
+            .wait_timeout_while(queue, timeout, |q| q.is_empty())
+            .unwrap_or_else(|e| e.into_inner());
+        (!queue.is_empty()).then_some(())
+    }
+
+    pub fn len(&self) -> usize {
+        self.queue.lock().unwrap_or_else(|e| e.into_inner()).len()
+    }
+
+    /// Everything waiting.
+    pub fn take(&self) -> Vec<Arc<WsEvent>> {
+        self.queue.lock().unwrap_or_else(|e| e.into_inner()).drain(..).collect()
+    }
+}
+
+/// The numbered events, and what is kept of them.
+#[derive(Default)]
+struct Log {
+    seq: u64,
+    history: VecDeque<Arc<WsEvent>>,
+    notes: VecDeque<Arc<WsEvent>>,
+    consoles: HashMap<String, VecDeque<Arc<WsEvent>>>,
+    /// application -> the seq of the last console line no longer kept
+    console_dropped: HashMap<String, u64>,
+    /// The seq of the last reset: a browser that saw less starts its Trace anew.
+    reset_seq: u64,
+    listeners: Vec<Arc<Listener>>,
+}
+
+/// What can change; never locked while holding the log.
+struct State {
+    setup: SimulationSetup,
+    /// The Simulation file it was opened from or saved to.
+    file: Option<PathBuf>,
+    /// The network the setup makes (not started), or why it makes none.
+    preview: Result<Arc<Network>, String>,
+    simulation: Option<Arc<Simulation>>,
+    /// From start() until its Simulation has stopped.
+    active: bool,
+    runner: Option<JoinHandle<()>>,
+}
+
+pub struct Workspace {
+    state: Mutex<State>,
+    log: Mutex<Log>,
+    connect_timeout: Duration,
+    stop_requested: Arc<AtomicBool>,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn preview(setup: &SimulationSetup) -> Result<Arc<Network>, String> {
+    setup.check().map(|c| Arc::new(c.network)).map_err(|e| e.to_string())
+}
+
+impl Workspace {
+    pub fn new(setup: SimulationSetup, file: Option<&Path>, connect_timeout: Duration) -> Arc<Workspace> {
+        Arc::new(Workspace {
+            state: Mutex::new(State {
+                preview: preview(&setup),
+                setup,
+                file: file.map(abspath),
+                simulation: None,
+                active: false,
+                runner: None,
+            }),
+            log: Mutex::new(Log::default()),
+            connect_timeout,
+            stop_requested: Arc::new(AtomicBool::new(false)),
+        })
+    }
+
+    // Events
+
+    pub fn subscribe(&self) -> Arc<Listener> {
+        let listener = Arc::new(Listener::default());
+        lock(&self.log).listeners.push(listener.clone());
+        listener
+    }
+
+    pub fn unsubscribe(&self, listener: &Arc<Listener>) {
+        lock(&self.log).listeners.retain(|l| !Arc::ptr_eq(l, listener));
+    }
+
+    /// Numbers an event (`object`: its JSON without `seq`), keeps it, and
+    /// gives it to every listener.
+    pub(super) fn emit(&self, kind: Kind, application: Option<String>, object: &str) {
+        let mut log = lock(&self.log);
+        log.seq += 1;
+        let event = Arc::new(WsEvent::new(log.seq, kind, application, object));
+        match kind {
+            Kind::Trace => {
+                if log.history.len() == HISTORY {
+                    log.history.pop_front();
+                }
+                log.history.push_back(event.clone());
+            }
+            Kind::Note => {
+                if log.notes.len() == NOTES {
+                    log.notes.pop_front();
+                }
+                log.notes.push_back(event.clone());
+            }
+            Kind::Console => {
+                let application = event.application.clone().unwrap_or_default();
+                let lines = log.consoles.entry(application.clone()).or_default();
+                let dropped = if lines.len() == CONSOLE_LINES {
+                    lines.pop_front().map(|e| e.seq)
+                } else {
+                    None
+                };
+                lines.push_back(event.clone());
+                if let Some(seq) = dropped {
+                    log.console_dropped.insert(application, seq);
+                }
+            }
+            Kind::Reset => log.reset_seq = log.seq,
+            Kind::Other => {}
+        }
+        for listener in &log.listeners {
+            lock(&listener.queue).push_back(event.clone());
+            listener.changed.notify_one();
+        }
+    }
+
+    fn emit_reset(&self) {
+        self.emit(Kind::Reset, None, "{\"type\": \"reset\"}");
+    }
+
+    fn emit_state(&self) {
+        let state = self.state();
+        self.emit(Kind::Other, None, &format!("{{\"type\": \"state\", \"state\": {state}}}"));
+    }
+
+    /// A Simulation's event, numbered; a `state` follows each change of state.
+    pub(super) fn forward(&self, event: &Event) {
+        match event {
+            Event::Trace(_) => self.emit(Kind::Trace, None, &event.to_json()),
+            Event::Note { .. } => self.emit(Kind::Note, None, &event.to_json()),
+            Event::Console { application, .. } => self.emit(Kind::Console, Some(application.clone()), &event.to_json()),
+            Event::Lagged(count) => {
+                let text = format!("the GUI could not keep up: {count} events of the Simulation were lost");
+                self.emit(Kind::Note, None, &Event::Note { application: None, text }.to_json());
+            }
+            Event::Simulation(_) | Event::Ecu(_) => {
+                self.emit(Kind::Other, None, &event.to_json());
+                self.emit_state();
+            }
+        }
+    }
+
+    pub fn seq(&self) -> u64 {
+        lock(&self.log).seq
+    }
+
+    pub fn reset_seq(&self) -> u64 {
+        lock(&self.log).reset_seq
+    }
+
+    /// The trace, note and console events after `seq`, in order: what a
+    /// browser that opens (seq 0) or reconnects missed. A console whose lines
+    /// after `seq` are no longer all kept starts with a "…" line, in the place
+    /// of its oldest kept line (so that a browser's bound keeps the gap too).
+    pub fn history_since(&self, seq: u64) -> Vec<Arc<WsEvent>> {
+        let log = lock(&self.log);
+        // (seq, a gap first) for the sort
+        let mut events: Vec<(u64, bool, Arc<WsEvent>)> = log
+            .history
+            .iter()
+            .chain(log.notes.iter())
+            .filter(|e| e.seq > seq)
+            .map(|e| (e.seq, true, e.clone()))
+            .collect();
+        for (application, lines) in &log.consoles {
+            let mut kept: Vec<Arc<WsEvent>> = lines.iter().filter(|e| e.seq > seq).cloned().collect();
+            if !kept.is_empty() && log.console_dropped.get(application).copied().unwrap_or(0) > seq {
+                let first = kept.remove(0);
+                let mut gap = String::from("{\"type\": \"console\", \"application\": ");
+                gap.push_str(&serde_json::to_string(application).unwrap());
+                gap.push_str(", \"line\": \"\\u2026\", \"gap\": true}");
+                events.push((
+                    first.seq,
+                    false,
+                    Arc::new(WsEvent::new(first.seq, Kind::Console, Some(application.clone()), &gap)),
+                ));
+            }
+            events.extend(kept.into_iter().map(|e| (e.seq, true, e)));
+        }
+        events.sort_by_key(|(seq, not_gap, _)| (*seq, *not_gap));
+        events.into_iter().map(|(_, _, e)| e).collect()
+    }
+
+    // What the GUI shows
+
+    /// True from start() until its Simulation has stopped.
+    pub fn running(&self) -> bool {
+        lock(&self.state).active
+    }
+
+    /// The state the browser shows, as JSON.
+    pub fn state(&self) -> String {
+        let state = lock(&self.state);
+        let ecus: Vec<Value> = state
+            .setup
+            .ecus
+            .iter()
+            .enumerate()
+            .map(|(i, e)| {
+                let mut item = json!({"index": i, "manifest": e.manifest.to_string_lossy(), "attach": e.attach});
+                match manifest::load(&e.manifest) {
+                    Ok(m) => {
+                        item["application"] = m.application.into();
+                        item["ecu"] = m.ecu.into();
+                        item["buses"] = m.channels.iter().map(|c| c.bus.clone()).collect::<Vec<_>>().into();
+                        item["command"] = m.command.map_or(Value::Null, Into::into);
+                        item["problem"] = Value::Null;
+                    }
+                    Err(error) => item["problem"] = error.to_string().into(),
+                }
+                item
+            })
+            .collect();
+        let network = match (&state.simulation, &state.preview) {
+            (Some(s), _) => Some(network_json(s.network())),
+            (None, Ok(n)) => Some(network_json(n)),
+            (None, Err(_)) => None,
+        };
+        let setup = &state.setup;
+        let path = |p: &Option<PathBuf>| p.as_ref().map(|p| p.to_string_lossy().into_owned());
+        let value = json!({
+            "file": path(&state.file),
+            "setup": {
+                "network": {"file": path(&setup.network_file), "value": setup.network_value},
+                "rest_of_bus": setup.rest_of_bus,
+                "ecus": ecus,
+            },
+            "problem": state.preview.as_ref().err(),
+            "network": network,
+            // the Simulation's info, as the core writes it
+            "simulation": state.simulation.as_ref().map(|s| serde_json::from_str::<Value>(&s.info().to_json()).expect("JSON")),
+            "running": state.active,
+            "seq": self.seq(),
+        });
+        value.to_string()
+    }
+
+    // Editing (only while stopped)
+
+    fn edit(&self, change: impl FnOnce(&SimulationSetup) -> Result<SimulationSetup, WorkspaceError>) -> Result<(), WorkspaceError> {
+        {
+            let mut state = lock(&self.state);
+            if state.active {
+                return err("stop the Simulation first");
+            }
+            let setup = change(&state.setup)?;
+            state.preview = preview(&setup);
+            state.setup = setup;
+            state.simulation = None;
+        }
+        self.emit_state();
+        Ok(())
+    }
+
+    fn index(setup: &SimulationSetup, index: usize) -> Result<usize, WorkspaceError> {
+        if index >= setup.ecus.len() {
+            return err(format!("no ECU under test {index}"));
+        }
+        Ok(index)
+    }
+
+    pub fn add_ecu(&self, manifest: &str, attach: bool) -> Result<(), WorkspaceError> {
+        if self.running() {
+            return err("stop the Simulation first");
+        }
+        let path = abspath(Path::new(manifest));
+        manifest::load(&path).map_err(|e| WorkspaceError(e.to_string()))?; // refused at once when it does not load
+        self.edit(|setup| {
+            if setup.ecus.iter().any(|e| e.manifest == path) {
+                return err(format!("{} is already under test", path.display()));
+            }
+            let mut setup = setup.clone();
+            setup.ecus.push(SetupEcu::new(&path, attach));
+            Ok(setup)
+        })
+    }
+
+    pub fn remove_ecu(&self, index: usize) -> Result<(), WorkspaceError> {
+        self.edit(|setup| {
+            let i = Self::index(setup, index)?;
+            let mut setup = setup.clone();
+            setup.ecus.remove(i);
+            Ok(setup)
+        })
+    }
+
+    pub fn set_attach(&self, index: usize, attach: bool) -> Result<(), WorkspaceError> {
+        self.edit(|setup| {
+            let i = Self::index(setup, index)?;
+            let mut setup = setup.clone();
+            setup.ecus[i].attach = attach;
+            Ok(setup)
+        })
+    }
+
+    pub fn set_network(&self, file: Option<&str>, value: Option<&str>) -> Result<(), WorkspaceError> {
+        self.edit(|setup| {
+            Ok(match file {
+                Some(file) => setup.clone().with_network(file, value),
+                None => SimulationSetup {
+                    network_file: None,
+                    network_value: None,
+                    ..setup.clone()
+                },
+            })
+        })
+    }
+
+    pub fn set_rest_of_bus(&self, enabled: bool) -> Result<(), WorkspaceError> {
+        self.edit(|setup| {
+            Ok(SimulationSetup {
+                rest_of_bus: enabled,
+                ..setup.clone()
+            })
+        })
+    }
+
+    pub fn open(&self, path: &str) -> Result<(), WorkspaceError> {
+        let setup = SimulationSetup::load(Path::new(path)).map_err(|e| WorkspaceError(e.to_string()))?;
+        self.edit(|_| Ok(setup))?;
+        lock(&self.state).file = Some(abspath(Path::new(path)));
+        self.emit_state();
+        Ok(())
+    }
+
+    /// Saves to `path`, or to the file it was opened from or saved to.
+    pub fn save(&self, path: Option<&str>) -> Result<PathBuf, WorkspaceError> {
+        let (setup, file) = {
+            let state = lock(&self.state);
+            (state.setup.clone(), state.file.clone())
+        };
+        let Some(path) = path.map(|p| abspath(Path::new(p))).or(file) else {
+            return err("give the Simulation file to save to");
+        };
+        setup
+            .save(&path)
+            .map_err(|e| WorkspaceError(format!("{}: {}", path.display(), strerror(&e))))?;
+        lock(&self.state).file = Some(path.clone());
+        self.emit_state();
+        Ok(path)
+    }
+
+    // Running
+
+    /// Starts a Simulation of the setup on a thread of its own and returns at
+    /// once. That thread stops it on stop(), or once no ECU under test runs
+    /// any more (as the command line does).
+    pub fn start(self: &Arc<Self>) -> Result<(), WorkspaceError> {
+        let mut state = lock(&self.state);
+        if state.active {
+            return err("the Simulation is already running");
+        }
+        if let Err(problem) = &state.preview {
+            return err(problem.clone());
+        }
+        let simulation = Arc::new(
+            state
+                .setup
+                .create(self.connect_timeout)
+                .map_err(|e| WorkspaceError(e.to_string()))?,
+        );
+        // The previous run's thread is past its Simulation (active is false),
+        // maybe still saying so: not joined here, where it would wait for this lock.
+        drop(state.runner.take());
+        state.active = true;
+        self.stop_requested.store(false, Ordering::SeqCst);
+        state.simulation = Some(simulation.clone());
+        {
+            let mut log = lock(&self.log);
+            log.history.clear();
+            log.notes.clear();
+            log.consoles.clear();
+            log.console_dropped.clear();
+        }
+        let subscription = simulation.subscribe(SIMULATION_BUFFER);
+        self.emit_reset(); // browsers drop the Trace they hold
+        let forwarder = {
+            let ws = self.clone();
+            std::thread::Builder::new()
+                .name("gui-events".into())
+                .spawn(move || {
+                    for event in subscription.events {
+                        ws.forward(&event);
+                    }
+                })
+                .expect("a thread")
+        };
+        let ws = self.clone();
+        let id = subscription.id;
+        state.runner = Some(
+            std::thread::Builder::new()
+                .name("gui-run".into())
+                .spawn(move || {
+                    if !ws.stop_requested.load(Ordering::SeqCst) {
+                        let _ = simulation.start();
+                    }
+                    while !ws.stop_requested.load(Ordering::SeqCst) && !simulation.wait(Duration::from_millis(50)) {}
+                    simulation.stop();
+                    // Its last events reach the browsers before the state that says it stopped.
+                    simulation.unsubscribe(id);
+                    let _ = forwarder.join();
+                    lock(&ws.state).active = false;
+                    ws.emit_state();
+                })
+                .expect("a thread"),
+        );
+        Ok(())
+    }
+
+    /// Stops the Simulation, also one still starting; returns at once.
+    pub fn stop(&self) {
+        let state = lock(&self.state);
+        if !state.active {
+            return;
+        }
+        self.stop_requested.store(true, Ordering::SeqCst);
+        if let Some(simulation) = &state.simulation {
+            simulation.abort(); // a start() in progress gives up
+        }
+    }
+
+    /// Stops the Simulation and waits for it.
+    pub fn close(&self) {
+        self.stop();
+        let runner = lock(&self.state).runner.take();
+        if let Some(runner) = runner {
+            let _ = runner.join();
+        }
+    }
+}
+
+/// A network, as the browser shows it.
+fn network_json(network: &Network) -> Value {
+    let mut units = serde_json::Map::new();
+    for frame in network.frames() {
+        for s in &frame.pdu.signals {
+            if let Some(Conversion::Linear { unit, .. }) = &s.conversion {
+                if !unit.is_empty() {
+                    units.insert(s.name.clone(), unit.clone().into());
+                }
+            }
+        }
+    }
+    let mut frames: Vec<_> = network.frames().iter().collect();
+    frames.sort_by(|a, b| (&a.bus, a.id).cmp(&(&b.bus, b.id)));
+    json!({
+        "units": units,
+        "name": network.name,
+        "contributors": network.contributors,
+        "buses": network.buses().iter().map(|b| &b.name).collect::<Vec<_>>(),
+        "ecus": network.ecus().iter().map(|e| &e.name).collect::<Vec<_>>(),
+        "frames": frames.iter().map(|f| json!({"bus": f.bus, "id": f.id, "name": f.name, "sender": f.sender, "length": f.length})).collect::<Vec<_>>(),
+    })
+}

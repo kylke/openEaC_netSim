@@ -11,6 +11,7 @@ use crate::manifest::{self, read_object, unknown_keys, EcuManifest, ManifestErro
 use crate::network::{self, Network, NetworkError};
 use crate::paths::{abspath, normpath, relpath, share_only_the_root};
 
+mod json;
 mod run;
 
 pub use run::{EcuInfo, EcuState, Event, Failure, FramesSentBy, SimState, Simulation, SimulationInfo, Subscription};
