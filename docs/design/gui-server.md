@@ -2,7 +2,7 @@
 
 # The GUI server
 
-`netsim gui` is a front end of the Simulation, like the command line ([ADR 0003](../../adr/0003-the-gui-is-a-web-front-end-served-by-netsim.md)). Two parts, both in Python's standard library:
+`netsim gui` is a front end of the Simulation, like the command line ([ADR 0003](../../adr/0003-the-gui-is-a-web-front-end-served-by-netsim.md)). Two parts, both in Python's standard library (for `netsim-rs`, see [In `netsim-rs`](#in-netsim-rs)):
 
 - the **Workspace**: what the GUI edits and runs, and the history of what happened. No HTTP in it.
 - the **server**: an HTTP server on `127.0.0.1` that serves the built front end, and turns API requests into calls on the Workspace and Workspace events into a stream for each browser.
@@ -155,6 +155,16 @@ Any other GET or HEAD serves the built front end, from the package's `gui/static
 - `/` serves `index.html`. A path that leaves the folder, or a file that does not exist, gives 404, except `index.html` itself: when the front end is not built, `/` serves a page saying how to build it (`cd gui && npm ci --ignore-scripts && npm run build`), and that the API is up.
 - The type comes from the file's extension, with `; charset=utf-8` for text, JavaScript and SVG.
 - Files under `assets/` (named by their content's hash) are cached for a year, as immutable; everything else is `no-store`.
+
+## In `netsim-rs`
+
+The Rust netsim (adr/0004) serves the same API, events and files, and passes the same parity case. Where it differs:
+
+- **The Workspace and the server live in the `netsim` binary** (`rust/netsim/src/gui/`), never in `netsim-core`. They read the Simulation through `subscribe` ([the Rust API](library-api.md#the-rust-api-planned)): a forwarder thread numbers its events. When the Workspace falls more than 262,144 events behind, it loses some and a note says how many. When a Simulation ends, the runner waits for the forwarder before it emits the last `state`, so that `state` still comes after the Simulation's last events.
+- **Connections are carried by axum on tokio.** Each request is handled on a blocking thread, and each event stream has a thread of its own, as in Python, which writes into the response's body.
+- **A request that is not HTTP** (a `Content-Length` of `-1`, say) is answered 400 by the HTTP library before netsim sees it.
+- **A bug** (a panic) is answered 500 as `"panic: <text>"`, the panic's message on stderr.
+- **The front end is embedded at build time** from `src/netsim/gui/static/` (`rust/netsim/build.rs`), not read from the package's folder at run time. Built without it, `netsim-rs gui` serves the "not built" page.
 
 ## Constants
 

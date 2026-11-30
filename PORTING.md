@@ -2,7 +2,7 @@
 
 # Porting the tests
 
-The checklist of the Rust rewrite ([PERF_REWRITE_PLAN.md](PERF_REWRITE_PLAN.md), Q24). Each of today's 154 pytest tests (123 functions, some of them parametrized) gets a Rust counterpart in the step that replaces its module, or is covered by a case of the parity check (`bench/parity.py`). A step ticks its tests, and writes where each one went. Ticked so far: steps 2 to 4. The pytest files are deleted in step 7, once every box is ticked.
+The checklist of the Rust rewrite ([PERF_REWRITE_PLAN.md](PERF_REWRITE_PLAN.md), Q24). Each of today's 154 pytest tests (123 functions, some of them parametrized) gets a Rust counterpart in the step that replaces its module, or is covered by a case of the parity check (`bench/parity.py`). A step ticks its tests, and writes where each one went. Ticked so far: steps 2 to 5. The pytest files are deleted in step 7, once every box is ticked.
 
 | Test file | Tests | Step | Goes to |
 |---|---|---|---|
@@ -11,7 +11,7 @@ The checklist of the Rust rewrite ([PERF_REWRITE_PLAN.md](PERF_REWRITE_PLAN.md),
 | `test_codec.py` | 7 | 2, 3 | `netsim-core` `codec` tests (step 2); `signal_bits` against `network.star`'s own, once networks load (step 3) |
 | `test_door_e2e.py` | 2 | 4 | `rust/netsim/tests/door_e2e.rs`, against openEaC's Door, skipped as today without it |
 | `test_ecu.py` | 4 | 4 | `netsim-core` `ecu` tests |
-| `test_gui_server.py` | 25 | 5 | `rust/netsim/tests/gui.rs` (the server through HTTP); the `gui` parity case covers its API |
+| `test_gui_server.py` | 25 | 5 | `rust/netsim/src/gui/tests.rs` (the server through HTTP, as unit tests of the binary: they need its modules), and `rust/netsim/tests/cli.rs` for the 2 that run `netsim-rs`; the `gui` parity case covers its API |
 | `test_manifest.py` | 20 | 3 | `netsim-core` `manifest` tests |
 | `test_network.py` | 7 | 3 | `netsim-core` `network` tests |
 | `test_openeac_pins.py` | 1 | 3 | `netsim-core` test: the `starlark` crate is at openEaC's `generator/Cargo.lock` version |
@@ -88,31 +88,31 @@ The checklist of the Rust rewrite ([PERF_REWRITE_PLAN.md](PERF_REWRITE_PLAN.md),
 
 ## `test_gui_server.py`
 
-- [ ] `test_a_bad_manifest_is_refused`
-- [ ] `test_a_body_must_be_json`
-- [ ] `test_a_browser_back_after_a_restart_starts_its_trace_anew`
-- [ ] `test_a_browser_back_from_another_netsim_is_reset_first`
-- [ ] `test_adding_an_ecu_under_test_shows_its_network`
-- [ ] `test_another_host_or_origin_is_refused`
-- [ ] `test_a_reconnecting_browser_gets_only_what_it_missed`
-- [ ] `test_a_reconnecting_browser_gets_the_console_lines_it_missed`
-- [ ] `test_a_reused_connection_survives_a_body_that_was_not_needed`
-- [ ] `test_browse_shows_folders_and_netsim_files`
-- [ ] `test_listeners_get_events_in_seq_order_from_several_threads`
-- [ ] `test_malformed_requests_get_an_answer`
-- [ ] `test_netsim_gui_prints_its_url_and_stops_on_sigterm`
-- [ ] `test_save_then_open`
-- [ ] `test_start_shows_the_trace_live_and_to_a_late_browser`
-- [ ] `test_start_with_a_problem_says_it`
-- [ ] `test_stop_right_after_start_stops_the_simulation`
-- [ ] `test_the_api_needs_the_token`
-- [ ] `test_the_built_front_end_is_served`
-- [ ] `test_the_front_end_is_served`
-- [ ] `test_the_library_never_imports_the_gui`
-- [ ] `test_the_network_gives_the_units_of_its_signals`
-- [ ] `test_the_server_url_carries_the_token_in_its_fragment`
-- [ ] `test_the_simulation_stops_once_no_ecu_under_test_runs`
-- [ ] `test_without_a_built_front_end_the_page_says_how_to_build_it`
+- [x] `test_a_bad_manifest_is_refused`: `rust/netsim/src/gui/tests.rs`
+- [x] `test_a_body_must_be_json`: `rust/netsim/src/gui/tests.rs`
+- [x] `test_a_browser_back_after_a_restart_starts_its_trace_anew`: `rust/netsim/src/gui/tests.rs`
+- [x] `test_a_browser_back_from_another_netsim_is_reset_first`: `rust/netsim/src/gui/tests.rs`
+- [x] `test_adding_an_ecu_under_test_shows_its_network`: `rust/netsim/src/gui/tests.rs`
+- [x] `test_another_host_or_origin_is_refused`: `rust/netsim/src/gui/tests.rs`
+- [x] `test_a_reconnecting_browser_gets_only_what_it_missed`: `rust/netsim/src/gui/tests.rs`
+- [x] `test_a_reconnecting_browser_gets_the_console_lines_it_missed`: `rust/netsim/src/gui/tests.rs`
+- [x] `test_a_reused_connection_survives_a_body_that_was_not_needed`: `rust/netsim/src/gui/tests.rs`
+- [x] `test_browse_shows_folders_and_netsim_files`: `rust/netsim/src/gui/tests.rs`
+- [x] `test_listeners_get_events_in_seq_order_from_several_threads`: `rust/netsim/src/gui/tests.rs`
+- [x] `test_malformed_requests_get_an_answer`: `rust/netsim/src/gui/tests.rs`
+- [x] `test_netsim_gui_prints_its_url_and_stops_on_sigterm`: `rust/netsim/tests/cli.rs`
+- [x] `test_save_then_open`: `rust/netsim/src/gui/tests.rs`
+- [x] `test_start_shows_the_trace_live_and_to_a_late_browser`: `rust/netsim/src/gui/tests.rs`
+- [x] `test_start_with_a_problem_says_it`: `rust/netsim/src/gui/tests.rs`
+- [x] `test_stop_right_after_start_stops_the_simulation`: `rust/netsim/src/gui/tests.rs` (the test binary stands in for the slow ECU)
+- [x] `test_the_api_needs_the_token`: `rust/netsim/src/gui/tests.rs`
+- [x] `test_the_built_front_end_is_served`: `rust/netsim/src/gui/tests.rs` (the front end embedded at build time)
+- [x] `test_the_front_end_is_served`: `rust/netsim/src/gui/tests.rs`
+- [x] `test_the_library_never_imports_the_gui`: `rust/netsim/tests/cli.rs` (no HTTP crate among `netsim-core`'s dependencies)
+- [x] `test_the_network_gives_the_units_of_its_signals`: `rust/netsim/src/gui/tests.rs`
+- [x] `test_the_server_url_carries_the_token_in_its_fragment`: `rust/netsim/src/gui/tests.rs`
+- [x] `test_the_simulation_stops_once_no_ecu_under_test_runs`: `rust/netsim/src/gui/tests.rs`
+- [x] `test_without_a_built_front_end_the_page_says_how_to_build_it`: `rust/netsim/src/gui/tests.rs`
 
 ## `test_manifest.py`
 

@@ -144,6 +144,21 @@ jobs:
           rustup toolchain install ${{ matrix.rust }} --profile minimal --component rustfmt,clippy
           rustup default ${{ matrix.rust }}
 
+      # On stable, netsim-rs embeds the built front end (rust/netsim/build.rs),
+      # and the_built_front_end_is_served must pass.
+      - name: Install Node
+        if: matrix.rust == 'stable'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: netsim/gui/package-lock.json
+
+      - name: Build the front end
+        if: matrix.rust == 'stable'
+        working-directory: netsim/gui
+        run: npm ci --ignore-scripts && npm run build
+
       - name: Format
         working-directory: netsim/rust
         run: cargo fmt --check
@@ -157,6 +172,7 @@ jobs:
         env:
           OPENEAC_DIR: ${{ github.workspace }}/openEaC
           NETSIM_REQUIRE_OPENEAC: ${{ env.HAS_OPENEAC_KEY == 'true' && '1' || '' }}
+          NETSIM_REQUIRE_GUI: ${{ matrix.rust == 'stable' && '1' || '' }}
         run: cargo test --locked
 
       - name: The benchmarks build
@@ -176,7 +192,7 @@ jobs:
             show-body-text show-body-json show-door-text show-door-json show-synthetic-json \
             trace-body-text trace-body-jsonl trace-synthetic-text trace-synthetic-jsonl \
             rest-of-bus-door-text rest-of-bus-door-jsonl unknown-protocol-version save-and-run \
-            two-ecus-under-test ecu-not-reading attach-running errors
+            two-ecus-under-test ecu-not-reading attach-running errors gui
 
       # The plan's coarse check on shared runners: netsim-rs traces at least 5
       # times as many Frames/s as the Python netsim, flat out, in this job.

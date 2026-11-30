@@ -154,7 +154,7 @@ Key choices:
 - **What is dropped or replaced:**
   - starlark-pyo3: replaced by the `starlark` crate, the same engine (ADR 0001's by-path rule holds).
   - `http.server`: replaced by axum.
-  - The Python package's built front end: the binary embeds `gui/dist` when it exists at build time (`include_dir`). A build without it still serves the "not built" page, so `cargo build` never needs Node. CI and release binaries always build the front end first.
+  - The Python package's built front end: the binary embeds `src/netsim/gui/static/` (where Vite writes it) when it exists at build time, through a `build.rs` with no dependencies. A build without it still serves the "not built" page, so `cargo build` never needs Node. CI and release binaries always build the front end first.
   - The per-ECU writer threads: replaced by one writer per bus.
   - The re-evaluation of the network on every GUI edit: now only when one of its files changes.
   - The Python package and `pyproject.toml`: deleted at the end.
@@ -165,7 +165,7 @@ Key choices:
   - openEaC's `generator/` and netsim stay separate Cargo workspaces.
   - openEaC's container already has `cargo`, and its Config Generator already uses `starlark`.
 - **Crate policy:** the npm policy applies to Rust too. Exact versions in `Cargo.lock`, at least two weeks old when added, `cargo-deny` in CI (licenses, advisories), and a short allowed list:
-  - `starlark`, `serde`, `serde_json`, `crossbeam-channel`, `clap`, `axum`, `tokio`, `include_dir`, `regex`;
+  - `starlark`, `serde`, `serde_json`, `crossbeam-channel`, `clap`, `axum`, `tokio`, `futures-core`, `regex`;
   - `criterion`, for development only.
 
   No `petgraph`, `ndarray` or `rayon`: there is no graph, matrix or data-parallel work.
@@ -198,7 +198,7 @@ Python stays the shipped `netsim` until step 6.
 | 2 | **The workspace and `netsim-core`'s protocol and codec** (done; see below): `rust/Cargo.toml`, edition 2021, with `rust-version` at the Rust of Fedora 44's `cargo` (1.100 today; openEaC's container uses Fedora's `cargo`, not rustup, so `rust-toolchain.toml` would not apply there); `cargo-deny` and its CI job; COBS, records, layouts, `decode`/`encode`/`physical`/`raw`, and the `signal_bits` rule, checked against openEaC's `network.star` as today. | `criterion`: decode 8 Signals < 0.2 µs, COBS + parse < 0.1 µs | Unit tests ported from `test_bus_channel` and `test_codec` (PORTING.md) |
 | 3 | **Networks, manifests, Simulation files** (`starlark` 0.14.2, serde), then **`netsim-rs show`** (done; see below). | `hyperfine`: `show` of a 1000-Frame network ≤ its evaluation time (Python: 5.0 s) | `show-*` parity cases pass |
 | 4 | **The Simulation**: channel client, router per bus with batching writer, Rest of Bus, watcher, ECU processes, events; then **`trace`, `rest-of-bus`, `run`** (done; see below). | `bench/load.py` against `netsim-rs`: Q1 target (jitter, lag, CPU) | All CLI parity cases pass; load scenarios meet the target |
-| 5 | **The GUI server** (axum, SSE, the Workspace history), the front end embedded; then **`netsim-rs gui`**. | Load scenario with a browser client attached: same target | GUI parity cases pass; `npm test` unchanged |
+| 5 | **The GUI server** (axum, SSE, the Workspace history), the front end embedded; then **`netsim-rs gui`** (done; see below). | Load scenario with a browser client attached: same target | GUI parity cases pass; `npm test` unchanged |
 | 6 | **Switch-over.** Rename `netsim-rs` to `netsim`; port openEaC's Black-box Tests to Rust on `netsim-core` (one openEaC change, then move its `tools/netsim` pin); release binaries from CI for Linux x86_64 and aarch64. | Full suite, against the baseline | openEaC's tests green on the new pin |
 | 7 | **Remove Python**: `src/netsim/`, `pyproject.toml`, the pytest suite (the parity harness stays, or is ported to Rust later). Update `docs/` and `docs/design/library-api.md` for the Rust API. | — | Docs describe only the Rust netsim |
 
@@ -276,6 +276,28 @@ Found on the way:
   Together: from 108% to 68–77% of a core on `target`, and the Rest of Bus's period error p99 from 0.5–1.03 ms to 0.35 ms.
 - **The writer batches.** It writes everything waiting for its ECU, up to 64 Frames, in one `write`. An ECU that does not read then fills its socket's buffer later than with Python's one `sendall` per Frame, so `test_an_ecu_that_does_not_read_delays_only_itself` sends 30,000 Frames instead of 3000 before the "not reading" note.
 
+### Step 5, measured
+
+`bench/load.py target --front-end gui` (a browser client attached through `/api/events`, 10 s, this machine, 8 cores):
+
+| | CPU | rx Frames/s | tx Frames/s | Trace lag p50 | Trace lag p99 | Rest of Bus period error p99 |
+|---|---|---|---|---|---|---|
+| `netsim-rs gui` | **34–38%** | 16011–16062 / 16000 | 16000–16048 / 16000 | 28 ms | **53 ms** | **0.41–0.42 ms** |
+| the Q1 target | < 100% | | | | < 60 ms | < 1 ms |
+| Python `netsim gui` (same harness) | 107% | 15937 / 16000 | 1603 / 16000 | 179 ms | 664 ms | 446 ms |
+
+The lag is the 50 ms batching of ADR 0003, by design: an event waits up to 50 ms for its batch. The GUI costs half of what the command line does (68–77%), since nothing is printed.
+
+Parity: all 18 cases pass against `netsim-rs`, three runs in a row, and CI runs them. The 25 tests of `test_gui_server.py` are ported (123 of 123 in all): 23 are unit tests of the binary (`rust/netsim/src/gui/tests.rs`, since they need its modules), and the 2 that run `netsim-rs` itself are in `rust/netsim/tests/cli.rs`. `npm test` is unchanged: the front end did not change.
+
+Found on the way:
+- **A streaming body needs a trait off the allowed list.** `Body::from_stream` takes a `Stream`, a trait of `futures-core`. axum already brings that crate (and `futures-util`) as dependencies of its own, but implementing the trait needs it as a direct dependency, so `futures-core` joined the allowed list. Each event stream runs on a thread of its own, as in Python, and writes into a tokio channel that the body reads.
+- **The Workspace's last `state` comes after the Simulation's last events.** Its runner unsubscribes from the Simulation and waits for its forwarder before it says the Simulation stopped, or the parity case's event order would differ.
+- **`start()` must not join the previous run's thread while it holds the Workspace's lock:** that thread takes the lock on its way out. It finishes on its own.
+- **axum and tokio bring 28 crates.** 3 were younger than two weeks (`bytes`, `hyper`, `pin-project-lite`), and `check_crates.py --fix` moved them back. All are MIT or Apache-2.0.
+- **The front end is embedded from `src/netsim/gui/static/`,** where `npm run build` writes it, not from `gui/dist` as planned. A `build.rs` of 40 lines does what `include_dir` would have, so that crate is off the list.
+- **Not done: Q14's "no needless network reloads".** The preview is made again after each edit, as in Python. With `show` of 1000 Frames at 0.72 s, an edit of a large network's setup still waits that long.
+
 ## Decisions
 
 - **Q1. The target:** 4 full 1 Mbit/s buses, 8 ECUs under test with the GUI attached, Rest of Bus jitter p99 < 1 ms, Trace lag p99 < 10 ms (60 ms through the GUI, which sends events in 50 ms batches), under one core. Network load becomes "at most the evaluation time, and no reload unless a file changed".
@@ -297,7 +319,7 @@ Found on the way:
 - **Q18. The Rust API:** mirrors today's library API one for one (Rust naming, `Result`, `Duration` timeouts), documented before step 2.
 - **Q19. The Trace's order:** each source in its own order; between sources, the order netsim handled them, not reproducible. Parity with several ECUs under test compares each source on its own.
 - **Q20. Python bugs found while porting:** fixed in Python first with a test, only that golden re-recorded, the reason in the commit.
-- **Q21. The front end:** embedded when `gui/dist` exists at build time; the "not built" page stays for other builds. This replaces part of Q14.
+- **Q21. The front end:** embedded when it is built at build time (`src/netsim/gui/static/`, by `build.rs`); the "not built" page stays for other builds. This replaces part of Q14.
 - **Q22. Where performance is judged:** the 10% gate and the Q1 target on the developer's machine, numbers in each pull request; CI runs a coarse relative check against Python.
 - **Q23. Toolchain:** edition 2021, the Rust of openEaC's Fedora 44 container, Linux x86_64 and aarch64 (WSL 2 included), `cargo install` or release binaries, SPDX headers in Rust files.
 - **Q24. The pytest tests:** each step ports its module's tests to Rust. The pytest files go in step 7, once every test has a counterpart or a parity case.

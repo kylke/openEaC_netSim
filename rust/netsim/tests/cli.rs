@@ -601,3 +601,57 @@ fn sigterm_while_starting_stops_netsim() {
     let o = finish(child);
     assert!(o.status.code().is_some(), "{:?}", o.status);
 }
+
+// --- netsim gui (tests/test_gui_server.py; the others are src/gui/tests.rs) -------
+
+#[test]
+fn netsim_gui_prints_its_url_and_stops_on_sigterm() {
+    use std::io::{BufRead, BufReader, Read};
+    let tmp = TempDir::new();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_netsim-rs"))
+        .args(["gui", "--port", "0", "--no-browser"])
+        .current_dir(tmp.path())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stderr = BufReader::new(child.stderr.take().unwrap());
+    let mut line = String::new();
+    stderr.read_line(&mut line).unwrap();
+    let found = regex::Regex::new(r"^netsim: GUI at http://127\.0\.0\.1:(\d+)/#token=(\S+)\n$")
+        .unwrap()
+        .captures(&line);
+    let Some(found) = found else {
+        let _ = child.kill();
+        panic!("{line:?}");
+    };
+    let mut connection = std::net::TcpStream::connect(("127.0.0.1", found[1].parse::<u16>().unwrap())).unwrap();
+    write!(
+        connection,
+        "GET /api/state HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nX-Netsim-Token: {}\r\nConnection: close\r\n\r\n",
+        &found[1], &found[2]
+    )
+    .unwrap();
+    let mut answer = String::new();
+    connection.read_to_string(&mut answer).unwrap();
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    Command::new("kill").args(["-TERM", &child.id().to_string()]).status().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            assert_eq!(status.code(), Some(0));
+            break;
+        }
+        assert!(Instant::now() < deadline, "netsim-rs gui did not stop");
+        sleep_ms(20);
+    }
+}
+
+/// The library knows nothing of the GUI: no HTTP crate in netsim-core.
+#[test]
+fn the_library_never_imports_the_gui() {
+    let manifest = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../netsim-core/Cargo.toml")).unwrap();
+    let dependencies = manifest.split("[dependencies]").nth(1).unwrap().split("\n[").next().unwrap();
+    for gui_crate in ["axum", "tokio", "hyper", "futures"] {
+        assert!(!dependencies.contains(gui_crate), "netsim-core depends on {gui_crate}");
+    }
+}
