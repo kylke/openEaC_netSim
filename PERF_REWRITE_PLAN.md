@@ -246,7 +246,7 @@ Found on the way:
 - **The engine's own messages differ from starlark-pyo3's.** The Python netsim's `starlark-pyo3` bundles another release of starlark-rust than openEaC's Config Generator, which uses the `starlark` crate 0.14.2. A parse error then reads "unexpected new line, expected expression" in `netsim-rs` instead of the longer list Python prints. `netsim-rs` now says what the Config Generator says, which is the point of adr/0001. No parity case depends on it.
 - **A `load()` of a missing file** reads "…/nowhere.star: No such file or directory" instead of Python's "FileNotFoundError: [Errno 2] …".
 - **`load` without a value used to convert every top-level value just to find the network,** a large `FRAMES` list included. Looking at the Starlark dict's keys first saved 150 ms on 1000 Frames.
-- **Step 3's crates (`starlark`, `clap`) bring 165 more.** 9 were younger than two weeks, and `check_crates.py --fix` moved them back. Three are marked unmaintained by RustSec: `derivative`, `paste` and `fxhash`. They come with openEaC's engine, at openEaC's version.
+- **Step 3's crates (`starlark`, `clap`) bring 165 more.** 9 were younger than two weeks, and `check_crates.py --fix` moved them back. Three are marked unmaintained by RustSec: `derivative`, `paste` and `fxhash`. They come with openEaC's engine, at openEaC's version, so `deny.toml` ignores these three advisories by ID, each with its reason. A vulnerability in them would still fail.
 
 ## Decisions
 
