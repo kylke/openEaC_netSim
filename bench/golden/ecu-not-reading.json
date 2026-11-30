@@ -1,0 +1,206 @@
+{
+ "exit": 0,
+ "stderr": [
+  "netsim: e0: Bus Channel Bus closed: its Frames are no longer sent (the Rest of Bus does not take over an ECU under test that ends)",
+  "netsim: e0: Bus Channel Bus: controller 0, protocol version 2",
+  "netsim: e0: the manifest has no command: attaching to the running ECU",
+  "netsim: e1: Bus Channel Bus closed",
+  "netsim: e1: Bus Channel Bus: controller 0, protocol version 2",
+  "netsim: e1: Bus Channel Bus: not reading: Frames to it are dropped",
+  "netsim: e1: the manifest has no command: attaching to the running ECU",
+  "netsim: network NET: oem"
+ ],
+ "stdout": {
+  "rx_count": 30000,
+  "rx_first": [
+   {
+    "bus": "Bus",
+    "data": "96ffed8c7b37fa11",
+    "dir": "rx",
+    "ecu": "E0",
+    "extended": false,
+    "id": 259,
+    "name": "F_E0_3",
+    "physical": {
+     "S_E0_3_0": -53.0,
+     "S_E0_3_1": 127.5,
+     "S_E0_3_2": 118.5,
+     "S_E0_3_3": 70.0,
+     "S_E0_3_4": 61.5,
+     "S_E0_3_5": 27.5,
+     "S_E0_3_6": 125.0,
+     "S_E0_3_7": 8.5
+    },
+    "problem": null,
+    "signals": {
+     "S_E0_3_0": -106,
+     "S_E0_3_1": 255,
+     "S_E0_3_2": 237,
+     "S_E0_3_3": 140,
+     "S_E0_3_4": 123,
+     "S_E0_3_5": 55,
+     "S_E0_3_6": 250,
+     "S_E0_3_7": 17
+    },
+    "time_us": 4809
+   },
+   {
+    "bus": "Bus",
+    "data": "c1d61502496b0e0b",
+    "dir": "rx",
+    "ecu": "E0",
+    "extended": false,
+    "id": 258,
+    "name": "F_E0_2",
+    "physical": {
+     "S_E0_2_0": -31.5,
+     "S_E0_2_1": 107.0,
+     "S_E0_2_2": 10.5,
+     "S_E0_2_3": 1.0,
+     "S_E0_2_4": 36.5,
+     "S_E0_2_5": 53.5,
+     "S_E0_2_6": 7.0,
+     "S_E0_2_7": 5.5
+    },
+    "problem": null,
+    "signals": {
+     "S_E0_2_0": -63,
+     "S_E0_2_1": 214,
+     "S_E0_2_2": 21,
+     "S_E0_2_3": 2,
+     "S_E0_2_4": 73,
+     "S_E0_2_5": 107,
+     "S_E0_2_6": 14,
+     "S_E0_2_7": 11
+    },
+    "time_us": 7165
+   },
+   {
+    "bus": "Bus",
+    "data": "218aaa6b6fa095a2",
+    "dir": "rx",
+    "ecu": "E0",
+    "extended": false,
+    "id": 256,
+    "name": "F_E0_0",
+    "physical": {
+     "S_E0_0_0": 16.5,
+     "S_E0_0_1": 69.0,
+     "S_E0_0_2": 85.0,
+     "S_E0_0_3": 53.5,
+     "S_E0_0_4": 55.5,
+     "S_E0_0_5": 80.0,
+     "S_E0_0_6": 74.5,
+     "S_E0_0_7": 81.0
+    },
+    "problem": null,
+    "signals": {
+     "S_E0_0_0": 33,
+     "S_E0_0_1": 138,
+     "S_E0_0_2": 170,
+     "S_E0_0_3": 107,
+     "S_E0_0_4": 111,
+     "S_E0_0_5": 160,
+     "S_E0_0_6": 149,
+     "S_E0_0_7": 162
+    },
+    "time_us": 8782
+   }
+  ],
+  "rx_last": [
+   {
+    "bus": "Bus",
+    "data": "476aacaaa7024ef6",
+    "dir": "rx",
+    "ecu": "E0",
+    "extended": false,
+    "id": 260,
+    "name": "F_E0_4",
+    "physical": {
+     "S_E0_4_0": 35.5,
+     "S_E0_4_1": 53.0,
+     "S_E0_4_2": 86.0,
+     "S_E0_4_3": 85.0,
+     "S_E0_4_4": 83.5,
+     "S_E0_4_5": 1.0,
+     "S_E0_4_6": 39.0,
+     "S_E0_4_7": 123.0
+    },
+    "problem": null,
+    "signals": {
+     "S_E0_4_0": 71,
+     "S_E0_4_1": 106,
+     "S_E0_4_2": 172,
+     "S_E0_4_3": 170,
+     "S_E0_4_4": 167,
+     "S_E0_4_5": 2,
+     "S_E0_4_6": 78,
+     "S_E0_4_7": 246
+    },
+    "time_us": 165041058
+   },
+   {
+    "bus": "Bus",
+    "data": "9dd1e8ca13282402",
+    "dir": "rx",
+    "ecu": "E0",
+    "extended": false,
+    "id": 257,
+    "name": "F_E0_1",
+    "physical": {
+     "S_E0_1_0": -49.5,
+     "S_E0_1_1": 104.5,
+     "S_E0_1_2": 116.0,
+     "S_E0_1_3": 101.0,
+     "S_E0_1_4": 9.5,
+     "S_E0_1_5": 20.0,
+     "S_E0_1_6": 18.0,
+     "S_E0_1_7": 1.0
+    },
+    "problem": null,
+    "signals": {
+     "S_E0_1_0": -99,
+     "S_E0_1_1": 209,
+     "S_E0_1_2": 232,
+     "S_E0_1_3": 202,
+     "S_E0_1_4": 19,
+     "S_E0_1_5": 40,
+     "S_E0_1_6": 36,
+     "S_E0_1_7": 2
+    },
+    "time_us": 165049131
+   },
+   {
+    "bus": "Bus",
+    "data": "cd3a941d3950c05e",
+    "dir": "rx",
+    "ecu": "E0",
+    "extended": false,
+    "id": 259,
+    "name": "F_E0_3",
+    "physical": {
+     "S_E0_3_0": -25.5,
+     "S_E0_3_1": 29.0,
+     "S_E0_3_2": 74.0,
+     "S_E0_3_3": 14.5,
+     "S_E0_3_4": 28.5,
+     "S_E0_3_5": 40.0,
+     "S_E0_3_6": 96.0,
+     "S_E0_3_7": 47.0
+    },
+    "problem": null,
+    "signals": {
+     "S_E0_3_0": -51,
+     "S_E0_3_1": 58,
+     "S_E0_3_2": 148,
+     "S_E0_3_3": 29,
+     "S_E0_3_4": 57,
+     "S_E0_3_5": 80,
+     "S_E0_3_6": 192,
+     "S_E0_3_7": 94
+    },
+    "time_us": 165057332
+   }
+  ]
+ }
+}

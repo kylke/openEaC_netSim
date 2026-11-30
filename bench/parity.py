@@ -13,12 +13,13 @@ host time of text tx lines) and how many times the Rest of Bus sent a Frame
 (only the first data of each Frame it sends is kept). Numbers compare with a
 relative tolerance of 1e-9; notes on stderr compare as a sorted list."""
 import argparse
+import http.client
 import json
 import math
 import os
 import random
 import shlex
-import socket
+import signal
 import subprocess
 import sys
 import tempfile
@@ -27,103 +28,12 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(__file__))
-from synthetic import ROOT, manifest, openeac_dir, synthetic_network  # noqa: E402
+from synthetic import ROOT, frame_ids, manifest, openeac_dir, synthetic_network  # noqa: E402
+from wire import EcuSide, frame, hello  # noqa: E402
 
 GOLDEN = Path(__file__).resolve().parent / "golden"
 SEED = 20261129
 REL_TOL = 1e-9
-
-
-# --- the record stream, written here rather than imported from netsim, so that
-# the check does not depend on the implementation it judges
-
-def cobs(data):
-    out, block = bytearray(), bytearray()
-    for byte in data:
-        if byte == 0:
-            out += bytes([len(block) + 1]) + block
-            block.clear()
-        else:
-            block.append(byte)
-            if len(block) == 254:
-                out += b"\xff" + block
-                block.clear()
-    return bytes(out + bytes([len(block) + 1]) + block + b"\0")
-
-
-def uncobs(run):
-    out, i = bytearray(), 0
-    while i < len(run):
-        code = run[i]
-        out += run[i + 1:i + code]
-        i += code
-        if code < 0xFF and i < len(run):
-            out.append(0)
-    return bytes(out)
-
-
-def hello(version=2, controller=0):
-    return cobs(bytes([0x00, version, controller]))
-
-
-def frame(can_id, data, time_us=0, extended=False):
-    head = bytes([0x01]) + can_id.to_bytes(4, "little") + bytes([1 if extended else 0, len(data)]) + time_us.to_bytes(4, "little")
-    return cobs(head + data)
-
-
-class EcuSide:
-    """The ECU side of one Bus Channel: a Unix socket server for one client."""
-
-    def __init__(self, path):
-        self.path, self.received = path, bytearray()
-        self.server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.server.bind(path)
-        self.server.listen(1)
-        self.connected = threading.Event()
-        threading.Thread(target=self._serve, daemon=True).start()
-
-    def _serve(self):
-        try:
-            self.client, _ = self.server.accept()
-        except OSError:
-            return
-        self.connected.set()
-        while True:
-            try:
-                chunk = self.client.recv(65536)
-            except OSError:
-                return
-            if not chunk:
-                return
-            self.received += chunk
-
-    def send(self, data):
-        if not self.connected.wait(10):
-            raise RuntimeError(f"netsim did not connect to {self.path}")
-        self.client.sendall(data)
-
-    def first_frames(self):
-        """The first data netsim sent for each id, and whether it sent hello requests."""
-        first, requests = {}, 0
-        for run in bytes(self.received).split(b"\0"):
-            if not run:
-                continue
-            record = uncobs(run)
-            if record[:1] == b"\x02":
-                requests += 1
-            elif record[:1] == b"\x01":
-                can_id = int.from_bytes(record[1:5], "little")
-                first.setdefault(f"0x{can_id:x}", record[11:11 + record[6]].hex())
-        return {"first_data_by_id": dict(sorted(first.items())), "hello_requests": requests > 0}
-
-    def close(self):
-        for s in (getattr(self, "client", None), self.server):
-            if s is not None:
-                try:
-                    s.shutdown(socket.SHUT_RDWR)
-                except OSError:
-                    pass
-                s.close()
 
 
 # --- the cases
@@ -132,16 +42,46 @@ class Case:
     def __init__(self, netsim, folder):
         self.netsim, self.folder = netsim, folder
 
-    def start(self, args):
+    def popen(self, args):
         return subprocess.Popen(self.netsim + args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=self.folder)
+
+    def start(self, args):
+        """Starts netsim; its output is read while it runs, so that a full pipe never blocks it."""
+        proc = self.popen(args)
+        proc.collected, proc.notes = {}, []
+
+        def notes():
+            for line in proc.stderr:
+                proc.notes.append(line)
+            proc.collected["stderr"] = "".join(proc.notes)
+        proc.readers = [threading.Thread(target=lambda: proc.collected.__setitem__("stdout", proc.stdout.read()), daemon=True),
+                        threading.Thread(target=notes, daemon=True)]
+        for t in proc.readers:
+            t.start()
+        return proc
+
+    @staticmethod
+    def wait_note(proc, text, timeout=20):
+        """Waits until netsim has printed a line on stderr containing text."""
+        deadline = time.monotonic() + timeout
+        while not any(text in line for line in list(proc.notes)):
+            if time.monotonic() > deadline:
+                raise RuntimeError(f"netsim never printed {text!r}")
+            time.sleep(0.01)
 
     def run(self, args, timeout=60):
         p = subprocess.run(self.netsim + args, capture_output=True, text=True, cwd=self.folder, timeout=timeout)
         return p.returncode, p.stdout, p.stderr
 
     def finish(self, proc, timeout=30):
-        out, err = proc.communicate(timeout=timeout)
-        return proc.returncode, out, err
+        try:
+            proc.wait(timeout)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            raise
+        for t in proc.readers:
+            t.join()
+        return proc.returncode, proc.collected["stdout"], proc.collected["stderr"]
 
     def normalize(self, text):
         return text.replace(self.folder, "<tmp>").replace(str(openeac_dir()), "<openEaC>")
@@ -268,6 +208,258 @@ def case_errors(c):
     return {name: c.result(*c.run(args)) for name, args in cases.items()}
 
 
+
+def split_trace(entries):
+    """Trace entries by source: each ECU under test's rx entries in order, and
+    the first entry of each Frame the Rest of Bus sent (how often it sent them
+    depends on timing)."""
+    rx, tx = {}, {}
+    for e in entries:
+        if e["dir"] == "rx":
+            rx.setdefault(e["ecu"], []).append(e)
+        else:
+            tx.setdefault(e["id"], e)
+    return {"rx_by_ecu": rx, "tx_first": [tx[k] for k in sorted(tx)]}
+
+
+def wait_running(side, timeout=10):
+    """Waits until netsim sends side a Frame: the Rest of Bus plays once every
+    ECU under test has started, and a Frame sent before an ECU under test runs
+    is not forwarded to it."""
+    deadline = time.monotonic() + timeout
+    while not side.frames():
+        if time.monotonic() > deadline:
+            raise RuntimeError(f"netsim sent nothing to {side.path}")
+        time.sleep(0.01)
+
+
+def case_save_and_run(c):
+    """rest-of-bus --save writes the Simulation file; run plays it again."""
+    sock = os.path.join(c.folder, "door.sock")
+    m = manifest(c.folder, "door", "Door", {"Body": sock})
+    saved = os.path.join(c.folder, "door.sim.json")
+    records = stream(random.Random(SEED + 2), [0x120, 0x121], 50, lengths=(8, 2))
+    runs = {}
+    for name, args in (("rest-of-bus --save", ["rest-of-bus", "--network", door_star(), "--manifest", m, "--save", saved]),
+                       ("run", ["run", saved])):
+        side = EcuSide(sock)
+        proc = c.start(args + ["--format", "jsonl"])
+        side.send(hello())
+        side.send(records)
+        time.sleep(0.3)
+        side.close()
+        r = c.result(*c.finish(proc), jsonl=True)
+        r["stdout"] = split_trace(r["stdout"])
+        runs[name] = r
+        if name == "rest-of-bus --save":
+            with open(saved) as f:
+                runs["saved"] = json.loads(c.normalize(f.read()))
+    return runs
+
+
+def case_two_ecus_under_test(c):
+    """Two ECUs under test on one bus: each one's Frames go to the other, and
+    the Rest of Bus plays the two others."""
+    net = synthetic_network(c.folder, 4, 5, 8, 10)
+    sides = [EcuSide(os.path.join(c.folder, f"E{i}.sock")) for i in range(2)]
+    manifests = [manifest(c.folder, f"e{i}", f"E{i}", {"Bus": side.path}) for i, side in enumerate(sides)]
+    proc = c.start(["rest-of-bus", "--network", net, "--manifest", manifests[0], "--manifest", manifests[1], "--format", "jsonl"])
+    for side in sides:
+        side.send(hello())
+    for side in sides:
+        wait_running(side)
+    streams = [stream(random.Random(SEED + 10 + i), frame_ids(i, 5), 300) for i in range(2)]
+    senders = [threading.Thread(target=side.send, args=(streams[i],)) for i, side in enumerate(sides)]
+    for t in senders:
+        t.start()
+    for t in senders:
+        t.join()
+    deadline = time.monotonic() + 20  # until each has what the other sent: a slow machine must not lose any
+    for i, side in enumerate(sides):
+        other = {f"0x{x:x}" for x in frame_ids(1 - i, 5)}
+        while sum(f[0] in other for f in side.frames()) < 300 and time.monotonic() < deadline:
+            time.sleep(0.02)
+    time.sleep(0.2)
+    for side in sides:
+        side.close()
+    r = c.result(*c.finish(proc), jsonl=True)
+    r["stdout"] = split_trace(r["stdout"])
+    for i, side in enumerate(sides):
+        other = {f"0x{x:x}" for x in frame_ids(1 - i, 5)}
+        r[f"E{i} received from E{1 - i}"] = [f for f in side.frames() if f[0] in other]
+        r[f"E{i} first from the Rest of Bus"] = {k: v for k, v in side.first_frames()["first_data_by_id"].items() if k not in other}
+    return r
+
+
+def case_ecu_not_reading(c):
+    """An ECU under test that stops reading: Frames to it are dropped, with a
+    note; the other one's are all traced."""
+    net = synthetic_network(c.folder, 3, 5, 8, 10)
+    reader = EcuSide(os.path.join(c.folder, "E0.sock"))
+    stuck = EcuSide(os.path.join(c.folder, "E1.sock"), read=False)
+    m0 = manifest(c.folder, "e0", "E0", {"Bus": reader.path})
+    m1 = manifest(c.folder, "e1", "E1", {"Bus": stuck.path})
+    proc = c.start(["rest-of-bus", "--network", net, "--manifest", m0, "--manifest", m1, "--format", "jsonl"])
+    reader.send(hello())
+    stuck.send(hello())
+    wait_running(reader)  # E1 started before: the Simulation runs
+    reader.send(stream(random.Random(SEED + 20), frame_ids(0, 5), 30000))
+    time.sleep(1.0)
+    reader.close()
+    c.wait_note(proc, "e0: Bus Channel Bus closed")  # then e1 ends last, whatever the machine's speed
+    stuck.close()
+    r = c.result(*c.finish(proc, timeout=60), jsonl=True)
+    rx = [e for e in r["stdout"] if e["dir"] == "rx"]
+    r["stdout"] = {"rx_count": len(rx), "rx_first": rx[:3], "rx_last": rx[-3:]}
+    r["stderr"] = sorted({line for line in r["stderr"] if "reading again" not in line})  # when it reads again depends on timing
+    return r
+
+
+def case_attach_running(c):
+    """Joining an ECU already running: its first run is dropped, netsim asks
+    for a hello once, and reads what follows."""
+    side = EcuSide(os.path.join(c.folder, "door.sock"))
+    m = manifest(c.folder, "door", "Door", {"Body": side.path})
+    proc = c.start(["trace", "--network", body_star(), "--manifest", m, "--format", "jsonl"])
+    side.send(frame(0x120, bytes.fromhex("0201231500000000"), 50))  # mid-run: dropped
+    deadline = time.monotonic() + 5
+    while not side.hello_requested() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    requested = side.hello_requested()
+    side.send(hello())
+    side.send(frame(0x120, bytes.fromhex("0100000000000000"), 60) + frame(0x121, bytes.fromhex("0002"), 70))
+    time.sleep(0.3)
+    side.close()
+    return c.result(*c.finish(proc), jsonl=True, extra={"hello_requested": requested,
+                                                         "hello_requests": sum(r[:1] == b"\x02" for r in side.records())})
+
+
+def without_seq(value):
+    if isinstance(value, dict):
+        return {k: without_seq(v) for k, v in value.items() if k != "seq"}
+    if isinstance(value, list):
+        return [without_seq(v) for v in value]
+    return value
+
+
+class Gui:
+    """A `netsim gui` process, driven through its HTTP API."""
+
+    def __init__(self, c):
+        self.c = c
+        self.proc = c.popen(["gui", "--no-browser", "--port", "0"])
+        line = self.proc.stderr.readline()
+        if "GUI at " not in line:
+            raise RuntimeError(f"netsim gui printed {line!r}")
+        url = line.split("GUI at ", 1)[1].strip()
+        self.port = int(url.split("127.0.0.1:", 1)[1].split("/", 1)[0])
+        self.token = url.split("#token=", 1)[1]
+        self.events, self.ended = [], threading.Event()
+
+    def call(self, method, path, body=None, headers=None, raw=None, token=True):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=15)
+        h = {"Content-Type": "application/json"}
+        if token:
+            h["X-Netsim-Token"] = self.token
+        h.update(headers or {})
+        data = raw if raw is not None else (json.dumps(body) if body is not None else None)
+        conn.request(method, path, body=data, headers=h)
+        r = conn.getresponse()
+        payload = r.read()
+        conn.close()
+        kind = r.getheader("Content-Type", "")
+        if kind.startswith("application/json"):
+            payload = without_seq(json.loads(self.c.normalize(payload.decode())))
+        elif kind.startswith("application/x-ndjson"):
+            payload = [json.loads(line) for line in self.c.normalize(payload.decode()).splitlines()]
+        else:
+            payload = None
+        return {"request": f"{method} {self.c.normalize(path).replace(self.token, '<token>')}", "status": r.status,
+                "content_type": kind, "nosniff": r.getheader("X-Content-Type-Options"), "body": payload}
+
+    def listen(self):
+        """Reads the event stream into self.events until the Simulation stops."""
+        def run():
+            conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+            conn.request("GET", f"/api/events?token={self.token}")
+            r = conn.getresponse()
+            kind, started = None, False
+            for raw_line in r:
+                line = raw_line.decode().rstrip("\n")
+                if line.startswith("event:"):
+                    kind = line[6:].strip()
+                elif line.startswith("data:"):
+                    data = json.loads(self.c.normalize(line[5:]))
+                    for e in data if kind == "batch" else [{"type": kind, "state": data}]:
+                        self.events.append(e)
+                        if e["type"] == "simulation":
+                            started |= e["state"] == "running"
+                            if started and e["state"] == "stopped":
+                                self.ended.set()
+                                return
+        threading.Thread(target=run, daemon=True).start()
+
+    def close(self):
+        self.proc.send_signal(signal.SIGTERM)
+        out, err = self.proc.communicate(timeout=20)
+        return self.proc.returncode, self.c.normalize(err).splitlines()
+
+
+def case_gui(c):
+    """netsim gui through its HTTP API: who may call, editing, saving,
+    browsing, errors, a run and its event stream, the Trace export."""
+    side = EcuSide(os.path.join(c.folder, "door.sock"))
+    m = manifest(c.folder, "door", "Door", {"Body": side.path})
+    gui = Gui(c)
+    calls = [
+        gui.call("GET", "/api/state", token=False),
+        gui.call("GET", "/api/state", headers={"Host": "evil.example:80"}),
+        gui.call("GET", "/api/state", headers={"Origin": "http://evil.example"}),
+        gui.call("GET", "/api/state"),
+        gui.call("POST", "/api/ecus", {"manifest": os.path.join(c.folder, "nowhere.ecu.json")}),
+        gui.call("POST", "/api/ecus", {"manifest": ""}),
+        gui.call("POST", "/api/ecus", {"manifest": m, "attach": False}),
+        gui.call("POST", "/api/ecus", {"manifest": m}),
+        gui.call("POST", "/api/ecus", raw="manifest", headers={"Content-Type": "text/plain"}),
+        gui.call("POST", "/api/ecus", raw="[1]"),
+        gui.call("PATCH", "/api/ecus/3", {"attach": True}),
+        gui.call("PUT", "/api/network", {"file": door_star(), "value": None}),
+        gui.call("PUT", "/api/rest-of-bus", {"enabled": True}),
+        gui.call("POST", "/api/save", {}),
+        gui.call("POST", "/api/save", {"path": "door.sim.json"}),
+        gui.call("GET", "/api/browse?path=" + c.folder),
+        gui.call("GET", "/api/nope"),
+        gui.call("DELETE", "/index.html"),
+    ]
+    with open(os.path.join(c.folder, "door.sim.json")) as f:
+        saved = json.loads(c.normalize(f.read()))
+    gui.listen()
+    time.sleep(0.3)
+    started = gui.call("POST", "/api/start")
+    started["body"]["simulation"] = "<starting: depends on timing>"  # start answers at once, mid-start
+    calls.append(started)
+    side.send(hello())
+    side.send(stream(random.Random(SEED + 30), [0x120, 0x121], 100, lengths=(8, 2)))
+    time.sleep(0.3)
+    side.close()
+    gui.ended.wait(15)
+    calls.append(gui.call("POST", "/api/ecus", {"manifest": m}))  # still under test
+    calls.append(gui.call("POST", "/api/stop"))
+    export = gui.call("GET", "/api/trace.jsonl")
+    for e in export["body"] or []:
+        e.pop("host_us", None)
+    export["body"] = split_trace(export["body"] or [])
+    code, err = gui.close()
+    trace = [e["entry"] for e in gui.events if e["type"] == "trace"]
+    for e in trace:
+        e.pop("host_us", None)
+    # a state event carries the whole state when it was emitted, which a busy machine can catch mid-change:
+    # its content is compared through the API calls; here, only where it comes
+    others = [{"type": "state"} if e["type"] == "state" else without_seq(e) for e in gui.events if e["type"] != "trace"]
+    return {"calls": calls, "saved": saved, "export": export, "events_trace": split_trace(trace),
+            "events_other": others, "exit": code, "stderr": sorted(l for l in err if "GUI at" not in l)}
+
+
 CASES = {
     "show-body-text": lambda c: case_show(c, body_star(), "text"),
     "show-body-json": lambda c: case_show(c, body_star(), "json"),
@@ -281,6 +473,11 @@ CASES = {
     "rest-of-bus-door-text": lambda c: case_rest_of_bus_door(c, "text"),
     "rest-of-bus-door-jsonl": lambda c: case_rest_of_bus_door(c, "jsonl"),
     "unknown-protocol-version": case_unknown_version,
+    "save-and-run": case_save_and_run,
+    "two-ecus-under-test": case_two_ecus_under_test,
+    "ecu-not-reading": case_ecu_not_reading,
+    "attach-running": case_attach_running,
+    "gui": case_gui,
     "errors": case_errors,
 }
 

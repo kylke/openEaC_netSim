@@ -33,6 +33,17 @@ Flat out (fake ECUs flooding, no pacing): 12,400 Frames/s for a 4-Frame network,
 
 So today netsim holds **one** full 500 kbit/s bus, just barely (one core busy, the Rest of Bus already 4× late at worst). Beyond that, it falls behind without bound: the Trace is seconds late, and the Rest of Bus misses most of its periods, which is a *wrong simulation*, not a slow one.
 
+**The baseline** (`bench/baseline.json`, step 1). It was measured as a black box: netsim runs as its own process (`rest-of-bus --format jsonl`, or `netsim gui` with an event-stream client), so neither the harness nor the ECU sides share its CPU or its GIL. That makes it more favorable to Python than the table above, which ran the harness inside netsim's process. Of the scenarios above, `large` now keeps up, but Python sits at its limit there: its Trace lag p99 was 3.6 ms in one run and 255 ms in the next. The Q1 target fails by far:
+
+| `bench/compare.py record`, 10 s each | CPU | rx Frames/s | tx Frames/s | Trace lag p99 | Rest of Bus period error p99 |
+|---|---|---|---|---|---|
+| small | 27% | 400 / 400 | 400 / 400 | 2.1 ms | 0.7 ms |
+| medium | 78% | 2000 / 2000 | 1984 / 2000 | 12.7 ms | 7.6 ms |
+| large | 90% | 3999 / 4000 | 1824 / 2000 | 255 ms | 29.7 ms |
+| **target**: 4 buses of 1 Mbit/s, 8 ECUs under test | 111% | 8438 / 16000 | 4245 / 16000 | **5.8 s** | 362 ms |
+| target, with the GUI | 107% | 15909 / 16000 | 1335 / 16000 | 875 ms | 709 ms |
+| capacity: flat out, 200-Frame network | | 2015 Frames/s (best of 3) | | | |
+
 Startup: `netsim --help` 69 ms, `netsim show` of openEaC's Body network 77 ms. Loading a network: 1.2 s for 200 Frames, 3.1 s for 500, **5.0 s for 1000**, of which **76% is starlark-pyo3 converting the value to Python**, 24% evaluating `network.star`. The GUI re-loads the network on every edit.
 
 ### Hotspots
@@ -66,25 +77,39 @@ None of these is Python-the-language alone, and the Rust design below fixes each
 `bench/parity.py` is **black box**: it drives the `netsim` command with fake ECU sides over real Unix sockets, so the same check judges the Python netsim of today and the Rust one (`--netsim <command>`). It contains its own COBS and record code, so it doesn't depend on what it judges.
 
 ```
-uv run python bench/parity.py record                # goldens into bench/golden/ (done, from d9694f9)
-uv run python bench/parity.py check                 # 13 passed, 0 failed (twice in a row)
-uv run python bench/parity.py check --netsim rust/target/release/netsim
+uv run python bench/parity.py record                # goldens into bench/golden/ (from the Python netsim)
+uv run python bench/parity.py check                 # 18 passed, 0 failed, also with every core busy
+uv run python bench/parity.py check --netsim rust/target/release/netsim-rs
 ```
 
-The 13 cases:
+The 18 cases:
 - **`show`**: text and JSON, for openEaC's Body and Door and a 200-Frame synthetic network.
 - **`trace`**: text and JSONL, for Body edge cases: unknown id, wrong length, ECU time wrapping at 2³², an extended id.
 - **`trace` on a seeded stream**: text and JSONL, 2000 Frames from seed `20261129`, with mixed byte orders, signed Signals, short and empty Frames, and Frames sent by the wrong ECU.
 - **`rest-of-bus`** with the Door: rx entries, plus the first data of each Frame netsim sent.
 - **An unknown protocol version**: exit 3.
 - **Usage, manifest and network errors**: exit 2.
+- **`rest-of-bus --save`, then `run`** of the saved Simulation file: the file itself, and both runs.
+- **Two ECUs under test** on one bus: each one's Frames forwarded to the other, in order, and the Rest of Bus around them.
+- **An ECU under test that stops reading**: the note says its Frames are dropped, and all 30,000 Frames of the other one are still traced.
+- **Joining an ECU already running** (`attach`): its first run is dropped, and netsim sends one hello request and reads what follows.
+- **`netsim gui` through its HTTP API**:
+  - who may call (token, Host, Origin);
+  - editing and its errors, saving, browsing, 404, 405 and 415;
+  - a run with its event stream;
+  - the Trace export.
 
 What it compares:
 - **Exactly:** stdout (minus host times), exit codes and notes (as a sorted list).
 - **With tolerance:** numbers, within a relative 1e-9.
-- **Left out:** anything that depends on timing, such as `host_us` and how many times a periodic Frame went out. Timing is judged by the load scenarios instead.
+- **Left out:** anything that depends on timing. That covers:
+  - `host_us`, and how many times a periodic Frame went out;
+  - `seq` numbers;
+  - the order of entries between two sources ([The Trace](docs/design/trace.md));
+  - the state the GUI was in at the moment of an answer or event that a busy machine can catch mid-change.
 
-Not covered yet, to add in step 1: the GUI's HTTP API and event stream (`docs/design/gui-server.md`), `run` and `--save`, several ECUs under test forwarding to each other, the full-queue drop note, and `--attach` joining a running ECU (first run dropped, hello request).
+  Timing is judged by the load scenarios instead.
+- **The input is timed by what netsim does, not by sleeps.** A case waits for a Frame from netsim, or for one of its notes, before its next move. That way a slow machine gives the same result.
 
 ## 4. Architecture
 
@@ -147,7 +172,7 @@ Key choices:
 
 **Expected speedup.** The per-Frame cost goes from about 80 µs to about 1–2 µs: a table-driven decode, no allocation on the hot path, and JSON written straight to a buffer. One core then handles more than 300k Frames/s, and the work runs on real parallel threads. The target fixed in Q1 then holds with a wide margin. That target is 4 fully loaded 1 Mbit/s buses (about 32,000 Frames/s), 8 ECUs under test and the GUI attached, with:
 - the Rest of Bus's period jitter under 1 ms at p99;
-- the Trace under 10 ms behind at p99;
+- the Trace under 10 ms behind at p99 for the CLI. The GUI sends events in batches of up to 50 ms by design (ADR 0003), so for the GUI the limit is 60 ms;
 - under one core of CPU.
 
 Network loading drops by about 76%, since there is no conversion. What remains is `network.star` evaluating, which openEaC owns.
@@ -169,8 +194,8 @@ Python stays the shipped `netsim` until step 6.
 | # | Step | Benchmark | Done when |
 |---|---|---|---|
 | 0 | **ADR 0004** and docs (done): supersedes ADR 0001's choice of Python, amends ADR 0003, the crate policy; CLAUDE.md, `docs/development.md`, the Trace's order (`docs/design/trace.md`). Also an **openEaC issue** describing what step 6 needs there ([openEaC#51](https://github.com/kylke/openEaC/issues/51)), and **the Rust API** in `docs/design/library-api.md`, mirroring today's calls one for one. | — | Reviewed; openEaC has answered the issue |
-| 1 | **Harness**: `bench/` and the parity check into the repo (this report's scripts). Add to the parity check: the GUI's HTTP API and SSE stream, `run`/`--save`, several ECUs under test, the drop note, `--attach` joining a running ECU. Add a multi-bus load scenario at the Q1 target. Store `bench/baseline.json` (Python). Add `bench/compare.py`, the CI job (parity, the relative check), `rust-toolchain.toml` (edition 2021, the Rust of openEaC's Fedora 44 container), `cargo-deny`. Install `hyperfine`. | `bench/load.py` at all scenarios, Python baseline | Goldens recorded; CI runs `check` |
-| 2 | **`netsim-core`: protocol and codec.** COBS, records, layouts, `decode`/`encode`/`physical`/`raw`, the `signal_bits` rule checked against openEaC's `network.star` like today. | `criterion`: decode 8 Signals < 0.2 µs, COBS + parse < 0.1 µs | Unit tests ported from `test_bus_channel`, `test_codec` |
+| 1 | **Harness** (done): parity's 5 new cases (GUI, `run`/`--save`, two ECUs under test, an ECU that stops reading, attaching to a running ECU); `bench/load.py` as a black box, with the `target` scenario and `capacity`; `bench/baseline.json` (Python) and `bench/compare.py`; parity in CI; [PORTING.md](PORTING.md), the checklist of the 154 tests. The toolchain and `cargo-deny` moved to step 2, which creates the workspace they act on. | `bench/compare.py record` (the table in section 2) | 18 cases pass, also with every core busy; CI runs them |
+| 2 | **The workspace and `netsim-core`'s protocol and codec**: `rust/Cargo.toml`, edition 2021, with `rust-version` at the Rust of Fedora 44's `cargo` (1.100 today; openEaC's container uses Fedora's `cargo`, not rustup, so `rust-toolchain.toml` would not apply there); `cargo-deny` and its CI job; COBS, records, layouts, `decode`/`encode`/`physical`/`raw`, and the `signal_bits` rule, checked against openEaC's `network.star` as today. | `criterion`: decode 8 Signals < 0.2 µs, COBS + parse < 0.1 µs | Unit tests ported from `test_bus_channel` and `test_codec` (PORTING.md) |
 | 3 | **Networks, manifests, Simulation files** (`starlark` 0.14.2, serde), then **`netsim-rs show`**. | `hyperfine`: `show` of a 1000-Frame network ≤ its evaluation time (Python: 5.0 s) | `show-*` parity cases pass |
 | 4 | **The Simulation**: channel client, router per bus with batching writer, Rest of Bus, watcher, ECU processes, events; then **`trace`, `rest-of-bus`, `run`**. | `bench/load.py` against `netsim-rs`: Q1 target (jitter, lag, CPU) | All CLI parity cases pass; load scenarios meet the target |
 | 5 | **The GUI server** (axum, SSE, the Workspace history), the front end embedded; then **`netsim-rs gui`**. | Load scenario with a browser client attached: same target | GUI parity cases pass; `npm test` unchanged |
@@ -179,7 +204,7 @@ Python stays the shipped `netsim` until step 6.
 
 ## Decisions
 
-- **Q1. The target:** 4 full 1 Mbit/s buses, 8 ECUs under test with the GUI attached, Rest of Bus jitter p99 < 1 ms, Trace lag p99 < 10 ms, under one core. Network load becomes "at most the evaluation time, and no reload unless a file changed".
+- **Q1. The target:** 4 full 1 Mbit/s buses, 8 ECUs under test with the GUI attached, Rest of Bus jitter p99 < 1 ms, Trace lag p99 < 10 ms (60 ms through the GUI, which sends events in 50 ms batches), under one core. Network load becomes "at most the evaluation time, and no reload unless a file changed".
 - **Q2. Parity:** exact goldens for behavior; tolerances only for timing.
 - **Q3. Python fixes:** dropped, since that code goes. The measured Python numbers stay as the baseline.
 - **Q4, Q11. openEaC:** it uses `netsim-core` through the submodule; its tests move to Rust.

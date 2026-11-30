@@ -63,13 +63,30 @@ netsim is being rewritten in Rust ([ADR 0004](../adr/0004-netsim-is-a-rust-works
 uv run python bench/parity.py check                    # the netsim command against bench/golden/
 uv run python bench/parity.py check --netsim <command> # another implementation, e.g. rust/target/release/netsim-rs
 uv run python bench/parity.py record [CASE ...]        # re-record goldens (only for a fixed bug: say why in the commit)
-uv run python bench/load.py small|medium|large [--front-end gui] [--seconds 10]
+uv run python bench/load.py small|medium|large|target [--front-end gui] [--seconds 10] [--netsim <command>]
+uv run python bench/load.py capacity [--netsim <command>]
+uv run python bench/compare.py record                  # bench/baseline.json, from this machine
+uv run python bench/compare.py check [--netsim <command>] [--require-target]
+uv run python bench/compare.py relative --netsim <command> [--min-ratio 5]
 ```
 
 - **`parity.py`** is a black box. It drives the `netsim` command with fake ECU sides over Unix sockets, from streams built with a fixed seed. Most of what it compares must match exactly: stdout, exit status, notes (sorted), and what netsim sent. Numbers may differ by a relative 1e-9. It leaves out what depends on timing: host times, and how many times a periodic Frame went out.
-- **`load.py`** runs a realistic load for a few seconds: ECU sides sending at a fixed rate, in their own processes, and the Rest of Bus playing the other ECUs. It prints one JSON line with CPU use, the rates netsim achieved, the Rest of Bus's period, and how far the Trace lags behind.
+  A case times its input by what netsim does (a Frame it sent, a note it printed), never by a sleep alone, so that a slow machine gives the same result. CI runs it, with openEaC.
+- **`load.py`** is a black box too. A paced scenario runs a realistic load: ECU sides sending at a fixed rate, each in a process of its own, and the Rest of Bus playing the other ECUs. After a second's warm-up it measures, for a few seconds:
+  - netsim's CPU use, from `/proc`;
+  - the rates netsim achieved;
+  - how far the Trace lags behind (`time_us` carries the host's monotonic time when the ECU side wrote the Frame);
+  - the error of the Rest of Bus's periods.
 
-Timing depends on the machine. The performance gate is therefore run on a developer's machine, not on CI's shared runners: before merging a step of the rewrite, run the load scenarios and put their numbers in the pull request.
+  It drives `rest-of-bus --format jsonl` (`--front-end cli`), or `netsim gui` through its event stream (`--front-end gui`). `target` is the target of the plan: 4 buses of 1 Mbit/s, 8 ECUs under test, 32,000 Frames/s. `capacity` floods one Bus Channel, and gives the Frames/s netsim traces flat out, as the best of 3 runs.
+- **`compare.py`** is the performance gate.
+  - `check` fails when a paced scenario is more than 10% worse than `bench/baseline.json`, and reports whether `target` meets the plan's target.
+  - `capacity` varies by 20% or more between runs of the same code, so `check` only reports it.
+  - `relative` runs `capacity` on two implementations, one after the other on the same machine, and fails when the first one is not at least `--min-ratio` times faster.
+
+Timing depends on the machine, so the baseline records which machine it came from. The gate is therefore run on a developer's machine, not on CI's shared runners: before merging a step of the rewrite, run `compare.py check` and put its table in the pull request. `relative` is robust to noise, and CI runs it once a Rust build exists.
+
+[PORTING.md](../PORTING.md) lists every pytest test and where it goes in Rust.
 
 ## CI
 

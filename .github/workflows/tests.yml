@@ -6,6 +6,7 @@
 # (NETSIM_REQUIRE_OPENEAC). The end-to-end tests against openEaC's Door ECU
 # skip here: nothing builds its firmware. The gui job tests and builds the
 # GUI's front end, then checks that netsim serves it and that the wheel holds it.
+# The parity check (bench/parity.py) runs once, on Python 3.14, with openEaC.
 name: Tests
 
 on:
@@ -23,7 +24,7 @@ concurrency:
 jobs:
   pytest:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -60,6 +61,13 @@ jobs:
           OPENEAC_DIR: ${{ github.workspace }}/openEaC
           NETSIM_REQUIRE_OPENEAC: ${{ env.HAS_OPENEAC_KEY == 'true' && '1' || '' }}
         run: uv run pytest -rs
+
+      - name: Parity check (bench/golden/)
+        if: env.HAS_OPENEAC_KEY == 'true' && matrix.python == '3.14'
+        working-directory: netsim
+        env:
+          OPENEAC_DIR: ${{ github.workspace }}/openEaC
+        run: uv run python bench/parity.py check
 
   gui:
     runs-on: ubuntu-latest
