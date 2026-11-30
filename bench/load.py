@@ -3,7 +3,7 @@
 black box, so that the same scenario judges the Python netsim and the Rust one.
 
     python bench/load.py medium                       # one scenario, prints one JSON line
-    python bench/load.py target --front-end gui --netsim "rust/target/release/netsim-rs"
+    python bench/load.py target --front-end gui --netsim "rust/target/release/netsim"
 
 Paced scenarios (small, medium, large, target): fake ECU sides, each in a
 process of its own, send at a fixed rate, as ECUs do; netsim plays the Rest of

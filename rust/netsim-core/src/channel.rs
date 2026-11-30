@@ -543,6 +543,14 @@ impl BusChannel {
         (&self.inner.stream).write_all(&wire)
     }
 
+    /// Writes bytes as they are, under the lock `send` takes: what the
+    /// Python netsim's `channel.sock.sendall` does, for tests of how an ECU
+    /// takes a malformed record. No listener hears it.
+    pub fn send_raw(&self, wire: &[u8]) -> io::Result<()> {
+        let _guard = self.inner.send_lock.lock().unwrap_or_else(|e| e.into_inner());
+        (&self.inner.stream).write_all(wire)
+    }
+
     /// Shuts the socket down both ways; the reader then ends.
     pub fn close(&self) {
         let _ = self.inner.stream.shutdown(Shutdown::Both);

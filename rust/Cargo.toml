@@ -7,7 +7,7 @@ resolver = "2"
 members = ["netsim-core", "netsim"]
 
 [workspace.package]
-version = "0.0.0"
+version = "0.1.0"
 edition = "2021"
 # The oldest Rust netsim is tested with. openEaC's dev container builds with
 # Fedora 44's cargo (1.100 when this was written), which is newer.

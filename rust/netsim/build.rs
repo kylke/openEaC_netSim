@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Embeds the GUI's built front end (gui/: `npm run build`, which writes it
-//! into src/netsim/gui/static/) in netsim-rs, when it is there at build time
-//! (PERF_REWRITE_PLAN.md, Q21). Without it, netsim-rs gui serves a page that
+//! into src/netsim/gui/static/) in netsim, when it is there at build time
+//! (PERF_REWRITE_PLAN.md, Q21). Without it, netsim gui serves a page that
 //! says how to build it: `cargo build` never needs Node.
 //!
 //! It writes $OUT_DIR/static_files.rs: `static FILES: &[(&str, &[u8])]`, each

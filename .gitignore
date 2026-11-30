@@ -11,3 +11,4 @@ gui/node_modules/
 
 # The Rust workspace's build output
 rust/target/
+examples/openeac-blackbox/target/

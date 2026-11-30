@@ -1212,7 +1212,7 @@ dependencies = [
 
 [[package]]
 name = "netsim"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "axum",
  "clap",
@@ -1225,7 +1225,7 @@ dependencies = [
 
 [[package]]
 name = "netsim-core"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "criterion",
  "regex",

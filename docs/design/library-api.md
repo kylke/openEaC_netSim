@@ -83,7 +83,7 @@ Everything below is importable from `netsim` (`from netsim import Ecu, RestOfBus
 - **`Simulation`**: `start()`, `wait(timeout)`, `stop()`, `abort()`, `subscribe(listener)`, `info()`, `state`, `ecus`, `network`, `trace` ([The Simulation](simulation.md)).
 - **`Trace`**: `entry(direction, bus, frame, ecu=None)`, `text(entry)` ([The Trace](trace.md)).
 
-## The Rust API (planned)
+## The Rust API
 
 [ADR 0004](../../adr/0004-netsim-is-a-rust-workspace-its-core-is-the-api.md) moves netsim to Rust, and its library API with it: the crate `netsim-core` (`rust/netsim-core`). Until the switch (step 6 of [the plan](../../PERF_REWRITE_PLAN.md)), the Python API above is the one openEaC uses. After the switch, this section replaces it.
 
@@ -141,6 +141,7 @@ Each `network::Signal` computes its layout once, when it is made (`Signal::new`,
 | `receive(timeout)` | `receive(timeout) -> Option<channel::Frame>` |
 | `send(can_id, data, extended)` | `send(can_id: u32, data: &[u8], extended: bool) -> io::Result<channel::Frame>` |
 | `listen`, `listen_sent`, `close` | `listen(f)`, `listen_sent(f)`, `close()` |
+| `sock.sendall(wire)` (bytes as they are, a malformed record too) | `send_raw(wire: &[u8]) -> io::Result<()>` |
 
 **`channel::Frame`** (a `Copy` struct) has `can_id`, `data()`, `time_us`, `extended` and `host_time` (`Instant`). Two frames are equal when everything but their `host_time` is. `Frame::new(can_id, data, time_us, extended, host_time)` gives `None` for more than 8 bytes.
 
@@ -166,7 +167,7 @@ The protocol itself (step 2):
 
 ### Rest of Bus
 
-**`rest_of_bus::RestOfBus::new(network: Arc<Network>, ecus_under_test, channels)`**. `channels` maps each bus to anything that implements the trait **`FrameSink`** (`fn send(&self, can_id: u32, data: &[u8])`): a `BusChannel`, or a router.
+**`rest_of_bus::RestOfBus::new(network: Arc<Network>, ecus_under_test, channels)`**. `channels` maps each bus to a `BusChannel` (so `door.channels()` will do, as Python's `door.channels`) or to an `Arc<dyn FrameSink>`: the trait **`FrameSink`** (`fn send(&self, can_id: u32, data: &[u8])`) is what the Simulation's routers implement. Both go through the trait `IntoFrameSink`.
 
 | Python | Rust |
 |---|---|
@@ -185,6 +186,8 @@ The protocol itself (step 2):
 - **`trace::Entry`**: `to_json()` (or `write_json(&mut String)`) gives today's JSON line, `text()` its text line.
 
 ### Porting a Black-box Test
+
+openEaC's Black-box Tests are ported in [`examples/openeac-blackbox/`](../../examples/openeac-blackbox/): what openEaC copies to `testbed/blackbox/` at its switch-over, with its own `netsim-core` path. They pass against openEaC's Door, as the pytest tests do.
 
 ```python
 with Ecu(command, {"Body": sock}) as door:

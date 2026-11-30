@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! netsim: the Bus Side of the Bus Channels of emulated ECUs (adr/0004). Built
-//! as `netsim-rs` until it replaces the Python netsim; it answers as `netsim`.
+//! netsim: the Bus Side of the Bus Channels of emulated ECUs (adr/0004).
 //!
 //! Exit status: 0 when stopped, or when every ECU under test closed a Bus
 //! Channel or exited; 1 when an ECU under test cannot be started or a Bus
@@ -159,7 +158,7 @@ fn show(network: NetworkArgs, format: ShowFormat) -> Result<u8, String> {
         ShowFormat::Json => show_json(&network),
     };
     let mut out = std::io::stdout().lock();
-    // A closed stdout (netsim-rs show | head) is not an error of netsim's.
+    // A closed stdout (netsim show | head) is not an error of netsim's.
     let _ = out.write_all(text.as_bytes()).and_then(|_| out.flush());
     Ok(EXIT_OK)
 }

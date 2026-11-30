@@ -22,23 +22,28 @@ What netsim needs to know about an ECU under test is in its **ECU Manifest**, a 
 ## Requirements
 
 - Linux, or WSL 2 on Windows. Bus Channels are Unix sockets, so on WSL keep them on the Linux file system, not under `/mnt/c`.
-- Python 3.11 or later, and [uv](https://docs.astral.sh/uv/).
-- For the GUI from a clone: Node 22 or later, only to build its front end once. An installed wheel already holds it.
+- netsim itself: a release binary (Linux x86_64 or aarch64), or Rust 1.95 or later (`cargo`) to build it from a clone.
+- For the GUI built from a clone: Node 22 or later, only to build its front end once, before building netsim. A release binary already holds it.
 - ECU Applications to run. The examples use openEaC's Door, cloned next to netsim (`../openEaC`) and built.
 
 ## Install
 
+From a release: unpack `netsim-<version>-<target>.tar.gz` and put its `netsim` on your `PATH`.
+
+From a clone:
+
 ```
-uv sync                 # a .venv with netsim and pytest
-uv run netsim --help
+(cd gui && npm ci --ignore-scripts && npm run build)   # the GUI's front end, embedded in netsim
+cargo install --locked --path rust/netsim              # netsim in ~/.cargo/bin
+netsim --help
 ```
 
-or `uv tool install .` to put `netsim` on your `PATH`. netsim's only dependency is `starlark-pyo3`.
+Built without the front end, netsim does everything, but `netsim gui` shows a page that says how to build it.
 
 ## Look at a network
 
 ```
-uv run netsim show --network ../openEaC/testbed/networks/oem/body.star
+netsim show --network ../openEaC/testbed/networks/oem/body.star
 ```
 
 prints its Contributors, buses, ECUs, and Frames with their Signals:
@@ -61,7 +66,7 @@ frames
 [examples/door.host.ecu.json](../../examples/door.host.ecu.json) is the ECU Manifest of openEaC's Door, built on the host (a Host Run, `testbed/build/host-mps2-an386/`), seen from this clone. With the Door built:
 
 ```
-uv run netsim rest-of-bus --manifest examples/door.host.ecu.json
+netsim rest-of-bus --manifest examples/door.host.ecu.json
 ```
 
 netsim starts the Door with the manifest's command, connects to its Bus Channel, plays the Bcm (the other ECU of the network) and prints the Trace until you press Ctrl-C:
@@ -84,8 +89,8 @@ openEaC keeps its own manifests next to the Door's Config Source: `testbed/apps/
 To save this Simulation and run it again later:
 
 ```
-uv run netsim rest-of-bus --manifest examples/door.host.ecu.json --save door.sim.json
-uv run netsim run door.sim.json
+netsim rest-of-bus --manifest examples/door.host.ecu.json --save door.sim.json
+netsim run door.sim.json
 ```
 
 The [command line reference](cli.md) has every option.
@@ -96,7 +101,7 @@ The GUI's front end is built from `gui/`, once per clone:
 
 ```
 cd gui && npm ci --ignore-scripts && npm run build && cd ..
-uv run netsim gui --manifest examples/door.host.ecu.json
+netsim gui --manifest examples/door.host.ecu.json
 ```
 
 netsim prints a URL such as `http://127.0.0.1:7420/#token=…` and opens it in your browser (on WSL, open it in the Windows browser). Press **Start**: the Trace fills the middle of the page, the Door's console and netsim's notes are below. [The GUI](gui.md) explains each part.

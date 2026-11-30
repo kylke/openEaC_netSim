@@ -8,8 +8,10 @@
 # GUI's front end, then checks that netsim serves it and that the wheel holds it.
 # The parity check (bench/parity.py) runs once, on Python 3.14, with openEaC.
 # The rust job tests the Rust workspace (rust/, adr/0004) on its oldest Rust and
-# on stable, then runs the parity cases netsim-rs passes so far and the relative
-# capacity check; the crates job checks the crate policy (cargo-deny, check_crates.py).
+# on stable, then runs the parity cases against the Rust netsim and the relative
+# capacity check, and builds the port of openEaC's Black-box Tests
+# (examples/openeac-blackbox/: nothing here runs openEaC's Door); the crates job
+# checks the crate policy (cargo-deny, check_crates.py).
 name: Tests
 
 on:
@@ -144,7 +146,7 @@ jobs:
           rustup toolchain install ${{ matrix.rust }} --profile minimal --component rustfmt,clippy
           rustup default ${{ matrix.rust }}
 
-      # On stable, netsim-rs embeds the built front end (rust/netsim/build.rs),
+      # On stable, netsim embeds the built front end (rust/netsim/build.rs),
       # and the_built_front_end_is_served must pass.
       - name: Install Node
         if: matrix.rust == 'stable'
@@ -179,28 +181,32 @@ jobs:
         working-directory: netsim/rust
         run: cargo bench --locked --no-run
 
-      # The parity cases netsim-rs passes so far (PERF_REWRITE_PLAN.md): each
-      # step adds those of the commands it brings.
-      - name: Parity of netsim-rs
+      # What openEaC copies at its switch-over (openEaC#51): it must keep
+      # building on netsim-core's API. It runs only against a built Door.
+      - name: The port of openEaC's Black-box Tests builds
+        working-directory: netsim/examples/openeac-blackbox
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked --no-run
+
+      # The Rust netsim against the goldens recorded from the Python one.
+      - name: Parity of the Rust netsim
         if: env.HAS_OPENEAC_KEY == 'true' && matrix.rust == 'stable'
         working-directory: netsim
         env:
           OPENEAC_DIR: ${{ github.workspace }}/openEaC
         run: |
           cargo build --locked --release --manifest-path rust/Cargo.toml
-          python3 bench/parity.py check --netsim rust/target/release/netsim-rs \
-            show-body-text show-body-json show-door-text show-door-json show-synthetic-json \
-            trace-body-text trace-body-jsonl trace-synthetic-text trace-synthetic-jsonl \
-            rest-of-bus-door-text rest-of-bus-door-jsonl unknown-protocol-version save-and-run \
-            two-ecus-under-test ecu-not-reading attach-running errors gui
+          python3 bench/parity.py check --netsim rust/target/release/netsim
 
-      # The plan's coarse check on shared runners: netsim-rs traces at least 5
+      # The plan's coarse check on shared runners: the Rust netsim traces at least 5
       # times as many Frames/s as the Python netsim, flat out, in this job.
       - name: Set up uv (the Python netsim, for the relative check)
         if: env.HAS_OPENEAC_KEY == 'true' && matrix.rust == 'stable'
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
 
-      - name: netsim-rs against the Python netsim
+      - name: The Rust netsim against the Python netsim
         if: env.HAS_OPENEAC_KEY == 'true' && matrix.rust == 'stable'
         working-directory: netsim
         env:
@@ -208,7 +214,7 @@ jobs:
         run: |
           uv sync --locked
           cargo build --locked --release --manifest-path rust/Cargo.toml
-          uv run python bench/compare.py relative --netsim rust/target/release/netsim-rs
+          uv run python bench/compare.py relative --netsim rust/target/release/netsim
 
   crates:
     runs-on: ubuntu-latest
