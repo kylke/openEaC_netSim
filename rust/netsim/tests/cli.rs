@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The netsim-rs command, run as a process, against fake ECU sides. Ported
+//! The netsim command, run as a process, against fake ECU sides. Ported
 //! from tests/test_cli.py.
 
 #[path = "../../netsim-core/tests/common/mod.rs"]
@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use common::{body_star, change_json, door_star, frame_bytes, hello, needs_openeac, write_manifest, EcuSide, TempDir};
 
 fn netsim(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_netsim-rs")).args(args).output().unwrap()
+    Command::new(env!("CARGO_BIN_EXE_netsim")).args(args).output().unwrap()
 }
 
 fn stdout(o: &Output) -> String {
@@ -171,9 +171,9 @@ fn sleep_ms(ms: u64) {
     std::thread::sleep(Duration::from_millis(ms));
 }
 
-/// Starts netsim-rs; `finish` collects what it printed.
+/// Starts netsim; `finish` collects what it printed.
 fn spawn(args: &[&str]) -> Child {
-    Command::new(env!("CARGO_BIN_EXE_netsim-rs"))
+    Command::new(env!("CARGO_BIN_EXE_netsim"))
         .args(args)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -190,7 +190,7 @@ fn finish(child: Child) -> Output {
     });
     output.recv_timeout(5 * SECOND).unwrap_or_else(|_| {
         let _ = Command::new("kill").args(["-KILL", &pid.to_string()]).status();
-        panic!("netsim-rs did not exit within 5 s")
+        panic!("netsim did not exit within 5 s")
     })
 }
 
@@ -264,7 +264,7 @@ fn a_manifest_is_required() {
 }
 
 /// The stand-in ECU of `rest_of_bus_starts_the_ecu_from_its_manifest`: this
-/// test binary, run by netsim-rs from the manifest's folder. It serves
+/// test binary, run by netsim from the manifest's folder. It serves
 /// door.can0.sock, says it is ready, sends its hello and a DoorStatus, and
 /// exits 0.3 s later. Ignored, and only acts next to its marker file.
 #[test]
@@ -608,7 +608,7 @@ fn sigterm_while_starting_stops_netsim() {
 fn netsim_gui_prints_its_url_and_stops_on_sigterm() {
     use std::io::{BufRead, BufReader, Read};
     let tmp = TempDir::new();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_netsim-rs"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_netsim"))
         .args(["gui", "--port", "0", "--no-browser"])
         .current_dir(tmp.path())
         .stderr(Stdio::piped())
@@ -641,7 +641,7 @@ fn netsim_gui_prints_its_url_and_stops_on_sigterm() {
             assert_eq!(status.code(), Some(0));
             break;
         }
-        assert!(Instant::now() < deadline, "netsim-rs gui did not stop");
+        assert!(Instant::now() < deadline, "netsim gui did not stop");
         sleep_ms(20);
     }
 }

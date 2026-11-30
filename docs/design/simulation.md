@@ -95,7 +95,7 @@ Each bus of the network has a router. It holds one **writer** per ECU under test
 - **A Frame of the Rest of Bus** goes to the writers of **every** ECU under test on its bus, and once into the Trace as `tx`. It is sent only when at least one ECU under test is on that bus. The router's send never blocks and never raises.
 - **When a queue is full**, later Frames for that ECU are dropped, with one note: "door: Bus Channel Body: not reading: Frames to it are dropped". Once its queue has emptied again: "door: Bus Channel Body: reading again". An ECU that stops reading (paused in a debugger) thus delays only itself.
 - A write error ends that writer quietly: the watcher reports the ECU's end.
-- In `netsim-rs`, a writer writes all the Frames waiting for it (at most 64) in one go: under load, fewer system calls and wake-ups, with the same order and the same Frames.
+- In the Rust netsim, a writer writes all the Frames waiting for it (at most 64) in one go: under load, fewer system calls and wake-ups, with the same order and the same Frames.
 
 ## Ending
 

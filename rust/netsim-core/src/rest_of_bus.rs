@@ -25,6 +25,24 @@ impl FrameSink for BusChannel {
     }
 }
 
+/// What `RestOfBus::new` takes as a bus's sink: a `BusChannel` (as
+/// `Ecu::channels()` gives them), or any `Arc<dyn FrameSink>`.
+pub trait IntoFrameSink {
+    fn into_frame_sink(self) -> Arc<dyn FrameSink>;
+}
+
+impl IntoFrameSink for BusChannel {
+    fn into_frame_sink(self) -> Arc<dyn FrameSink> {
+        Arc::new(self)
+    }
+}
+
+impl IntoFrameSink for Arc<dyn FrameSink> {
+    fn into_frame_sink(self) -> Arc<dyn FrameSink> {
+        self
+    }
+}
+
 /// When a periodic Frame sent at `due` goes out next: one period later, with
 /// no drift; when the host fell more than a period behind, one period from
 /// now (the missed sends are skipped, not sent as a burst).
@@ -147,14 +165,14 @@ pub struct RestOfBus {
 
 impl RestOfBus {
     /// `ecus_under_test`: the ECUs it does not play; `channels`: bus -> where
-    /// to send. Not started.
-    pub fn new<E: Into<String>, B: Into<String>>(
+    /// to send (`door.channels()` will do). Not started.
+    pub fn new<E: Into<String>, B: Into<String>, S: IntoFrameSink>(
         network: Arc<Network>,
         ecus_under_test: impl IntoIterator<Item = E>,
-        channels: impl IntoIterator<Item = (B, Arc<dyn FrameSink>)>,
+        channels: impl IntoIterator<Item = (B, S)>,
     ) -> RestOfBus {
         let under_test: HashSet<String> = ecus_under_test.into_iter().map(Into::into).collect();
-        let channels: HashMap<String, Arc<dyn FrameSink>> = channels.into_iter().map(|(b, c)| (b.into(), c)).collect();
+        let channels: HashMap<String, Arc<dyn FrameSink>> = channels.into_iter().map(|(b, c)| (b.into(), c.into_frame_sink())).collect();
         let frames: Vec<usize> = network
             .frames()
             .iter()

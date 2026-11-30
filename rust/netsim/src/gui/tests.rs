@@ -2,7 +2,7 @@
 //! The GUI's server (adr/0003), through HTTP as the browser uses it, against a
 //! fake ECU side: who may call, editing the Workspace, running it, the events
 //! (tests/test_gui_server.py). Unit tests of the binary: they need its
-//! modules. The two that run netsim-rs itself are in tests/cli.rs.
+//! modules. The two that run netsim itself are in tests/cli.rs.
 
 #[path = "../../../netsim-core/tests/common/mod.rs"]
 mod common;
@@ -401,7 +401,7 @@ fn without_a_built_front_end_the_page_says_how_to_build_it() {
     assert!(String::from_utf8_lossy(&page.body).contains("npm ci --ignore-scripts &amp;&amp; npm run build"));
 }
 
-/// The front end gui/ builds, as netsim-rs embeds it: its page and the assets it names.
+/// The front end gui/ builds, as netsim embeds it: its page and the assets it names.
 #[test]
 fn the_built_front_end_is_served() {
     let built = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../src/netsim/gui/static/index.html");

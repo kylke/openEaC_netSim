@@ -219,3 +219,22 @@ fn a_batch_is_one_write_of_each_frame_in_order() {
     assert!(side.wait_done(SECOND));
     assert_eq!(side.frames(), vec![(0x100, vec![1]), (0x101, vec![])]);
 }
+
+/// What the Black-box Tests' `channel.sock.sendall` did: bytes as they are,
+/// a malformed record too; the ECU side gets exactly them.
+#[test]
+fn send_raw_writes_the_bytes_as_they_are() {
+    let dir = TempDir::new();
+    let side = side(&dir);
+    let channel = connect(&side);
+    let short = [
+        0x02, 0x01, 0x02, 0x02, 0x01, 0x01, 0x02, 0x04, 0x01, 0x01, 0x01, 0x05, 0x01, 0x34, 0x12, 0x00,
+    ];
+    channel.send_raw(&short).unwrap();
+    let deadline = std::time::Instant::now() + ms(2000);
+    while side.received().len() < short.len() {
+        assert!(std::time::Instant::now() < deadline, "{:?}", side.received());
+        std::thread::sleep(ms(5));
+    }
+    assert_eq!(side.received(), short);
+}

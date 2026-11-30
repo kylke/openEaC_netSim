@@ -4,7 +4,10 @@
 
 - every crate a netsim crate depends on directly is on the allowed list, and
   pinned to an exact version (`=x.y.z`);
-- every crate version in Cargo.lock was published at least two weeks ago.
+- every crate version in Cargo.lock was published at least two weeks ago;
+- the port of openEaC's Black-box Tests (examples/openeac-blackbox/), a
+  workspace of its own, follows the same rules, and locks only crates of
+  Cargo.lock at the same versions (so the age check covers them).
   It asks crates.io for each one, one request a second, as its crawler policy
   asks.
 
@@ -25,8 +28,9 @@ from pathlib import Path
 
 LOCK = Path(__file__).resolve().parent / "Cargo.lock"
 # adr/0004's allowed list; criterion only for benchmarks.
-ALLOWED = {"starlark", "serde", "serde_json", "crossbeam-channel", "clap", "axum", "tokio", "include_dir", "regex", "futures-core"}
+ALLOWED = {"starlark", "serde", "serde_json", "crossbeam-channel", "clap", "axum", "tokio", "futures-core", "regex"}
 ALLOWED_DEV = ALLOWED | {"criterion"}
+BLACKBOX = LOCK.parent.parent / "examples" / "openeac-blackbox"
 API = "https://crates.io/api/v1/crates/{name}/{version}"
 AGENT = "netsim-crate-age-check (adr/0004)"
 
@@ -78,13 +82,21 @@ def check(days):
     return len(packages), young
 
 
+def registry_packages(lock):
+    with open(lock, "rb") as f:
+        return {(p["name"], p["version"]) for p in tomllib.load(f)["package"] if p.get("source", "").startswith("registry+")}
+
+
 def direct_dependencies():
-    """Problems with the direct dependencies of the workspace's crates."""
+    """Problems with the direct dependencies of the workspace's crates, and of the Black-box Tests' port."""
     with open(LOCK.parent / "Cargo.toml", "rb") as f:
-        members = tomllib.load(f)["workspace"]["members"]
+        members = [LOCK.parent / m for m in tomllib.load(f)["workspace"]["members"]] + [BLACKBOX]
     problems = []
-    for member in members:
-        with open(LOCK.parent / member / "Cargo.toml", "rb") as f:
+    for name, version in sorted(registry_packages(BLACKBOX / "Cargo.lock") - registry_packages(LOCK)):
+        problems.append(f"examples/openeac-blackbox/Cargo.lock: {name} {version} is not in rust/Cargo.lock")
+    for directory in members:
+        member = directory.name
+        with open(directory / "Cargo.toml", "rb") as f:
             manifest = tomllib.load(f)
         for table, allowed in (("dependencies", ALLOWED), ("build-dependencies", ALLOWED), ("dev-dependencies", ALLOWED_DEV)):
             for name, spec in manifest.get(table, {}).items():

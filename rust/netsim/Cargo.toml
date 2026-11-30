@@ -1,16 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 [package]
 name = "netsim"
-description = "The Network Simulator's command line (adr/0004): netsim-rs until it replaces the Python netsim"
+description = "The Network Simulator's command line and GUI (adr/0004)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-
-[[bin]]
-name = "netsim-rs"
-path = "src/main.rs"
 
 [dependencies]
 netsim-core = { path = "../netsim-core" }

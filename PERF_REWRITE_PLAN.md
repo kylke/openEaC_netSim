@@ -199,7 +199,7 @@ Python stays the shipped `netsim` until step 6.
 | 3 | **Networks, manifests, Simulation files** (`starlark` 0.14.2, serde), then **`netsim-rs show`** (done; see below). | `hyperfine`: `show` of a 1000-Frame network ≤ its evaluation time (Python: 5.0 s) | `show-*` parity cases pass |
 | 4 | **The Simulation**: channel client, router per bus with batching writer, Rest of Bus, watcher, ECU processes, events; then **`trace`, `rest-of-bus`, `run`** (done; see below). | `bench/load.py` against `netsim-rs`: Q1 target (jitter, lag, CPU) | All CLI parity cases pass; load scenarios meet the target |
 | 5 | **The GUI server** (axum, SSE, the Workspace history), the front end embedded; then **`netsim-rs gui`** (done; see below). | Load scenario with a browser client attached: same target | GUI parity cases pass; `npm test` unchanged |
-| 6 | **Switch-over.** Rename `netsim-rs` to `netsim`; port openEaC's Black-box Tests to Rust on `netsim-core` (one openEaC change, then move its `tools/netsim` pin); release binaries from CI for Linux x86_64 and aarch64. | Full suite, against the baseline | openEaC's tests green on the new pin |
+| 6 | **Switch-over.** Rename `netsim-rs` to `netsim`; port openEaC's Black-box Tests to Rust on `netsim-core` (one openEaC change, then move its `tools/netsim` pin); release binaries from CI for Linux x86_64 and aarch64 (netsim's side done; see below). | Full suite, against the baseline | openEaC's tests green on the new pin |
 | 7 | **Remove Python**: `src/netsim/`, `pyproject.toml`, the pytest suite (the parity harness stays, or is ported to Rust later). Update `docs/` and `docs/design/library-api.md` for the Rust API. | — | Docs describe only the Rust netsim |
 
 ### Step 2, measured
@@ -297,6 +297,16 @@ Found on the way:
 - **axum and tokio bring 28 crates.** 3 were younger than two weeks (`bytes`, `hyper`, `pin-project-lite`), and `check_crates.py --fix` moved them back. All are MIT or Apache-2.0.
 - **The front end is embedded from `src/netsim/gui/static/`,** where `npm run build` writes it, not from `gui/dist` as planned. A `build.rs` of 40 lines does what `include_dir` would have, so that crate is off the list.
 - **Not done: Q14's "no needless network reloads".** The preview is made again after each edit, as in Python. With `show` of 1000 Frames at 0.72 s, an edit of a large network's setup still waits that long.
+
+### Step 6, netsim's side
+
+- **`netsim-rs` is `netsim`:** the binary takes its package's name, and the docs install it (`cargo install --locked --path rust/netsim`, or a release binary). The Python netsim stays, unchanged but for bug fixes, as the parity reference until step 7.
+- **openEaC's Black-box Tests are ported** in `examples/openeac-blackbox/`: a crate laid out as openEaC's `testbed/blackbox/` will be, in openEaC's `rustfmt` style, with its own lock (only crates of `rust/Cargo.lock`, at the same versions: `check_crates.py` checks it). Against openEaC's Door (its Host Run), its 11 tests pass, as the 11 pytest tests do, four runs in a row. CI formats, lints and builds it; nothing there runs the Door.
+- **The API gained what the port needed:** `BusChannel::send_raw`, for the test that writes a record one byte short (Python's `channel.sock.sendall`), and `RestOfBus::new` taking an ECU's channels as they are (`door.channels()`, through `IntoFrameSink`), as the porting example of `docs/design/library-api.md` already showed.
+- **Release binaries:** `.github/workflows/release.yml` builds `netsim` for x86_64 and aarch64 (cross-compiled, then run under QEMU's user mode), the front end embedded, and publishes them as a GitHub release for a tag `vX.Y.Z` that matches the workspace's version (now 0.1.0, the Python package's). It runs on pull requests that change it, without publishing.
+- **The full suite against the baseline** (`bench/compare.py check`, this machine): no regression; `target` meets Q1 through the command line (72% CPU, lag p99 3.2 ms) and through the GUI (33%, 52 ms); capacity 351,000–412,000 Frames/s against Python's 2,015.
+
+**Left to openEaC** (openEaC#51; netsim never edits it): copy `examples/openeac-blackbox/` to `testbed/blackbox/` with `path = "../../tools/netsim/rust/netsim-core"`, run it from ctest with `cargo test` instead of pytest, drop `starlark-pyo3` from its image, and move the `tools/netsim` pin to this step's merge. The step is done when openEaC's tests pass on that pin.
 
 ## Decisions
 

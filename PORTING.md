@@ -11,7 +11,7 @@ The checklist of the Rust rewrite ([PERF_REWRITE_PLAN.md](PERF_REWRITE_PLAN.md),
 | `test_codec.py` | 7 | 2, 3 | `netsim-core` `codec` tests (step 2); `signal_bits` against `network.star`'s own, once networks load (step 3) |
 | `test_door_e2e.py` | 2 | 4 | `rust/netsim/tests/door_e2e.rs`, against openEaC's Door, skipped as today without it |
 | `test_ecu.py` | 4 | 4 | `netsim-core` `ecu` tests |
-| `test_gui_server.py` | 25 | 5 | `rust/netsim/src/gui/tests.rs` (the server through HTTP, as unit tests of the binary: they need its modules), and `rust/netsim/tests/cli.rs` for the 2 that run `netsim-rs`; the `gui` parity case covers its API |
+| `test_gui_server.py` | 25 | 5 | `rust/netsim/src/gui/tests.rs` (the server through HTTP, as unit tests of the binary: they need its modules), and `rust/netsim/tests/cli.rs` for the 2 that run the `netsim` binary; the `gui` parity case covers its API |
 | `test_manifest.py` | 20 | 3 | `netsim-core` `manifest` tests |
 | `test_network.py` | 7 | 3 | `netsim-core` `network` tests |
 | `test_openeac_pins.py` | 1 | 3 | `netsim-core` test: the `starlark` crate is at openEaC's `generator/Cargo.lock` version |
@@ -42,28 +42,28 @@ The checklist of the Rust rewrite ([PERF_REWRITE_PLAN.md](PERF_REWRITE_PLAN.md),
 
 ## `test_cli.py`
 
-- [x] `test_a_bad_manifest_is_a_usage_error`: `rust/netsim/tests/cli.rs`, on the `netsim-rs` binary
-- [x] `test_a_channel_closed_at_once_is_only_reported_closed`: `rust/netsim/tests/cli.rs`, on the `netsim-rs` binary
-- [x] `test_a_channel_that_cannot_be_reached`: `rust/netsim/tests/cli.rs`, on the `netsim-rs` binary
-- [x] `test_a_manifest_is_required`: `rust/netsim/tests/cli.rs`, on the `netsim-rs` binary
-- [x] `test_an_ecu_that_cannot_be_started`: `rust/netsim/tests/cli.rs`, on the `netsim-rs` binary
-- [x] `test_an_ecu_under_test_twice`: `rust/netsim/tests/cli.rs`, on the `netsim-rs` binary
-- [x] `test_a_network_that_does_not_load`: `rust/netsim/tests/cli.rs`, on the `netsim-rs` binary
-- [x] `test_an_unknown_protocol_version_exits_3`: `rust/netsim/tests/cli.rs`, on the `netsim-rs` binary
+- [x] `test_a_bad_manifest_is_a_usage_error`: `rust/netsim/tests/cli.rs`, on the `netsim` binary
+- [x] `test_a_channel_closed_at_once_is_only_reported_closed`: `rust/netsim/tests/cli.rs`, on the `netsim` binary
+- [x] `test_a_channel_that_cannot_be_reached`: `rust/netsim/tests/cli.rs`, on the `netsim` binary
+- [x] `test_a_manifest_is_required`: `rust/netsim/tests/cli.rs`, on the `netsim` binary
+- [x] `test_an_ecu_that_cannot_be_started`: `rust/netsim/tests/cli.rs`, on the `netsim` binary
+- [x] `test_an_ecu_under_test_twice`: `rust/netsim/tests/cli.rs`, on the `netsim` binary
+- [x] `test_a_network_that_does_not_load`: `rust/netsim/tests/cli.rs`, on the `netsim` binary
+- [x] `test_an_unknown_protocol_version_exits_3`: `rust/netsim/tests/cli.rs`, on the `netsim` binary
 - [x] `test_no_network_at_all`: `rust/netsim-core/tests/simulation_file.rs` (`SimulationSetup::check`, the part of `create` before the Simulation)
-- [x] `test_rest_of_bus_plays_the_bcm_and_traces_both_ways`: `rust/netsim/tests/cli.rs`, on the `netsim-rs` binary
-- [x] `test_rest_of_bus_quiet`: `rust/netsim/tests/cli.rs`, on the `netsim-rs` binary
+- [x] `test_rest_of_bus_plays_the_bcm_and_traces_both_ways`: `rust/netsim/tests/cli.rs`, on the `netsim` binary
+- [x] `test_rest_of_bus_quiet`: `rust/netsim/tests/cli.rs`, on the `netsim` binary
 - [x] `test_rest_of_bus_starts_the_ecu_from_its_manifest`: `rust/netsim/tests/cli.rs`, with the test binary as the stand-in ECU (`stand_in_ecu`)
-- [x] `test_run_a_missing_simulation_file`: `rust/netsim/tests/cli.rs`, on the `netsim-rs` binary
-- [x] `test_save_then_run_the_simulation`: `rust/netsim/tests/cli.rs`, on the `netsim-rs` binary
-- [x] `test_save_writes_nothing_for_a_simulation_that_is_refused`: `rust/netsim/tests/cli.rs`, on the `netsim-rs` binary
-- [x] `test_show_json`: `rust/netsim/tests/cli.rs`, on the `netsim-rs` binary
-- [x] `test_show_text`: `rust/netsim/tests/cli.rs`, on the `netsim-rs` binary
-- [x] `test_sigterm_while_starting_stops_netsim`: `rust/netsim/tests/cli.rs`, on the `netsim-rs` binary
-- [x] `test_the_network_comes_from_the_manifest`: `rust/netsim/tests/cli.rs`, on the `netsim-rs` binary
-- [x] `test_trace_decodes_what_the_ecu_sends`: `rust/netsim/tests/cli.rs`, on the `netsim-rs` binary
-- [x] `test_trace_of_a_silent_ecu_that_answers_the_hello_request`: `rust/netsim/tests/cli.rs`, on the `netsim-rs` binary
-- [x] `test_unknown_bus_and_ecu_are_usage_errors`: `rust/netsim/tests/cli.rs`, on the `netsim-rs` binary
+- [x] `test_run_a_missing_simulation_file`: `rust/netsim/tests/cli.rs`, on the `netsim` binary
+- [x] `test_save_then_run_the_simulation`: `rust/netsim/tests/cli.rs`, on the `netsim` binary
+- [x] `test_save_writes_nothing_for_a_simulation_that_is_refused`: `rust/netsim/tests/cli.rs`, on the `netsim` binary
+- [x] `test_show_json`: `rust/netsim/tests/cli.rs`, on the `netsim` binary
+- [x] `test_show_text`: `rust/netsim/tests/cli.rs`, on the `netsim` binary
+- [x] `test_sigterm_while_starting_stops_netsim`: `rust/netsim/tests/cli.rs`, on the `netsim` binary
+- [x] `test_the_network_comes_from_the_manifest`: `rust/netsim/tests/cli.rs`, on the `netsim` binary
+- [x] `test_trace_decodes_what_the_ecu_sends`: `rust/netsim/tests/cli.rs`, on the `netsim` binary
+- [x] `test_trace_of_a_silent_ecu_that_answers_the_hello_request`: `rust/netsim/tests/cli.rs`, on the `netsim` binary
+- [x] `test_unknown_bus_and_ecu_are_usage_errors`: `rust/netsim/tests/cli.rs`, on the `netsim` binary
 
 ## `test_codec.py`
 

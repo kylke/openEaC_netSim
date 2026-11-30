@@ -1,0 +1,89 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Release binaries of netsim (PERF_REWRITE_PLAN.md, step 6): Linux x86_64 and
+# aarch64, the front end embedded. Built and tried on every pull request that
+# changes this workflow; published as a GitHub release only for a tag vX.Y.Z,
+# which must be the workspace's version (rust/Cargo.toml).
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths: [".github/workflows/release.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  binaries:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write # the release, on a tag only
+    steps:
+      - name: Check out netsim
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: The tag is the workspace's version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' rust/Cargo.toml | head -1)
+          test "$GITHUB_REF_NAME" = "v$version" || { echo "tag $GITHUB_REF_NAME, workspace version $version"; exit 1; }
+
+      - name: Install Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: gui/package-lock.json
+
+      - name: Build the front end
+        working-directory: gui
+        run: npm ci --ignore-scripts && npm run build
+
+      # aarch64 is cross-compiled, and tried under QEMU's user mode.
+      - name: Install Rust and the aarch64 cross tools
+        run: |
+          rustup toolchain install 1.95.0 --profile minimal --target aarch64-unknown-linux-gnu
+          rustup default 1.95.0
+          sudo apt-get update -q
+          sudo apt-get install -q -y gcc-aarch64-linux-gnu qemu-user
+
+      - name: Build
+        working-directory: rust
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+        run: |
+          for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu; do
+            cargo build --locked --release -p netsim --target "$target"
+          done
+
+      - name: The binaries run, and embed the front end
+        working-directory: rust
+        run: |
+          for run in "target/x86_64-unknown-linux-gnu/release/netsim" \
+                     "qemu-aarch64 -L /usr/aarch64-linux-gnu target/aarch64-unknown-linux-gnu/release/netsim"; do
+            $run --help > /dev/null
+            # the built index.html names its assets; the "not built" page, always there, does not
+            strings "${run##* }" | grep -q 'src="/assets/' || { echo "${run##* }: no front end"; exit 1; }
+          done
+
+      - name: Package
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' rust/Cargo.toml | head -1)
+          mkdir dist
+          for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu; do
+            name="netsim-$version-$target"
+            mkdir "$name"
+            cp "rust/target/$target/release/netsim" LICENSE README.md "$name/"
+            tar -czf "dist/$name.tar.gz" "$name"
+          done
+          (cd dist && sha256sum *.tar.gz > SHA256SUMS && cat SHA256SUMS)
+
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "netsim $GITHUB_REF_NAME" --generate-notes --verify-tag

@@ -19,7 +19,7 @@ use common::{change_json, door_star, needs_openeac, write_manifest, TempDir};
 use netsim_core::codec::decode;
 use netsim_core::ecu::Ecu;
 use netsim_core::network;
-use netsim_core::rest_of_bus::{FrameSink, RestOfBus};
+use netsim_core::rest_of_bus::RestOfBus;
 
 const PERIOD_US: i64 = 100_000;
 const TOLERANCE_US: i64 = 1_000; // task scheduling in the ECU, not host jitter: times are ECU times
@@ -93,7 +93,7 @@ fn netsim_starts_the_door_from_its_manifest_and_plays_the_bcm() {
         "door.ecu.json",
     );
     change_json(&manifest, serde_json::json!({ "command": door.command() }));
-    let mut netsim = Command::new(env!("CARGO_BIN_EXE_netsim-rs"))
+    let mut netsim = Command::new(env!("CARGO_BIN_EXE_netsim"))
         .args([
             "rest-of-bus",
             "--manifest",
@@ -177,8 +177,7 @@ fn the_library_runs_the_door_and_plays_the_bcm() {
         .cwd(&door.openeac)
         .start()
         .unwrap();
-    let channels = ecu.channels().into_iter().map(|(bus, c)| (bus, Arc::new(c) as Arc<dyn FrameSink>));
-    let bcm = RestOfBus::new(network.clone(), ["Door"], channels).start().unwrap();
+    let bcm = RestOfBus::new(network.clone(), ["Door"], ecu.channels()).start().unwrap();
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         ecu.wait_console("^LockRequest 0$", Duration::from_secs(10)).unwrap();
         ecu.drain_console();

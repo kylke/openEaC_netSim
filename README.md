@@ -3,11 +3,14 @@
 The Bus Side of the CAN Bus Channels of emulated ECUs. netsim runs ECU Applications from [openEaC](https://github.com/kylke/openEaC) (or any emulator that speaks the Bus Channel protocol) as **ECUs under test**, plays the **Rest of Bus** of a vehicle network around them, and shows the **Trace** of every Frame on the bus, decoded into its Signals. It runs from the command line or as a GUI in the browser, on Linux and WSL 2.
 
 ```
-uv sync
-uv run netsim show --network ../openEaC/testbed/networks/oem/body.star
-uv run netsim rest-of-bus --manifest examples/door.host.ecu.json
-uv run netsim gui --manifest examples/door.host.ecu.json
+(cd gui && npm ci --ignore-scripts && npm run build)   # the GUI's front end, embedded in netsim
+cargo install --locked --path rust/netsim              # netsim on your PATH
+netsim show --network ../openEaC/testbed/networks/oem/body.star
+netsim rest-of-bus --manifest examples/door.host.ecu.json
+netsim gui --manifest examples/door.host.ecu.json
 ```
+
+Or take a release binary (Linux x86_64 or aarch64), which holds the front end already.
 
 ## Documentation
 
