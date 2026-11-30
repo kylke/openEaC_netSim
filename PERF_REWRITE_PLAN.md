@@ -196,7 +196,7 @@ Python stays the shipped `netsim` until step 6.
 | 0 | **ADR 0004** and docs (done): supersedes ADR 0001's choice of Python, amends ADR 0003, the crate policy; CLAUDE.md, `docs/development.md`, the Trace's order (`docs/design/trace.md`). Also an **openEaC issue** describing what step 6 needs there ([openEaC#51](https://github.com/kylke/openEaC/issues/51)), and **the Rust API** in `docs/design/library-api.md`, mirroring today's calls one for one. | — | Reviewed; openEaC has answered the issue |
 | 1 | **Harness** (done): parity's 5 new cases (GUI, `run`/`--save`, two ECUs under test, an ECU that stops reading, attaching to a running ECU); `bench/load.py` as a black box, with the `target` scenario and `capacity`; `bench/baseline.json` (Python) and `bench/compare.py`; parity in CI; [PORTING.md](PORTING.md), the checklist of the 154 tests. The toolchain and `cargo-deny` moved to step 2, which creates the workspace they act on. | `bench/compare.py record` (the table in section 2) | 18 cases pass, also with every core busy; CI runs them |
 | 2 | **The workspace and `netsim-core`'s protocol and codec** (done; see below): `rust/Cargo.toml`, edition 2021, with `rust-version` at the Rust of Fedora 44's `cargo` (1.100 today; openEaC's container uses Fedora's `cargo`, not rustup, so `rust-toolchain.toml` would not apply there); `cargo-deny` and its CI job; COBS, records, layouts, `decode`/`encode`/`physical`/`raw`, and the `signal_bits` rule, checked against openEaC's `network.star` as today. | `criterion`: decode 8 Signals < 0.2 µs, COBS + parse < 0.1 µs | Unit tests ported from `test_bus_channel` and `test_codec` (PORTING.md) |
-| 3 | **Networks, manifests, Simulation files** (`starlark` 0.14.2, serde), then **`netsim-rs show`**. | `hyperfine`: `show` of a 1000-Frame network ≤ its evaluation time (Python: 5.0 s) | `show-*` parity cases pass |
+| 3 | **Networks, manifests, Simulation files** (`starlark` 0.14.2, serde), then **`netsim-rs show`** (done; see below). | `hyperfine`: `show` of a 1000-Frame network ≤ its evaluation time (Python: 5.0 s) | `show-*` parity cases pass |
 | 4 | **The Simulation**: channel client, router per bus with batching writer, Rest of Bus, watcher, ECU processes, events; then **`trace`, `rest-of-bus`, `run`**. | `bench/load.py` against `netsim-rs`: Q1 target (jitter, lag, CPU) | All CLI parity cases pass; load scenarios meet the target |
 | 5 | **The GUI server** (axum, SSE, the Workspace history), the front end embedded; then **`netsim-rs gui`**. | Load scenario with a browser client attached: same target | GUI parity cases pass; `npm test` unchanged |
 | 6 | **Switch-over.** Rename `netsim-rs` to `netsim`; port openEaC's Black-box Tests to Rust on `netsim-core` (one openEaC change, then move its `tools/netsim` pin); release binaries from CI for Linux x86_64 and aarch64. | Full suite, against the baseline | openEaC's tests green on the new pin |
@@ -225,6 +225,28 @@ Found on the way:
 - **Integer arithmetic stays integer, as in Python:** an integer factor and offset give an integer physical value.
 - **The Python codec wraps a Motorola Signal that goes before the first byte to the last byte.** `network.star` refuses such Signals, so this never happens in a real network, and the Rust codec refuses them when it makes the Signal.
 - **The crate check found 11 crates younger than two weeks** in criterion's dependency tree. `check_crates.py --fix` moved them back.
+
+### Step 3, measured
+
+`show` of a synthetic network (`bench/synthetic.py`: 10 ECUs, 8 Signals per Frame), best of 5 runs, the whole process:
+
+| Frames | Python | `netsim-rs` | of which evaluating `network.star` |
+|---|---|---|---|
+| 200 | 1.18 s | 0.16 s | |
+| 1000 | 5.7 s | 0.72 s (JSON: 0.84 s) | 0.57 s |
+| openEaC's Body | 77 ms | 8 ms | |
+
+The target was "at most the evaluation time". The Python netsim spent 1.2 s evaluating 1000 Frames, and `netsim-rs show` does everything in 0.72 s. Its own evaluation, by the `starlark` crate, is 0.57 s, so reading the value, typing it and writing the text add about a quarter on top. That cost is spent once per load, and the GUI will reload only when a file changes.
+
+Parity:
+- the `show-*` cases and `errors` pass against `netsim-rs`, and CI runs them;
+- `trace`, `rest-of-bus` and `run` already read and check their Simulation (ECU Manifests, Simulation file, network) with the Python netsim's messages, then say that running one is not in `netsim-rs` yet.
+
+Found on the way:
+- **The engine's own messages differ from starlark-pyo3's.** The Python netsim's `starlark-pyo3` bundles another release of starlark-rust than openEaC's Config Generator, which uses the `starlark` crate 0.14.2. A parse error then reads "unexpected new line, expected expression" in `netsim-rs` instead of the longer list Python prints. `netsim-rs` now says what the Config Generator says, which is the point of adr/0001. No parity case depends on it.
+- **A `load()` of a missing file** reads "…/nowhere.star: No such file or directory" instead of Python's "FileNotFoundError: [Errno 2] …".
+- **`load` without a value used to convert every top-level value just to find the network,** a large `FRAMES` list included. Looking at the Starlark dict's keys first saved 150 ms on 1000 Frames.
+- **Step 3's crates (`starlark`, `clap`) bring 165 more.** 9 were younger than two weeks, and `check_crates.py --fix` moved them back. Three are marked unmaintained by RustSec: `derivative`, `paste` and `fxhash`. They come with openEaC's engine, at openEaC's version, so `deny.toml` ignores these three advisories by ID, each with its reason. A vulnerability in them would still fail.
 
 ## Decisions
 

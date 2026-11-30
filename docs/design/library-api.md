@@ -97,18 +97,23 @@ The Rust API mirrors the Python one call for call, so that porting openEaC's Bla
 
 ### Networks
 
-- **`network::load(path: &Path, value: Option<&str>) -> Result<Network, NetworkError>`**: replaces `load_network`. `NetworkError` is an enum:
-  - `Io`, the file cannot be read;
-  - `Starlark`, an error in the file, with its file, line and message;
-  - `NoValue`, `Ambiguous`, `UnknownLanguage`.
-- **`Network`**:
-  - fields: `name`, `language`, `contributors`, `ecus`;
-  - lookups: `buses()`, `bus(name)`, `ecu(name)`, `frames()`, `frame(name)`, `signal(name)`, `frame_of(signal)`, `frame_by_id(bus, can_id)`, `sent_by(ecu)` (in order);
-  - `value()`, the whole value as `serde_json::Value`, for `show --format json`.
+Built in steps 2 and 3 of the plan.
 
-  Python's `network.frames["DoorStatus"]` becomes `network.frame("DoorStatus")`.
-- **`network::Frame`**: `name`, `bus`, `id`, `extended`, `length`, `sender`, `send` (`Periodic`, `OnChange` or `Mixed`), `period_ms`, `signals`.
-- **`Signal`**: `name`, `start_bit`, `bits`, `byte_order`, `signed`, `init`, `conversion`, `receivers`, plus its bit layout, computed once when the network is loaded.
+- **`network::load(path: &Path, value: Option<&str>) -> Result<Network, NetworkError>`**: replaces `load_network`. Each `NetworkError` displays the Python netsim's message. It is one of:
+  - `Io`, the file cannot be read ("body.star: No such file or directory");
+  - `Starlark`, an error in the file or a file it loads, with its traceback ("…: the network does not load:" and the engine's message);
+  - `NoValue` (no network value, or not the one named), `Ambiguous` (several, none named), `NotANetwork`, `UnknownLanguage`;
+  - `Invalid`, a value netsim cannot use. `network.star` never makes one.
+- **`network::evaluate(path) -> Result<Module, NetworkError>`** evaluates any Starlark file the same way. `Module::get(name)` gives a value as plain data, and `top_level_names()` the names the file assigns. Tests use it to run `network.star`'s own functions.
+- **`Network`**:
+  - fields: `name`, `language`, `contributors`;
+  - lookups: `buses()`, `bus(name)`, `ecus()`, `ecu(name)`, `frames()`, `frame(name)`, `signal(name)`, `frame_of(signal)`, `frame_by_id(bus, can_id)`, `sent_by(ecu)` (in order);
+  - `value()`: the whole value as a `value::Value`, for `show --format json`. `Value` is plain data (None, booleans, integers, floats, strings, lists and dicts). Its dicts keep their order and may have integer keys, which `serde_json::Value` cannot hold. `Value::to_json(2)` writes it as Python's `json.dumps(indent=2)` does.
+
+  Python's `network.frames["DoorStatus"]` becomes `network.frame("DoorStatus")`, and `network.ecus` becomes `network.ecus()`, a list of `Ecu` (`name`, `origin`, `claimed_by`).
+- **`network::Frame`**: `name`, `bus`, `id`, `sender`, `length`, and its `pdu` (`name`, `send`, `period_ms`, `signals`), as in the network value. `send` is `Periodic`, `OnChange` or `Mixed`.
+- **`Signal`**: `name`, `start_bit`, `bits`, `byte_order`, `signed`, `init`, `conversion`, `receivers` (each an `ecu` and its `timeout_ms`), plus its bit layout, computed once when the network is loaded.
+- **`show::show_text(&Network)`**, **`show_json(&Network)`**: what `netsim show` prints.
 
 ### Signals
 
@@ -172,8 +177,9 @@ The protocol itself (step 2):
 
 ### ECU Manifests and Simulations
 
-- `manifest::load(path) -> Result<EcuManifest, ManifestError>`. `EcuManifest` has the same fields, plus `check(&Network)` and `ecu(connect_timeout) -> ecu::Builder`.
-- `simulation::SimulationSetup` offers `load(path)`, `new(..)`, `with_network(..)`, `create(connect_timeout)` and `save(path)`.
+- `manifest::load(path) -> Result<EcuManifest, ManifestError>`. `EcuManifest` has the same fields (paths are `PathBuf`s), plus `directory()`, `check(&Network)` and, in step 4, `ecu(connect_timeout) -> ecu::Builder`.
+- `simulation::SimulationSetup` offers `load(path)`, `new(ecus)`, `with_network(file, value)`, `save(path)` and `check()`, and, in step 4, `create(connect_timeout)`. `check()` does what `create` does before it makes the Simulation. It loads the manifests and the network, checks them against each other, and returns a `CheckedSetup` (the network, the manifests and whether each is attached to). `SetupEcu::new(manifest, attach)` makes the path absolute.
+- `paths` holds what the Python netsim takes from `os.path`: `normpath`, `abspath`, `relpath`, and `strerror` (an OS error without Rust's "(os error N)").
 - **`Simulation`** offers `start()`, `wait(timeout)`, `stop()`, `abort()`, `info()`, `state()`, `ecus()`, `network()`, and `subscribe(capacity) -> Receiver<Arc<Event>>`. Unlike Python's callback, `subscribe` returns a bounded channel. A subscriber that falls behind loses events and gets one `Event::Lagged`; it never slows the bus.
 - **`Event`** is an enum (`Simulation`, `Ecu`, `Trace`, `Console`, `Note`) that serializes to today's event JSON.
 - **`trace::Entry`** serializes to today's JSON line, and `trace::text(&Entry)` gives its text line.

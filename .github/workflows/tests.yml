@@ -8,7 +8,7 @@
 # GUI's front end, then checks that netsim serves it and that the wheel holds it.
 # The parity check (bench/parity.py) runs once, on Python 3.14, with openEaC.
 # The rust job tests the Rust workspace (rust/, adr/0004) on its oldest Rust and
-# on stable; the crates job checks the crate policy (cargo-deny, check_crates.py).
+# on stable, then runs the parity cases netsim-rs passes so far; the crates job checks the crate policy (cargo-deny, check_crates.py).
 name: Tests
 
 on:
@@ -161,6 +161,18 @@ jobs:
       - name: The benchmarks build
         working-directory: netsim/rust
         run: cargo bench --locked --no-run
+
+      # The parity cases netsim-rs passes so far (PERF_REWRITE_PLAN.md): each
+      # step adds those of the commands it brings.
+      - name: Parity of netsim-rs
+        if: env.HAS_OPENEAC_KEY == 'true' && matrix.rust == 'stable'
+        working-directory: netsim
+        env:
+          OPENEAC_DIR: ${{ github.workspace }}/openEaC
+        run: |
+          cargo build --locked --release --manifest-path rust/Cargo.toml
+          python3 bench/parity.py check --netsim rust/target/release/netsim-rs \
+            show-body-text show-body-json show-door-text show-door-json show-synthetic-json errors
 
   crates:
     runs-on: ubuntu-latest

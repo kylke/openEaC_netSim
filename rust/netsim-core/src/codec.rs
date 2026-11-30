@@ -58,13 +58,18 @@ impl Layout {
 /// `signal_bits()`, the one rule of the model held here (adr/0001). A number
 /// is negative when the Signal goes before the first byte.
 pub fn signal_bits(signal: &Signal) -> Vec<i64> {
-    let start = signal.start_bit as i64;
-    match signal.byte_order {
-        ByteOrder::Little => (start..start + signal.bits as i64).collect(),
+    bits_of(signal.byte_order, signal.start_bit, signal.bits)
+}
+
+/// [`signal_bits`] of a Signal placed so, whether it fits in 8 bytes or not.
+pub fn bits_of(byte_order: ByteOrder, start_bit: u32, bits: u32) -> Vec<i64> {
+    let start = start_bit as i64;
+    match byte_order {
+        ByteOrder::Little => (start..start + bits as i64).collect(),
         ByteOrder::Big => {
-            let mut out = Vec::with_capacity(signal.bits as usize);
+            let mut out = Vec::with_capacity(bits as usize);
             let mut p = start;
-            for _ in 0..signal.bits {
+            for _ in 0..bits {
                 out.push(p);
                 p = if p.rem_euclid(8) != 7 { p + 1 } else { (p.div_euclid(8) - 1) * 8 };
             }

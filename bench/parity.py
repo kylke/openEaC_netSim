@@ -514,6 +514,8 @@ def main():
     if not (openeac_dir() / "domains" / "communication" / "network.star").exists():
         sys.exit(f"openEaC not found at {openeac_dir()} (set OPENEAC_DIR)")
     netsim = shlex.split(args.netsim)
+    if os.sep in netsim[0]:  # cases run in a folder of their own
+        netsim[0] = os.path.abspath(netsim[0])
     env_src = str(ROOT / "src")
     os.environ["PYTHONPATH"] = env_src + os.pathsep + os.environ.get("PYTHONPATH", "")
     GOLDEN.mkdir(exist_ok=True)
