@@ -9,6 +9,7 @@ src/netsim/         the Python package (the library, the CLI, and gui/: the GUI'
 gui/                the GUI's front end: React + TypeScript + Vite
 tests/              pytest
 bench/              load scenarios and the black-box parity check (golden/: its golden files)
+rust/               the Rust netsim being written (adr/0004): a Cargo workspace; netsim-core/ is the library
 spec/               file formats and protocols: bus-channel.md (openEaC's copy), ecu-manifest.md, simulation-file.md
 adr/                decisions
 docs/               this documentation: user/ (how to use netsim), design/ (how it works)
@@ -92,10 +93,28 @@ Timing depends on the machine, so the baseline records which machine it came fro
 
 `.github/workflows/tests.yml` runs on every pull request and every push to `main`:
 
-- **pytest**, on Python 3.11 and 3.14, with openEaC checked out next to netsim through a read-only deploy key (secret `OPENEAC_DEPLOY_KEY`, without its Upstream submodules). With the key, the tests that need openEaC must run (`NETSIM_REQUIRE_OPENEAC`); without it, they skip. The end-to-end tests skip: nothing builds the Door there.
+- **pytest**, on Python 3.11 and 3.14, then the parity check once, with openEaC checked out next to netsim through a read-only deploy key (secret `OPENEAC_DEPLOY_KEY`, without its Upstream submodules). With the key, the tests that need openEaC must run (`NETSIM_REQUIRE_OPENEAC`); without it, they skip. The end-to-end tests skip: nothing builds the Door there.
 - **gui**: installs the front end's locked dependencies (`npm ci --ignore-scripts`, Node 24), runs its tests, builds it, then checks that netsim serves it (`NETSIM_REQUIRE_GUI`) and that the wheel holds `netsim/gui/static/index.html`.
 
-Actions are pinned to commit hashes. Two more workflows let `@claude` answer on issues and pull requests, and review pull requests.
+- **rust**: the Rust workspace on its oldest Rust (`rust-version`, 1.95) and on stable. It runs `cargo fmt --check`, clippy with warnings as errors, the tests (with openEaC, like pytest), and checks that the benchmarks build.
+- **crates**: the crate policy: `cargo-deny` (licenses, advisories, sources, `rust/deny.toml`) and `rust/check_crates.py` (the allowed list, exact versions, ages).
+
+Actions are pinned to commit hashes, of releases at least two weeks old when they are added. Two more workflows let `@claude` answer on issues and pull requests, and review pull requests.
+
+## The Rust workspace
+
+```
+cd rust
+cargo test                       # netsim-core's tests; those that need openEaC pass with a note without it
+cargo bench --bench codec        # criterion: the codec and the protocol
+cargo fmt && cargo clippy --all-targets -- -D warnings
+python3 check_crates.py [--fix]  # the allowed list, exact versions, crates at least two weeks old
+```
+
+- `netsim-core` follows [the Rust API](design/library-api.md#the-rust-api-planned), and is being filled step by step ([the plan](../PERF_REWRITE_PLAN.md)). It has no runtime dependency yet. Its tests and benchmarks use `serde_json` and `criterion`.
+- The tests find openEaC as pytest does (`OPENEAC_DIR`, `../..`, `../openEaC`). Without it, a test that needs it passes with a note on stderr, since Rust has no skip; with `NETSIM_REQUIRE_OPENEAC` set, it fails.
+- **The codec's test vectors** (`netsim-core/tests/data/codec_vectors.json`) come from the Python netsim's codec, the reference: `uv run python bench/codec_vectors.py` writes them, from a fixed seed. Write them again only when the Python codec changes for a fixed bug.
+- **Adding a crate:** it must be on [ADR 0004](../adr/0004-netsim-is-a-rust-workspace-its-core-is-the-api.md)'s allowed list, pinned with `=x.y.z`, and at least two weeks old. After `cargo update` or a new crate, run `python3 check_crates.py --fix`. It moves every crate in `Cargo.lock` that is younger than two weeks back to its newest compatible version that is old enough.
 
 ## The GUI's front end
 

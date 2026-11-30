@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: Apache-2.0
+[package]
+name = "netsim-core"
+description = "The Network Simulator's core: the Bus Channel protocol, Signals, networks, the Simulation (adr/0004)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+# Reads the codec's test vectors, written by the Python netsim (bench/codec_vectors.py).
+# float_roundtrip: parses floats exactly, so that physical values compare bit for bit.
+serde_json = { version = "=1.0.154", features = ["float_roundtrip"] }
+criterion = { version = "=0.8.2", default-features = false }
+
+[[bench]]
+name = "codec"
+harness = false

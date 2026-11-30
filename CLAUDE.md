@@ -19,6 +19,8 @@ uv run pytest                 # every test; openEaC-dependent ones skip without 
 uv run netsim show --network ../openEaC/testbed/networks/oem/body.star
 uv run netsim gui --manifest examples/door.host.ecu.json
 cd gui && npm ci --ignore-scripts && npm test && npm run build   # the GUI's front end
+cd rust && cargo test && cargo clippy --all-targets -- -D warnings   # the Rust netsim (adr/0004)
+uv run python bench/parity.py check                          # the black-box parity check
 ```
 
 ## Rules

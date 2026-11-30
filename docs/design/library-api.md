@@ -112,10 +112,15 @@ The Rust API mirrors the Python one call for call, so that porting openEaC's Bla
 
 ### Signals
 
-- `codec::encode(frame, values: &[(&str, i64)]) -> Vec<u8>`.
-- `codec::decode(frame, data: &[u8]) -> Vec<(&str, i64)>`, in the PDU's order.
-- `codec::physical(signal, raw) -> Physical`, where `Physical` is `Number(f64)` or `Named(&str)`.
-- `codec::raw(signal, &Physical) -> Result<i64, CodecError>`.
+Raw values are `i128`: an unsigned 64-bit Signal goes beyond `i64`. Numbers of the network (a factor, an offset, a physical value) are a `Number`, either `Int(i128)` or `Float(f64)`. As in Python, an integer stays one: an integer factor and offset give an integer physical value.
+
+- `codec::encode(frame, values: &[(&str, i128)]) -> Vec<u8>`, and `encode_with(frame, |signal| Option<i128>)`.
+- `codec::decode(frame, data: &[u8]) -> Vec<(&str, i128)>`, in the PDU's order. `decode_each(frame, data, |signal, raw|)` does the same without allocating, and `decode_signal(signal, data)` decodes one Signal.
+- `codec::physical(signal, raw) -> Physical`, where `Physical` is `Number(Number)` or `Named(&str)`.
+- `codec::raw(signal, Physical) -> Result<i128, CodecError>`. It rounds half to even, as Python's `round()` does, and its errors carry the Python messages ("DoorOpen has no value named 'ajar'").
+- `codec::signal_bits(signal) -> Vec<i64>`.
+
+Each `network::Signal` computes its layout once, when it is made (`Signal::new`, which refuses a Signal that does not fit in 8 bytes). Decoding a Signal is then a shift and a mask.
 
 ### Bus Channels
 
@@ -132,7 +137,14 @@ The Rust API mirrors the Python one call for call, so that porting openEaC's Bla
 | `send(can_id, data, extended)` | `send(can_id: u32, data: &[u8], extended: bool) -> io::Result<channel::Frame>` |
 | `listen`, `listen_sent`, `close` | `listen(f)`, `listen_sent(f)`, `close()` |
 
-**`channel::Frame`** (a `Copy` struct) has `can_id`, `data()`, `time_us`, `extended` and `host_time` (`Instant`). `PROTOCOL_VERSION` is 2.
+**`channel::Frame`** (a `Copy` struct) has `can_id`, `data()`, `time_us`, `extended` and `host_time` (`Instant`). Two frames are equal when everything but their `host_time` is. `Frame::new(can_id, data, time_us, extended, host_time)` gives `None` for more than 8 bytes.
+
+The protocol itself (step 2):
+- `cobs_encode(data, &mut out)` appends the encoding and its `0x00`;
+- `cobs_decode(run, &mut out) -> Result<(), MalformedCobs>`;
+- `parse_record(record, host_time) -> Option<Record>`, where `Record` is `Hello { version, controller }` or `Frame(Frame)`, and `None` is a record a receiver drops;
+- `frame_record(can_id, data, extended, time_us, &mut out)` and `hello_request_record()`;
+- the constants `PROTOCOL_VERSION` (2), `KNOWN_VERSIONS`, `MAX_LENGTH` and `MAX_WIRE_RUN`.
 
 ### ECU
 
