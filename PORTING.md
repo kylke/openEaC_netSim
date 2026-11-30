@@ -2,11 +2,11 @@
 
 # Porting the tests
 
-The checklist of the Rust rewrite ([PERF_REWRITE_PLAN.md](PERF_REWRITE_PLAN.md), Q24). Each of today's 154 pytest tests (123 functions, some of them parametrized) gets a Rust counterpart in the step that replaces its module, or is covered by a case of the parity check (`bench/parity.py`). A step ticks its tests, and writes where each one went. The pytest files are deleted in step 7, once every box is ticked.
+The checklist of the Rust rewrite ([PERF_REWRITE_PLAN.md](PERF_REWRITE_PLAN.md), Q24). Each of today's 154 pytest tests (123 functions, some of them parametrized) gets a Rust counterpart in the step that replaces its module, or is covered by a case of the parity check (`bench/parity.py`). A step ticks its tests, and writes where each one went. Ticked so far: step 2. The pytest files are deleted in step 7, once every box is ticked.
 
 | Test file | Tests | Step | Goes to |
 |---|---|---|---|
-| `test_bus_channel.py` | 30 | 2 | `netsim-core` `channel` tests; the spec's test vectors still read from `spec/bus-channel.md` |
+| `test_bus_channel.py` | 30 | 2, 4 | the protocol (the spec's test vectors, still read from `spec/bus-channel.md`): step 2; the client (how a channel starts, hellos): `netsim-core` `channel` tests, step 4 |
 | `test_cli.py` | 22 | 4 | `rust/netsim/tests/cli.rs` (the binary against a fake ECU side), or a parity case where one covers it |
 | `test_codec.py` | 7 | 2, 3 | `netsim-core` `codec` tests (step 2); `signal_bits` against `network.star`'s own, once networks load (step 3) |
 | `test_door_e2e.py` | 2 | 4 | `rust/netsim/tests/door_e2e.rs`, against openEaC's Door, skipped as today without it |
@@ -23,13 +23,13 @@ The checklist of the Rust rewrite ([PERF_REWRITE_PLAN.md](PERF_REWRITE_PLAN.md),
 
 - [ ] `test_a_channel_closed_before_anything_came`
 - [ ] `test_a_channel_starts_with_the_ecus_hello`
-- [ ] `test_a_group_longer_than_the_record_is_malformed`
+- [x] `test_a_group_longer_than_the_record_is_malformed`: `rust/netsim-core/tests/spec_vectors.rs`
 - [ ] `test_a_joined_channel_takes_the_hello_that_answers_its_request`
 - [ ] `test_a_late_hello_is_still_a_hello`
 - [ ] `test_a_lone_zero_is_not_the_first_run`
 - [ ] `test_an_unknown_protocol_version_is_refused`
 - [ ] `test_a_silent_running_ecu_is_taken_as_version_1`
-- [ ] `test_dropped_vector` (8 cases)
+- [x] `test_dropped_vector` (8 cases): `rust/netsim-core/tests/spec_vectors.rs`
 - [ ] `test_expect_hello_refuses_a_frame_first`
 - [ ] `test_frames_sent_to_the_ecu`
 - [ ] `test_joining_a_running_ecu_drops_up_to_the_first_zero`
@@ -37,8 +37,8 @@ The checklist of the Rust rewrite ([PERF_REWRITE_PLAN.md](PERF_REWRITE_PLAN.md),
 - [ ] `test_request_hello_fails_without_an_answer`
 - [ ] `test_request_hello_on_a_channel_that_closes`
 - [ ] `test_request_hello_returns_the_controller_of_the_answer`
-- [ ] `test_the_spec_has_vectors`
-- [ ] `test_valid_vector` (6 cases)
+- [x] `test_the_spec_has_vectors`: `rust/netsim-core/tests/spec_vectors.rs`
+- [x] `test_valid_vector` (6 cases): `rust/netsim-core/tests/spec_vectors.rs`
 
 ## `test_cli.py`
 
@@ -67,10 +67,10 @@ The checklist of the Rust rewrite ([PERF_REWRITE_PLAN.md](PERF_REWRITE_PLAN.md),
 
 ## `test_codec.py`
 
-- [ ] `test_command`
-- [ ] `test_initial_values`
-- [ ] `test_little_big_endian_and_signed_signals`
-- [ ] `test_physical_values`
+- [x] `test_command`: `netsim-core` `codec` tests, on the Body's Frames made by hand (step 3 loads them from `body.star`); `tests/codec_vectors.rs` checks the codec against the Python one on 818 Signals
+- [x] `test_initial_values`: `netsim-core` `codec` tests, on the Body's Frames made by hand (step 3 loads them from `body.star`); `tests/codec_vectors.rs` checks the codec against the Python one on 818 Signals
+- [x] `test_little_big_endian_and_signed_signals`: `netsim-core` `codec` tests, on the Body's Frames made by hand (step 3 loads them from `body.star`); `tests/codec_vectors.rs` checks the codec against the Python one on 818 Signals
+- [x] `test_physical_values`: `netsim-core` `codec` tests, on the Body's Frames made by hand (step 3 loads them from `body.star`); `tests/codec_vectors.rs` checks the codec against the Python one on 818 Signals
 - [ ] `test_signal_bits_is_network_stars` (2 cases)
 - [ ] `test_signal_bits_is_network_stars_for_both_byte_orders`
 
@@ -176,4 +176,4 @@ The checklist of the Rust rewrite ([PERF_REWRITE_PLAN.md](PERF_REWRITE_PLAN.md),
 
 ## `test_spec_copy.py`
 
-- [ ] `test_the_spec_is_openeacs`
+- [x] `test_the_spec_is_openeacs`: `rust/netsim-core/tests/spec_copy.rs`

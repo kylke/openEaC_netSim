@@ -8,3 +8,6 @@ src/netsim/gui/static/
 
 # The GUI front end's dependencies
 gui/node_modules/
+
+# The Rust workspace's build output
+rust/target/

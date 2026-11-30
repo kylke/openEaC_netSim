@@ -7,6 +7,8 @@
 # skip here: nothing builds its firmware. The gui job tests and builds the
 # GUI's front end, then checks that netsim serves it and that the wheel holds it.
 # The parity check (bench/parity.py) runs once, on Python 3.14, with openEaC.
+# The rust job tests the Rust workspace (rust/, adr/0004) on its oldest Rust and
+# on stable; the crates job checks the crate policy (cargo-deny, check_crates.py).
 name: Tests
 
 on:
@@ -111,3 +113,67 @@ jobs:
         run: |
           uv build --wheel -o dist
           python3 -m zipfile -l dist/*.whl | grep -q "netsim/gui/static/index.html"
+
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        rust: ["1.95.0", "stable"]
+    env:
+      HAS_OPENEAC_KEY: ${{ secrets.OPENEAC_DEPLOY_KEY != '' }}
+    steps:
+      - name: Check out netsim
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: netsim
+
+      - name: Check out openEaC (main, without its Upstream submodules)
+        if: env.HAS_OPENEAC_KEY == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: kylke/openEaC
+          ssh-key: ${{ secrets.OPENEAC_DEPLOY_KEY }}
+          path: openEaC
+          persist-credentials: false
+
+      - name: Install Rust ${{ matrix.rust }}
+        run: |
+          rustup toolchain install ${{ matrix.rust }} --profile minimal --component rustfmt,clippy
+          rustup default ${{ matrix.rust }}
+
+      - name: Format
+        working-directory: netsim/rust
+        run: cargo fmt --check
+
+      - name: Clippy
+        working-directory: netsim/rust
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Test
+        working-directory: netsim/rust
+        env:
+          OPENEAC_DIR: ${{ github.workspace }}/openEaC
+          NETSIM_REQUIRE_OPENEAC: ${{ env.HAS_OPENEAC_KEY == 'true' && '1' || '' }}
+        run: cargo test --locked
+
+      - name: The benchmarks build
+        working-directory: netsim/rust
+        run: cargo bench --locked --no-run
+
+  crates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out netsim
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Licenses, advisories, sources (cargo-deny)
+        uses: EmbarkStudios/cargo-deny-action@70f81531115945ba6eb6b941ec9d39d063438eb9 # v2.1.2
+        with:
+          manifest-path: rust/Cargo.toml
+          command: check advisories licenses bans sources
+
+      - name: The allowed list, exact versions, ages (check_crates.py)
+        run: python3 rust/check_crates.py

@@ -195,12 +195,36 @@ Python stays the shipped `netsim` until step 6.
 |---|---|---|---|
 | 0 | **ADR 0004** and docs (done): supersedes ADR 0001's choice of Python, amends ADR 0003, the crate policy; CLAUDE.md, `docs/development.md`, the Trace's order (`docs/design/trace.md`). Also an **openEaC issue** describing what step 6 needs there ([openEaC#51](https://github.com/kylke/openEaC/issues/51)), and **the Rust API** in `docs/design/library-api.md`, mirroring today's calls one for one. | — | Reviewed; openEaC has answered the issue |
 | 1 | **Harness** (done): parity's 5 new cases (GUI, `run`/`--save`, two ECUs under test, an ECU that stops reading, attaching to a running ECU); `bench/load.py` as a black box, with the `target` scenario and `capacity`; `bench/baseline.json` (Python) and `bench/compare.py`; parity in CI; [PORTING.md](PORTING.md), the checklist of the 154 tests. The toolchain and `cargo-deny` moved to step 2, which creates the workspace they act on. | `bench/compare.py record` (the table in section 2) | 18 cases pass, also with every core busy; CI runs them |
-| 2 | **The workspace and `netsim-core`'s protocol and codec**: `rust/Cargo.toml`, edition 2021, with `rust-version` at the Rust of Fedora 44's `cargo` (1.100 today; openEaC's container uses Fedora's `cargo`, not rustup, so `rust-toolchain.toml` would not apply there); `cargo-deny` and its CI job; COBS, records, layouts, `decode`/`encode`/`physical`/`raw`, and the `signal_bits` rule, checked against openEaC's `network.star` as today. | `criterion`: decode 8 Signals < 0.2 µs, COBS + parse < 0.1 µs | Unit tests ported from `test_bus_channel` and `test_codec` (PORTING.md) |
+| 2 | **The workspace and `netsim-core`'s protocol and codec** (done; see below): `rust/Cargo.toml`, edition 2021, with `rust-version` at the Rust of Fedora 44's `cargo` (1.100 today; openEaC's container uses Fedora's `cargo`, not rustup, so `rust-toolchain.toml` would not apply there); `cargo-deny` and its CI job; COBS, records, layouts, `decode`/`encode`/`physical`/`raw`, and the `signal_bits` rule, checked against openEaC's `network.star` as today. | `criterion`: decode 8 Signals < 0.2 µs, COBS + parse < 0.1 µs | Unit tests ported from `test_bus_channel` and `test_codec` (PORTING.md) |
 | 3 | **Networks, manifests, Simulation files** (`starlark` 0.14.2, serde), then **`netsim-rs show`**. | `hyperfine`: `show` of a 1000-Frame network ≤ its evaluation time (Python: 5.0 s) | `show-*` parity cases pass |
 | 4 | **The Simulation**: channel client, router per bus with batching writer, Rest of Bus, watcher, ECU processes, events; then **`trace`, `rest-of-bus`, `run`**. | `bench/load.py` against `netsim-rs`: Q1 target (jitter, lag, CPU) | All CLI parity cases pass; load scenarios meet the target |
 | 5 | **The GUI server** (axum, SSE, the Workspace history), the front end embedded; then **`netsim-rs gui`**. | Load scenario with a browser client attached: same target | GUI parity cases pass; `npm test` unchanged |
 | 6 | **Switch-over.** Rename `netsim-rs` to `netsim`; port openEaC's Black-box Tests to Rust on `netsim-core` (one openEaC change, then move its `tools/netsim` pin); release binaries from CI for Linux x86_64 and aarch64. | Full suite, against the baseline | openEaC's tests green on the new pin |
 | 7 | **Remove Python**: `src/netsim/`, `pyproject.toml`, the pytest suite (the parity harness stays, or is ported to Rust later). Update `docs/` and `docs/design/library-api.md` for the Rust API. | — | Docs describe only the Rust netsim |
+
+### Step 2, measured
+
+`cargo bench --bench codec` (criterion), against the Python per-call costs of section 2:
+
+| | Python | Rust | |
+|---|---|---|---|
+| decode 8 Signals | 29.6 µs | 38 ns (17 ns without allocating) | ~780× |
+| encode 8 Signals | 19.5 µs | 143 ns | ~135× |
+| COBS + parse a frame record | 5.8 µs | 27 ns | ~215× |
+| frame record + COBS | 4.4 µs | 35 ns | ~125× |
+
+Parity at this step is unit-level, since there is no `netsim-rs` command yet:
+- the spec's test vectors, read from `spec/bus-channel.md`;
+- 818 Signals of random layouts whose bits, decoding, encoding, physical values (floats bit for bit) and raw values (with the error messages) must match the Python codec's (`bench/codec_vectors.py`).
+
+The black-box parity check still passes on Python.
+
+Found on the way:
+- **Raw values are `i128`:** an unsigned 64-bit Signal goes beyond `i64`.
+- **Python's `round()` rounds half to even:** the Rust codec does the same.
+- **Integer arithmetic stays integer, as in Python:** an integer factor and offset give an integer physical value.
+- **The Python codec wraps a Motorola Signal that goes before the first byte to the last byte.** `network.star` refuses such Signals, so this never happens in a real network, and the Rust codec refuses them when it makes the Signal.
+- **The crate check found 11 crates younger than two weeks** in criterion's dependency tree. `check_crates.py --fix` moved them back.
 
 ## Decisions
 
