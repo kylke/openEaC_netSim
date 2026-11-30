@@ -34,7 +34,7 @@ Clone openEaC next to this repository (`../openEaC`) to run the tests that need 
 |---|---|
 | `test_bus_channel.py` | The Bus Channel protocol: the spec's test vectors, read from `spec/bus-channel.md` itself; how a channel starts; hello requests. |
 | `test_spec_copy.py` | `spec/bus-channel.md` is openEaC's, verbatim under its header. |
-| `test_openeac_pins.py` | `starlark-pyo3` is at the version openEaC's dev container pins. |
+| `test_openeac_pins.py` | `starlark-pyo3` is at the version openEaC's dev container pins, while it pins one. |
 | `test_network.py` | Reading networks: values, choosing one, errors at their file and line, languages. |
 | `test_codec.py` | Encoding and decoding Signals; `signal_bits` against `network.star`'s own. |
 | `test_rest_of_bus.py` | The Rest of Bus: which Frames, periods without drift or bursts, on change. |
@@ -138,7 +138,7 @@ netsim reads three things from openEaC, and openEaC uses netsim:
 
 - **The network model.** Network files `load()` openEaC's `network.star`. netsim never copies it. When openEaC changes how Signals are placed, `test_codec.py` fails: change `codec.signal_bits` to match ([ADR 0001](../adr/0001-python-reading-network-files-by-path.md)).
 - **The Bus Channel spec.** `spec/bus-channel.md` is openEaC's, copied verbatim under a header that says so. When openEaC's changes, `test_spec_copy.py` fails: copy it again under the same header, read what changed, and make the client follow.
-- **The Starlark engine's version.** `pyproject.toml` (and `uv.lock`) pin `starlark-pyo3` at `STARLARK_PYO3_VERSION` of openEaC's `tools/container/Containerfile`. `test_openeac_pins.py` checks it.
+- **The Starlark engine's version.** `pyproject.toml` (and `uv.lock`) pin `starlark-pyo3` at `STARLARK_PYO3_VERSION` of openEaC's `tools/container/Containerfile`. `test_openeac_pins.py` checks it, and skips once openEaC no longer pins one: its Black-box Tests then use the Rust netsim, whose `starlark` crate `rust/netsim-core/tests/network.rs` checks against `generator/Cargo.lock`.
 - **openEaC uses netsim** as its submodule `tools/netsim`, pinned at a commit, for its Black-box Tests. What they call is an API ([The library API](design/library-api.md)). openEaC's dev image installs `starlark-pyo3` for netsim, so it must stay netsim's only dependency. Work in a clone of this repository, never in openEaC's copy of it.
 
 ## Conventions
