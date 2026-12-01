@@ -602,7 +602,7 @@ fn sigterm_while_starting_stops_netsim() {
     assert!(o.status.code().is_some(), "{:?}", o.status);
 }
 
-// --- netsim gui (tests/test_gui_server.py; the others are src/gui/tests.rs) -------
+// --- netsim gui, as a process (the server's other tests are src/gui/tests.rs) -
 
 #[test]
 fn netsim_gui_prints_its_url_and_stops_on_sigterm() {

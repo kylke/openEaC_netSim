@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! What the tests share, as tests/conftest.py: where openEaC is, its example
+//! What the tests share: where openEaC is, its example
 //! networks, temporary folders, and ECU Manifests written for a test.
 #![allow(dead_code)]
 
@@ -11,7 +11,7 @@ pub fn root() -> PathBuf {
 }
 
 /// openEaC: OPENEAC_DIR; else around this repository when it is openEaC's
-/// tools/netsim submodule; else ../openEaC (as tests/conftest.py finds it).
+/// tools/netsim submodule; else ../openEaC (docs/development.md).
 pub fn openeac_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("OPENEAC_DIR") {
         return PathBuf::from(dir);
@@ -50,7 +50,7 @@ pub fn door_star(openeac: &Path) -> PathBuf {
     openeac.join("testbed/networks/door-supplier/door.star")
 }
 
-/// A folder of its own for a test, removed when dropped (pytest's tmp_path).
+/// A folder of its own for a test, removed when dropped.
 pub struct TempDir(PathBuf);
 
 impl TempDir {
@@ -86,7 +86,7 @@ impl Drop for TempDir {
     }
 }
 
-/// Writes an ECU Manifest (conftest's write_manifest); channels: bus -> socket.
+/// Writes an ECU Manifest; channels: bus -> socket.
 pub fn write_manifest(folder: &Path, channels: &[(&str, &str)], ecu: &str, network: Option<(&Path, Option<&str>)>, name: &str) -> PathBuf {
     let mut data = serde_json::json!({
         "format": "netsim-ecu/1",
@@ -115,7 +115,7 @@ pub fn change_json(path: &Path, fields: serde_json::Value) {
     std::fs::write(path, data.to_string()).unwrap();
 }
 
-// --- conftest's FakeEcuSide ---------------------------------------------------
+// --- A fake ECU side: a Unix socket server that plays the emulator -----------
 
 use std::io::{Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
