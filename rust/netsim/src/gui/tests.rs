@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The GUI's server (adr/0003), through HTTP as the browser uses it, against a
-//! fake ECU side: who may call, editing the Workspace, running it, the events
-//! (tests/test_gui_server.py). Unit tests of the binary: they need its
+//! fake ECU side: who may call, editing the Workspace, running it, the events.
+//! Unit tests of the binary: they need its
 //! modules. The two that run netsim itself are in tests/cli.rs.
 
 #[path = "../../../netsim-core/tests/common/mod.rs"]

@@ -27,6 +27,8 @@ cargo build --release            # target/release/netsim
 cargo fmt && cargo clippy --all-targets -- -D warnings
 ```
 
+A clone made before step 7 of [the plan](../PERF_REWRITE_PLAN.md) (so is openEaC's `tools/netsim`, if it ever held the Python netsim) keeps files git ignores or never tracked, which `git pull` leaves: the old front end's build (`src/netsim/gui/static/`), `__pycache__/` and `.venv/`. `git clean -dx -n src tests .venv` lists them (`-x`, not `-X`: the old build folder is no longer ignored, and nothing under these paths is tracked any more); without `-n`, it deletes them.
+
 Clone openEaC next to this repository (`../openEaC`) to run the tests that need it, and build its Door ECU to run the end-to-end tests. Rust 1.95 or later (the workspace's `rust-version`, the Rust of Fedora 44's `cargo`, which openEaC's dev container uses).
 
 ## Tests

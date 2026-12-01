@@ -168,7 +168,7 @@ fn a_missing_file_says_why() {
     );
 }
 
-// test_codec.py, on the networks loaded
+// The codec, on openEaC's networks
 
 #[test]
 fn the_codec_on_the_body_network() {
