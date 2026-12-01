@@ -1,5 +1,5 @@
 <!-- Copied verbatim from openEaC (spec/bus-channel.md), which owns this contract; never edited here.
-     tests/test_spec_copy.py fails when it differs from openEaC's copy: then copy it again. -->
+     rust/netsim-core/tests/spec_copy.rs fails when it differs from openEaC's copy: then copy it again. -->
 
 # Bus Channel protocol, version 2
 
@@ -8,7 +8,7 @@ A **Bus Channel** carries the CAN frames of one CAN controller of an emulated EC
 - the **ECU side**: the CAN driver of the ECU, running in the emulator (here `testbed/targets/mps2-an386/mcal/CanSim/src/CanSim.c`);
 - the **bus side**: the program that plays the bus and the rest of the network (here the Network Simulator, `netsim`, in its own repository, which the Black-box Tests use).
 
-"Must", "must not" and "may" are requirements; everything else is explanation. What a given Target adds (which UART, which timer) is in its `mcal/README.md`. The test vectors at the end are checked against netsim by its `tests/test_bus_channel.py`.
+"Must", "must not" and "may" are requirements; everything else is explanation. What a given Target adds (which UART, which timer) is in its `mcal/README.md`. The test vectors at the end are checked against netsim by its `rust/netsim-core/tests/spec_vectors.rs`, and against the mps2-an386 CAN driver by the test `cansim-channel`.
 
 ## 1. Transport
 
@@ -108,7 +108,7 @@ The ECU side sends the frames in the order its CAN Interface wrote them (`Can_Wr
 
 ## 9. Test vectors
 
-Each row gives the fields of a record, the record and its bytes on the wire (COBS, then the `0x00` delimiter). An implementation must produce exactly these bytes from these fields, and these fields from these bytes. netsim's `test_bus_channel.py` reads this table and checks netsim against it.
+Each row gives the fields of a record, the record and its bytes on the wire (COBS, then the `0x00` delimiter). An implementation must produce exactly these bytes from these fields, and these fields from these bytes. netsim's `spec_vectors.rs` and the driver's `tests/vectors.py` read this table from this document.
 
 | Vector | Fields | Record | On the wire |
 |---|---|---|---|
