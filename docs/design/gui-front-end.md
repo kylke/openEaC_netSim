@@ -2,9 +2,9 @@
 
 # The GUI front end
 
-The front end is the page the browser shows ([ADR 0003](../../adr/0003-the-gui-is-a-web-front-end-served-by-netsim.md)). It only displays what netsim sends and sends commands: decoding, states and files stay in Python. What it looks like and how to use it is in [The GUI](../user/gui.md); this page says how it works.
+The front end is the page the browser shows ([ADR 0003](../../adr/0003-the-gui-is-a-web-front-end-served-by-netsim.md)). It only displays what netsim sends and sends commands: decoding, states and files stay in netsim. What it looks like and how to use it is in [The GUI](../user/gui.md); this page says how it works.
 
-It is React and TypeScript, built with Vite, in `gui/`. `npm run build` type-checks it, then writes it into `src/netsim/gui/static/`, which the wheel carries and git ignores.
+It is React and TypeScript, built with Vite, in `gui/`. `npm run build` type-checks it, then writes it into `gui/dist/static/`, which git ignores. Building netsim then embeds it (`rust/netsim/build.rs`): `netsim gui` serves it from the binary, so a release binary needs no other file.
 
 ## Talking to netsim
 

@@ -1,0 +1,142 @@
+{
+  "exit": 0,
+  "stderr": [
+    "netsim: door: Bus Channel Body closed",
+    "netsim: door: Bus Channel Body: controller 0, protocol version 2",
+    "netsim: door: the manifest has no command: attaching to the running ECU",
+    "netsim: network BODY: oem"
+  ],
+  "stdout": [
+    {
+      "bus": "Body",
+      "data": "0201231500000000",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+        "DoorAngle": 291,
+        "DoorLocked": 1,
+        "DoorOpen": "closed",
+        "DoorTemp": 21
+      },
+      "problem": null,
+      "signals": {
+        "DoorAngle": 291,
+        "DoorLocked": 1,
+        "DoorOpen": 0,
+        "DoorTemp": 21
+      },
+      "time_us": 100000
+    },
+    {
+      "bus": "Body",
+      "data": "0002",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 289,
+      "name": "DoorWindow",
+      "physical": {
+        "WindowPos": 512
+      },
+      "problem": null,
+      "signals": {
+        "WindowPos": 512
+      },
+      "time_us": 1000000
+    },
+    {
+      "bus": "Body",
+      "data": "ab",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 1365,
+      "name": null,
+      "physical": {},
+      "problem": "unknown",
+      "signals": {},
+      "time_us": 1000001
+    },
+    {
+      "bus": "Body",
+      "data": "01",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+        "DoorAngle": 0,
+        "DoorLocked": 0,
+        "DoorOpen": "open",
+        "DoorTemp": 0
+      },
+      "problem": "length 1, expected 8",
+      "signals": {
+        "DoorAngle": 0,
+        "DoorLocked": 0,
+        "DoorOpen": 1,
+        "DoorTemp": 0
+      },
+      "time_us": 1000002
+    },
+    {
+      "bus": "Body",
+      "data": "0234120100000000",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 512,
+      "name": "BcmCommand",
+      "physical": {
+        "LockRequest": 2,
+        "VehicleSpeed": 46.6
+      },
+      "problem": "length 8, expected 4; sent by Bcm in the network",
+      "signals": {
+        "LockRequest": 2,
+        "VehicleSpeed": 4660
+      },
+      "time_us": 1000003
+    },
+    {
+      "bus": "Body",
+      "data": "ffffffffffffffff",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": false,
+      "id": 288,
+      "name": "DoorStatus",
+      "physical": {
+        "DoorAngle": 4095,
+        "DoorLocked": 1,
+        "DoorOpen": "open",
+        "DoorTemp": -1
+      },
+      "problem": null,
+      "signals": {
+        "DoorAngle": 4095,
+        "DoorLocked": 1,
+        "DoorOpen": 1,
+        "DoorTemp": -1
+      },
+      "time_us": 4294967295
+    },
+    {
+      "bus": "Body",
+      "data": "0000000000000000",
+      "dir": "rx",
+      "ecu": "Door",
+      "extended": true,
+      "id": 28036591,
+      "name": null,
+      "physical": {},
+      "problem": "unknown",
+      "signals": {},
+      "time_us": 5
+    }
+  ]
+}

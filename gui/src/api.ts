@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// netsim's GUI API (src/netsim/gui/server.py). The token comes in the URL's
+// netsim's GUI API (rust/netsim/src/gui/server.rs; docs/design/gui-server.md). The token comes in the URL's
 // fragment (#token=...), which no request carries: every call sends it back.
 import type { Event, Listing, State } from "./types";
 

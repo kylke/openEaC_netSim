@@ -8,7 +8,7 @@ A network (buses, ECUs, Frames, PDUs, Signals) is openEaC's model, written in St
 
 A network file is given by its path. It is normally the OEM's Network Description (such as `body.star`, which defines `BODY`), or a Network Extension of it (`door.star`, which defines `DOOR = extend(BODY, …)`), when the OEM's file lacks something the Simulation needs.
 
-- The file is evaluated with **starlark-rust** (the `starlark-pyo3` package), at the version openEaC's dev container pins: the engine of openEaC's Config Generator, so the same file gives the same value and the same errors. Dialect: `extended`; globals: `standard`.
+- The file is evaluated with **starlark-rust** (the `starlark` crate), at the version of openEaC's `generator/Cargo.lock`: the engine of openEaC's Config Generator, so the same file gives the same value and the same errors. Dialect: `extended`; globals: `standard`.
 - Each `load("path", …)` is resolved **relative to the loading file's folder** (as the Config Generator does), and the loaded module is evaluated the same way, recursively, then frozen. So the file finds `network.star` by itself: netsim never looks for it.
 - An error in a file is a Starlark error carrying the file and line of the faulty call; netsim shows it whole ("the network does not load").
 

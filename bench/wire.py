@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The ECU side of Bus Channels, for the parity check and the load scenarios:
-records, COBS, and a fake ECU side. Written here rather than imported from
-netsim, so that they do not depend on the implementation they judge."""
+"""The ECU side of Bus Channels, for the load scenarios: records, COBS, and a
+fake ECU side. Written here rather than taken from netsim, so that they do not
+depend on the implementation they judge."""
 import os
 import socket
 import threading

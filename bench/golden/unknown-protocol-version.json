@@ -1,9 +1,0 @@
-{
- "exit": 3,
- "stderr": [
-  "netsim: door: <tmp>/door.sock: Bus Channel protocol version 9, this tool knows 1, 2",
-  "netsim: door: the manifest has no command: attaching to the running ECU",
-  "netsim: network BODY: oem"
- ],
- "stdout": []
-}

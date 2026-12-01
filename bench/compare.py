@@ -2,17 +2,17 @@
 """The performance gate (PERF_REWRITE_PLAN.md, Q22): runs the load scenarios
 against a netsim command and compares them with bench/baseline.json.
 
-    python bench/compare.py record                    # the baseline, from this machine and this netsim
-    python bench/compare.py check [--netsim CMD]      # fails on a regression above 10%; reports the Q1 target
-    python bench/compare.py relative --netsim CMD [--reference CMD] [--min-ratio 5]
+    python3 bench/compare.py record                   # the baseline, from this machine and this netsim
+    python3 bench/compare.py check [--netsim CMD]     # fails on a regression above 10%; reports the Q1 target
+    python3 bench/compare.py floor [--netsim CMD]     # fails below FLOOR Frames/s flat out (CI)
 
 check fails on a regression of the paced scenarios; the capacity scenario,
 whose flat-out rate varies by 20% or more from run to run, is only reported.
 check and record run on a developer's machine: timing depends on it, and
-the baseline records which machine it came from. relative runs the capacity
-scenario on two implementations in turn, on the same machine, and fails when
-the first is not at least --min-ratio times faster: noise mostly cancels out, so
-CI can run it."""
+the baseline records which machine it came from. floor runs the capacity
+scenario and fails below a fixed minimum, half what the developer's machine
+does: loose enough for shared runners (CI), tight enough to catch netsim
+falling back towards the Python netsim's 2,000 Frames/s."""
 import argparse
 import json
 import os
@@ -29,6 +29,7 @@ from synthetic import ROOT  # noqa: E402
 BASELINE = Path(__file__).resolve().parent / "baseline.json"
 RUNS = [("small", "cli"), ("medium", "cli"), ("large", "cli"), ("target", "cli"), ("target", "gui")]
 TOLERANCE = 0.10
+FLOOR = 175_000  # Frames/s: half of 351,000-446,000 here (step 7); CI's runners did 290,000-551,000
 GUI_BATCH_MS = 50  # the GUI sends events in batches of up to 50 ms (ADR 0003)
 
 # For each measure: whether higher is better, and an absolute slack below which a change is noise.
@@ -110,10 +111,8 @@ def commit():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("mode", choices=["record", "check", "relative"])
-    parser.add_argument("--netsim", default=None, help="the netsim command to judge (default: this Python's netsim)")
-    parser.add_argument("--reference", default=None, help="relative: the command to compare with (default: this Python's netsim)")
-    parser.add_argument("--min-ratio", type=float, default=5.0)
+    parser.add_argument("mode", choices=["record", "check", "floor"])
+    parser.add_argument("--netsim", default=None, help="the netsim command to judge (default: rust/target/release/netsim)")
     parser.add_argument("--seconds", type=float, default=10.0)
     parser.add_argument("--require-target", action="store_true", help="check: also fail when the target scenario misses Q1")
     args = parser.parse_args()
@@ -121,17 +120,15 @@ def main():
     if os.sep in netsim[0]:  # runs start in folders of their own
         netsim[0] = os.path.abspath(netsim[0])
 
-    if args.mode == "relative":
-        reference = shlex.split(args.reference or default_netsim())
-        mine, theirs = capacity(netsim), capacity(reference)
-        ratio = mine["rx_per_s"] / max(theirs["rx_per_s"], 1)
-        print(f"capacity: {mine['rx_per_s']} Frames/s against {theirs['rx_per_s']}: {ratio:.1f}x (at least {args.min_ratio}x)")
-        sys.exit(0 if ratio >= args.min_ratio and mine["completed"] else 1)
+    if args.mode == "floor":
+        r = capacity(netsim)
+        print(f"capacity: {r['rx_per_s']} Frames/s (at least {FLOOR}; runs {r.get('runs_rx_per_s')})")
+        sys.exit(0 if r["rx_per_s"] >= FLOOR and r["completed"] else 1)
 
     results = measure(netsim, args.seconds)
     print(table(results))
     if args.mode == "record":
-        BASELINE.write_text(json.dumps({"machine": machine(), "netsim": args.netsim or "python", "commit": commit(),
+        BASELINE.write_text(json.dumps({"machine": machine(), "netsim": args.netsim or "rust/target/release/netsim", "commit": commit(),
                                         "seconds": args.seconds, "results": results}, indent=1) + "\n")
         print(f"recorded {BASELINE.name}")
         return

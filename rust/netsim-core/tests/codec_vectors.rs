@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The Rust codec gives what the Python netsim's codec gives, on the vectors
-//! it wrote (bench/codec_vectors.py): each Signal's bits, encoding, decoding
+//! The codec gives what the Python netsim's codec, the reference, gave on
+//! the vectors it wrote, from a fixed seed (tests/data/codec_vectors.json,
+//! kept since the Python netsim was removed in step 7): each Signal's bits, encoding, decoding
 //! (also of short data), physical values (a float bit for bit, an integer as
 //! an integer), and raw values back, with the same error messages.
 

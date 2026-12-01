@@ -8,7 +8,7 @@ Customers want a GUI to add their ECUs under test, start a Simulation and watch 
 
 ## Decisions
 
-[ADR 0004](0004-netsim-is-a-rust-workspace-its-core-is-the-api.md) moves the server and the core to Rust (axum), with the same API and the same front end. What follows describes the Python server, which stays until the switch.
+[ADR 0004](0004-netsim-is-a-rust-workspace-its-core-is-the-api.md) moves the server and the core to Rust (axum), with the same API and the same front end. What follows describes the Python server, as decided; since step 7 of the plan the Rust server is the only one, and [The GUI server](../docs/design/gui-server.md) describes it.
 
 - **A browser shows the GUI, and `netsim gui` serves it** on `127.0.0.1` (port 7420 by default), from Python's standard library (`http.server`). On WSL 2 the Windows browser reaches it without setup.
 - **The core stays in one Python process.** The server is a thin adapter: HTTP requests become calls on the Workspace (the Simulation setup the GUI edits, and the Simulation made from it). The Simulation's events reach the browser as Server-Sent Events, in batches of up to 50 ms. Decoding stays in Python, and the browser only displays.

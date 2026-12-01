@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 #
-# openEaC's Black-box Tests (testbed/blackbox/tests/), ported to Rust on
-# netsim-core: what openEaC's switch-over change copies to testbed/blackbox/
-# (PERF_REWRITE_PLAN.md, step 6; openEaC#51). Kept here, run against openEaC's
-# Door, so that netsim's API is known to carry them.
+# openEaC's Black-box Tests (testbed/blackbox/), on netsim-core: what openEaC
+# holds there, but for the path to netsim-core (PERF_REWRITE_PLAN.md, step 6;
+# openEaC#51). Kept here, run against openEaC's Door, so that netsim's API is
+# known to carry them: openEaC takes changes from here when it moves its pin.
 [package]
 name = "blackbox"
 version = "0.0.0"

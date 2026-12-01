@@ -404,7 +404,7 @@ fn without_a_built_front_end_the_page_says_how_to_build_it() {
 /// The front end gui/ builds, as netsim embeds it: its page and the assets it names.
 #[test]
 fn the_built_front_end_is_served() {
-    let built = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../src/netsim/gui/static/index.html");
+    let built = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../gui/dist/static/index.html");
     if !built.exists() && std::env::var_os("NETSIM_REQUIRE_GUI").is_none_or(|v| v.is_empty()) {
         eprintln!("skipped: the front end is not built (gui/: npm run build)");
         return;

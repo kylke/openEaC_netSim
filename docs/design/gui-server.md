@@ -2,7 +2,7 @@
 
 # The GUI server
 
-`netsim gui` is a front end of the Simulation, like the command line ([ADR 0003](../../adr/0003-the-gui-is-a-web-front-end-served-by-netsim.md)). Two parts, both in Python's standard library (for the Rust netsim, see [In the Rust netsim](#in-the-rust-netsim)):
+`netsim gui` is a front end of the Simulation, like the command line ([ADR 0003](../../adr/0003-the-gui-is-a-web-front-end-served-by-netsim.md)). Two parts, both in the `netsim` binary (`rust/netsim/src/gui/`), never in `netsim-core`:
 
 - the **Workspace**: what the GUI edits and runs, and the history of what happened. No HTTP in it.
 - the **server**: an HTTP server on `127.0.0.1` that serves the built front end, and turns API requests into calls on the Workspace and Workspace events into a stream for each browser.
@@ -16,6 +16,8 @@
 - A **preview**: the Simulation the setup makes, not started, made again after every change, to show its network. When the setup cannot make one, the **problem** says why (the error of [making a Simulation](simulation.md#making-a-simulation-from-it)).
 - The current **Simulation**, once started.
 - A **history**: the last 100,000 `trace` events, the last 500 `note` events, and, per ECU Application, its last 500 `console` events.
+
+It reads the Simulation's events through a subscription ([Simulations](library-api.md#simulations)) of 262,144 events, which a forwarder thread numbers and delivers. When the Workspace falls that far behind, it loses events and a note says how many. When a Simulation ends, the runner waits for the forwarder before it emits the last `state`, so that `state` comes after the Simulation's last events.
 
 ### Editing
 
@@ -77,7 +79,7 @@ Each event gets a **sequence number** `seq`, from 1, increasing by one for each 
 
 ### Listening
 
-It listens on `127.0.0.1`, port 7420 by default (0 picks a free one), and accepts many connections at once, one thread each. At start it prints `netsim: GUI at http://127.0.0.1:<port>/#token=<token>` to stderr and opens that URL in the default browser (which may do nothing, as on WSL without a browser bridge). It serves until Ctrl-C or `SIGTERM`, then closes, and closes the Workspace (stopping its Simulation). It logs no requests.
+It listens on `127.0.0.1`, port 7420 by default (0 picks a free one), and accepts many connections at once (axum on tokio: each request is handled on a blocking thread, and each event stream has a thread of its own, which writes into the response's body). At start it prints `netsim: GUI at http://127.0.0.1:<port>/#token=<token>` to stderr and opens that URL in the default browser (which may do nothing, as on WSL without a browser bridge). It serves until Ctrl-C or `SIGTERM`, then closes, and closes the Workspace (stopping its Simulation). It logs no requests.
 
 ### Who may call
 
@@ -87,7 +89,7 @@ It listens on `127.0.0.1`, port 7420 by default (0 picks a free one), and accept
 
 ### Requests and answers
 
-The body of every request is read first, before any answer, so that a connection kept alive never reads its rest as the next request. A `Content-Length` that is not a number gives 400, and one above 1 MiB 413; both close the connection.
+The body of every request is read first, before any answer, so that a connection kept alive never reads its rest as the next request. A `Content-Length` that is not a number gives 400, and one above 1 MiB 413; both close the connection. A request that is not HTTP (a `Content-Length` of `-1`, say) is answered 400 by the HTTP library before netsim sees it.
 
 Every answer has `Content-Type`, `Content-Length` and `X-Content-Type-Options: nosniff`. HTTP/1.1, so connections stay open between requests.
 
@@ -99,7 +101,7 @@ API bodies are JSON objects, sent with `Content-Type: application/json` (otherwi
 | 401, 403, 413, 415 | As above. |
 | 404 | No such route or file. |
 | 405 | A method other than GET or HEAD outside `/api/`. |
-| 500 | A bug: the traceback goes to stderr, the connection is closed, and the error is answered as `"<Type>: <text>"`. |
+| 500 | A bug (a panic): its message goes to stderr, and the error is answered as `"panic: <text>"`. |
 
 ### The API
 
@@ -150,21 +152,11 @@ A batch is `event: batch`, its data a JSON list of events, each with its `seq`. 
 
 ### The front end's files
 
-Any other GET or HEAD serves the built front end, from the package's `gui/static/` folder:
+Any other GET or HEAD serves the built front end, embedded in the binary when it was built ([The GUI front end](gui-front-end.md), `rust/netsim/build.rs`):
 
-- `/` serves `index.html`. A path that leaves the folder, or a file that does not exist, gives 404, except `index.html` itself: when the front end is not built, `/` serves a page saying how to build it (`cd gui && npm ci --ignore-scripts && npm run build`), and that the API is up.
+- `/` serves `index.html`. A file that is not there gives 404, except `index.html` itself: when netsim was built without the front end, `/` serves a page saying how to build it (`cd gui && npm ci --ignore-scripts && npm run build`), and that the API is up.
 - The type comes from the file's extension, with `; charset=utf-8` for text, JavaScript and SVG.
 - Files under `assets/` (named by their content's hash) are cached for a year, as immutable; everything else is `no-store`.
-
-## In the Rust netsim
-
-The Rust netsim (adr/0004) serves the same API, events and files, and passes the same parity case. Where it differs:
-
-- **The Workspace and the server live in the `netsim` binary** (`rust/netsim/src/gui/`), never in `netsim-core`. They read the Simulation through `subscribe` ([the Rust API](library-api.md#the-rust-api)): a forwarder thread numbers its events. When the Workspace falls more than 262,144 events behind, it loses some and a note says how many. When a Simulation ends, the runner waits for the forwarder before it emits the last `state`, so that `state` still comes after the Simulation's last events.
-- **Connections are carried by axum on tokio.** Each request is handled on a blocking thread, and each event stream has a thread of its own, as in Python, which writes into the response's body.
-- **A request that is not HTTP** (a `Content-Length` of `-1`, say) is answered 400 by the HTTP library before netsim sees it.
-- **A bug** (a panic) is answered 500 as `"panic: <text>"`, the panic's message on stderr.
-- **The front end is embedded at build time** from `src/netsim/gui/static/` (`rust/netsim/build.rs`), not read from the package's folder at run time. Built without it, `netsim gui` serves the "not built" page.
 
 ## Constants
 
