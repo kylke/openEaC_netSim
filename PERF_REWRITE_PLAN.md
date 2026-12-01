@@ -187,7 +187,7 @@ Network loading drops by about 76%, since there is no conversion. What remains i
 
 Each step lands on its own branch and pull request, keeps `uv run pytest` and `npm test` green, ports the pytest tests of the module it replaces to Rust (a checklist maps each test to its replacement), and ends with two checks:
 - **Parity:** `bench/parity.py check` passes, against Python before step 2 and against `netsim-rs` for every command it already has.
-- **Benchmark:** its number, compared with the stored baseline. A regression above 10% fails. This gate runs on the developer's machine (`bench/compare.py`, numbers pasted in the pull request), not on CI's shared runners, which vary by 20–30%. CI runs parity, `criterion` as information, and a coarse relative check: `netsim-rs` at least 5× Python's Frames/s, in the same job. After step 7, that becomes fixed minimums at half the local numbers.
+- **Benchmark:** its number, compared with the stored baseline. A regression above 10% fails. This gate runs on the developer's machine (`bench/compare.py`, numbers pasted in the pull request), not on CI's shared runners, which vary by 20–30%. CI runs parity, `criterion` as information, and a coarse relative check: `netsim-rs` at least 5× Python's Frames/s, in the same job. After step 7, that becomes fixed minimums at half the local numbers (done: `compare.py floor`, 175,000 Frames/s).
 
 Python stays the shipped `netsim` until step 6.
 
@@ -200,7 +200,7 @@ Python stays the shipped `netsim` until step 6.
 | 4 | **The Simulation**: channel client, router per bus with batching writer, Rest of Bus, watcher, ECU processes, events; then **`trace`, `rest-of-bus`, `run`** (done; see below). | `bench/load.py` against `netsim-rs`: Q1 target (jitter, lag, CPU) | All CLI parity cases pass; load scenarios meet the target |
 | 5 | **The GUI server** (axum, SSE, the Workspace history), the front end embedded; then **`netsim-rs gui`** (done; see below). | Load scenario with a browser client attached: same target | GUI parity cases pass; `npm test` unchanged |
 | 6 | **Switch-over.** Rename `netsim-rs` to `netsim`; port openEaC's Black-box Tests to Rust on `netsim-core` (one openEaC change, then move its `tools/netsim` pin); release binaries from CI for Linux x86_64 and aarch64 (netsim's side done; see below). | Full suite, against the baseline | openEaC's tests green on the new pin |
-| 7 | **Remove Python**: `src/netsim/`, `pyproject.toml`, the pytest suite (the parity harness stays, or is ported to Rust later). Update `docs/` and `docs/design/library-api.md` for the Rust API. | — | Docs describe only the Rust netsim |
+| 7 | **Remove Python**: `src/netsim/`, `pyproject.toml`, the pytest suite, and the parity check, its exact-output cases ported to Rust. Update `docs/` and `docs/design/library-api.md` for the Rust API (done; see below). | `compare.py` re-baselined on the Rust netsim | Docs describe only the Rust netsim |
 
 ### Step 2, measured
 
@@ -308,6 +308,13 @@ Found on the way:
 
 **Left to openEaC** (openEaC#51; netsim never edits it): copy `examples/openeac-blackbox/` to `testbed/blackbox/` with `path = "../../tools/netsim/rust/netsim-core"`, run it from ctest with `cargo test` instead of pytest, drop `starlark-pyo3` from its image, and move the `tools/netsim` pin to this step's merge. The step is done when openEaC's tests pass on that pin.
 
+### Step 7, measured
+
+- **The Python netsim is gone:** `src/netsim/`, the pytest suite, `pyproject.toml`, `uv.lock`, and `bench/codec_vectors.py` (its vectors stay, as `rust/netsim-core/tests/data/codec_vectors.json`). The docs describe only the Rust netsim; ADRs 0001, 0003 and 0004 say what changed.
+- **The parity check went with it.** Its cases that compared exact output are now Rust tests (`rust/netsim/tests/outputs.rs`) against files recorded from the Python netsim: `show` of openEaC's networks, the Trace of edge cases, error messages. Its other cases were already covered by Rust tests; [PORTING.md](PORTING.md) maps each one.
+- **The front end builds into `gui/dist/static/`**, where `rust/netsim/build.rs` embeds it from, instead of into the Python package.
+- **`bench/` stays**, Python's standard library only, run against `rust/target/release/netsim` by default. `bench/baseline.json` is now the Rust netsim's, on this machine: `target` at 70% CPU and a lag p99 of 3.4 ms through the command line, 37% and 53 ms through the GUI; capacity 413,000 Frames/s. CI's relative check against Python became `compare.py floor`: at least 175,000 Frames/s, half of this machine's.
+
 ## Decisions
 
 - **Q1. The target:** 4 full 1 Mbit/s buses, 8 ECUs under test with the GUI attached, Rest of Bus jitter p99 < 1 ms, Trace lag p99 < 10 ms (60 ms through the GUI, which sends events in 50 ms batches), under one core. Network load becomes "at most the evaluation time, and no reload unless a file changed".
@@ -329,7 +336,7 @@ Found on the way:
 - **Q18. The Rust API:** mirrors today's library API one for one (Rust naming, `Result`, `Duration` timeouts), documented before step 2.
 - **Q19. The Trace's order:** each source in its own order; between sources, the order netsim handled them, not reproducible. Parity with several ECUs under test compares each source on its own.
 - **Q20. Python bugs found while porting:** fixed in Python first with a test, only that golden re-recorded, the reason in the commit.
-- **Q21. The front end:** embedded when it is built at build time (`src/netsim/gui/static/`, by `build.rs`); the "not built" page stays for other builds. This replaces part of Q14.
+- **Q21. The front end:** embedded when it is built at build time (`src/netsim/gui/static/`, by `build.rs`; `gui/dist/static/` since step 7); the "not built" page stays for other builds. This replaces part of Q14.
 - **Q22. Where performance is judged:** the 10% gate and the Q1 target on the developer's machine, numbers in each pull request; CI runs a coarse relative check against Python.
 - **Q23. Toolchain:** edition 2021, the Rust of openEaC's Fedora 44 container, Linux x86_64 and aarch64 (WSL 2 included), `cargo install` or release binaries, SPDX headers in Rust files.
 - **Q24. The pytest tests:** each step ports its module's tests to Rust. The pytest files go in step 7, once every test has a counterpart or a parity case.

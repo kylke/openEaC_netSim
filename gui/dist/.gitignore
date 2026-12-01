@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+# The built front end (npm run build writes dist/static/): netsim embeds it when
+# it is built, and never commits it. This folder stays, so that rust/netsim/build.rs
+# can watch it for a front end built later.
+*
+!.gitignore

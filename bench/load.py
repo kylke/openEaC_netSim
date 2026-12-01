@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 """Load scenarios (PERF_REWRITE_PLAN.md), run against the `netsim` command as a
-black box, so that the same scenario judges the Python netsim and the Rust one.
+black box: the performance target (Q1) and its regressions. Python's standard
+library only.
 
-    python bench/load.py medium                       # one scenario, prints one JSON line
-    python bench/load.py target --front-end gui --netsim "rust/target/release/netsim"
+    python3 bench/load.py medium                      # one scenario, prints one JSON line
+    python3 bench/load.py target --front-end gui      # against rust/target/release/netsim (the default)
+    python3 bench/load.py capacity --netsim CMD       # another netsim command
 
 Paced scenarios (small, medium, large, target): fake ECU sides, each in a
 process of its own, send at a fixed rate, as ECUs do; netsim plays the Rest of
@@ -336,8 +338,11 @@ def capacity_once(netsim, timeout):
 
 
 def default_netsim():
-    os.environ["PYTHONPATH"] = str(ROOT / "src") + os.pathsep + os.environ.get("PYTHONPATH", "")
-    return f"{shlex.quote(sys.executable)} -m netsim.cli"
+    """The release build of this clone (cd rust && cargo build --release)."""
+    path = ROOT / "rust" / "target" / "release" / "netsim"
+    if not path.exists():
+        sys.exit(f"{path} is not built: cd rust && cargo build --release (or give --netsim)")
+    return shlex.quote(str(path))
 
 
 def main():
@@ -345,7 +350,7 @@ def main():
     parser.add_argument("scenario", choices=list(SCENARIOS) + ["capacity"])
     parser.add_argument("--front-end", choices=["cli", "gui"], default="cli")
     parser.add_argument("--seconds", type=float, default=10.0)
-    parser.add_argument("--netsim", default=None, help="the netsim command to judge (default: this Python's netsim)")
+    parser.add_argument("--netsim", default=None, help="the netsim command to judge (default: rust/target/release/netsim)")
     args = parser.parse_args()
     netsim = shlex.split(args.netsim or default_netsim())
     if os.sep in netsim[0]:  # runs start in folders of their own

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Embeds the GUI's built front end (gui/: `npm run build`, which writes it
-//! into src/netsim/gui/static/) in netsim, when it is there at build time
+//! into gui/dist/static/) in netsim, when it is there at build time
 //! (PERF_REWRITE_PLAN.md, Q21). Without it, netsim gui serves a page that
 //! says how to build it: `cargo build` never needs Node.
 //!
@@ -25,10 +25,11 @@ fn files(dir: &Path, out: &mut Vec<PathBuf>) {
 
 fn main() {
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
-    let gui = manifest.join("../../src/netsim/gui");
-    let root = gui.join("static");
-    // Its parent too: it changes when the folder appears or goes.
-    println!("cargo:rerun-if-changed={}", gui.display());
+    let dist = manifest.join("../../gui/dist");
+    let root = dist.join("static");
+    // Its parent, which is always there (it holds a .gitignore): it changes when
+    // static/ appears or goes. Not gui/ itself, which holds node_modules/.
+    println!("cargo:rerun-if-changed={}", dist.display());
     if root.exists() {
         println!("cargo:rerun-if-changed={}", root.display());
     }

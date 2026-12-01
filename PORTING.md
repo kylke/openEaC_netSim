@@ -2,7 +2,7 @@
 
 # Porting the tests
 
-The checklist of the Rust rewrite ([PERF_REWRITE_PLAN.md](PERF_REWRITE_PLAN.md), Q24). Each of today's 154 pytest tests (123 functions, some of them parametrized) gets a Rust counterpart in the step that replaces its module, or is covered by a case of the parity check (`bench/parity.py`). A step ticks its tests, and writes where each one went. Ticked so far: steps 2 to 5. The pytest files are deleted in step 7, once every box is ticked.
+The checklist of the Rust rewrite ([PERF_REWRITE_PLAN.md](PERF_REWRITE_PLAN.md), Q24). Each of today's 154 pytest tests (123 functions, some of them parametrized) gets a Rust counterpart in the step that replaces its module, or is covered by a case of the parity check (`bench/parity.py`). A step ticks its tests, and writes where each one went. Every box is ticked, and step 7 deleted the pytest files and the parity check: this page now records where each went. Test names are of the Rust tests unless a path says otherwise.
 
 | Test file | Tests | Step | Goes to |
 |---|---|---|---|
@@ -177,3 +177,22 @@ The checklist of the Rust rewrite ([PERF_REWRITE_PLAN.md](PERF_REWRITE_PLAN.md),
 ## `test_spec_copy.py`
 
 - [x] `test_the_spec_is_openeacs`: `rust/netsim-core/tests/spec_copy.rs`
+
+## The parity cases (`bench/parity.py`)
+
+Step 7 retired the parity check with the Python netsim. Its cases that compared exact output became `rust/netsim/tests/outputs.rs`, against files of `rust/netsim/tests/expected/`, first recorded from the Python netsim; the others were already covered.
+
+| Case | Now |
+|---|---|
+| `show-body-text`, `show-body-json`, `show-door-text`, `show-door-json` | `outputs.rs` `show` (the same expected files) |
+| `show-synthetic-json` | `codec_vectors.rs` (818 random Signals); `show` of openEaC's networks |
+| `trace-body-text`, `trace-body-jsonl` | `outputs.rs` `trace_edge_cases`, which adds another ECU's Frame sent by the Door (recorded from the Python netsim too) |
+| `trace-synthetic-text`, `trace-synthetic-jsonl` | `codec_vectors.rs` `decode_and_physical_as_python`; `trace_edge_cases` for the lines |
+| `rest-of-bus-door-text`, `rest-of-bus-door-jsonl` | `cli.rs` `rest_of_bus_plays_the_bcm_and_traces_both_ways`, `rest_of_bus_quiet` |
+| `unknown-protocol-version` | `cli.rs` `an_unknown_protocol_version_exits_3`; `bus_channel.rs` `an_unknown_protocol_version_is_refused` |
+| `save-and-run` | `cli.rs` `save_then_run_the_simulation`, `save_writes_nothing_for_a_simulation_that_is_refused` |
+| `two-ecus-under-test` | `simulation.rs` `the_router_forwards_between_ecus_under_test`, `the_rest_of_bus_goes_to_every_ecu_under_test_on_its_bus_and_once_to_the_trace`, `one_ecu_under_test_ending_leaves_the_others_running` |
+| `ecu-not-reading` | `simulation.rs` `an_ecu_that_does_not_read_delays_only_itself` |
+| `attach-running` | `bus_channel.rs` `joining_a_running_ecu_drops_up_to_the_first_zero`, `a_joined_channel_takes_the_hello_that_answers_its_request`; `cli.rs` `trace_of_a_silent_ecu_that_answers_the_hello_request` |
+| `gui` | `rust/netsim/src/gui/tests.rs`: the API, editing, start and stop, the event stream, history and reconnection |
+| `errors` | `outputs.rs` `errors` (the same expected file); `cli.rs` usage errors |

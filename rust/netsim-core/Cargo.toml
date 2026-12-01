@@ -10,7 +10,7 @@ publish.workspace = true
 
 [dependencies]
 # The Config Generator's Starlark engine, at openEaC's version (generator/Cargo.lock;
-# tests/openeac_pins.rs checks it): networks are evaluated from their file (adr/0001).
+# tests/network.rs checks it): networks are evaluated from their file (adr/0001).
 starlark = "=0.14.2"
 # ECU Manifests and Simulation files.
 serde_json = { version = "=1.0.154", features = ["float_roundtrip"] }

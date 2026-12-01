@@ -95,7 +95,7 @@ Each bus of the network has a router. It holds one **writer** per ECU under test
 - **A Frame of the Rest of Bus** goes to the writers of **every** ECU under test on its bus, and once into the Trace as `tx`. It is sent only when at least one ECU under test is on that bus. The router's send never blocks and never raises.
 - **When a queue is full**, later Frames for that ECU are dropped, with one note: "door: Bus Channel Body: not reading: Frames to it are dropped". Once its queue has emptied again: "door: Bus Channel Body: reading again". An ECU that stops reading (paused in a debugger) thus delays only itself.
 - A write error ends that writer quietly: the watcher reports the ECU's end.
-- In the Rust netsim, a writer writes all the Frames waiting for it (at most 64) in one go: under load, fewer system calls and wake-ups, with the same order and the same Frames.
+- A writer writes all the Frames waiting for it (at most 64) in one go: under load, fewer system calls and wake-ups, with the same order and the same Frames.
 
 ## Ending
 
@@ -123,7 +123,7 @@ Stopping a started ECU sends its command `SIGTERM`, then `SIGKILL` if it has not
 
 ## Events
 
-Listeners (`subscribe(listener)`, which returns a function that unsubscribes) get each event as a dict, on the thread that caused it. A listener that raises is reported on stderr and does not stop the Simulation.
+A subscriber (`subscribe(capacity)`, then `unsubscribe(id)`) gets each event through a bounded channel of `capacity` events, emitted on the thread that caused it. Emitting never waits: when a subscriber's channel is full, it loses the event, and once there is room again it gets one `lagged` event with the count lost. Each event is written as a JSON object (`Event::to_json`):
 
 | `type` | Fields | When |
 |---|---|---|
@@ -132,6 +132,7 @@ Listeners (`subscribe(listener)`, which returns a function that unsubscribes) ge
 | `trace` | `entry`: a [Trace entry](trace.md) | Each Frame: `rx` from an ECU under test, `tx` from the Rest of Bus. |
 | `console` | `application`, `line` | Each line of a started ECU under test's console. |
 | `note` | `application` (or `null`), `text` | What a person running it should know. The text starts with `<application>: ` when it is about one ECU under test. |
+| `lagged` | `count` | This subscriber lost `count` events: it fell behind. Only that subscriber gets it. |
 
 An ECU under test's info: `application`, `ecu`, `manifest` (absolute path), `attach`, `buses` (its channels' buses, in order), `state`, `reason`, `failure`, `frames_sent_by`, `ended_mid_run`.
 

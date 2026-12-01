@@ -20,7 +20,7 @@ ADR 0001 chose Python because the code netsim started from was Python, and it se
   - `cargo-deny` in CI, for licenses and advisories.
   - A short allowed list: `starlark`, `serde`, `serde_json`, `crossbeam-channel`, `clap`, `axum`, `tokio`, `futures-core` (the `Stream` trait of the event stream's body, added in step 5), `regex` (for `wait_console`'s patterns), and `criterion` (for development only).
   - Adding a crate to the list is a reviewed change.
-- **The switch is made command by command, judged by a black-box parity check.** `bench/parity.py` drives the `netsim` command with fake ECU sides and compares its output with golden files recorded from the Python netsim. The Rust binary is built as `netsim-rs` until it passes every case. It then becomes `netsim`, and the Python package is deleted.
+- **The switch is made command by command, judged by a black-box parity check.** `bench/parity.py` drives the `netsim` command with fake ECU sides and compares its output with golden files recorded from the Python netsim. The Rust binary is built as `netsim-rs` until it passes every case. It then becomes `netsim`, and the Python package is deleted. (Done: the switch in step 6, the deletion in step 7. The parity check went with it; its exact-output cases live on as `rust/netsim/tests/outputs.rs`, against files first recorded from the Python netsim.)
 
 ## Considered Options
 
@@ -33,4 +33,4 @@ ADR 0001 chose Python because the code netsim started from was Python, and it se
 - netsim needs a Rust toolchain to build (edition 2021, at least the Rust that openEaC's Fedora container ships, pinned in `rust-toolchain.toml`) and no Python to run. It installs with `cargo install --path rust/netsim`, or from release binaries for Linux x86_64 and aarch64.
 - openEaC changes once, at the switch: its Black-box Tests in Rust, its dev image without `starlark-pyo3`, and its `tools/netsim` pin. netsim does not edit openEaC.
 - Until the switch, both implementations live here. The Python one is the shipped `netsim`, and its rules (CLAUDE.md) apply to it. A Python bug found while porting is fixed in Python first, with a test, and only that golden case is re-recorded.
-- Performance is judged on the machine where the target was set: `bench/compare.py`, run before merging each step, with its numbers in the pull request. CI checks parity, and runs a coarse relative check (`netsim-rs` against Python, in the same job).
+- Performance is judged on the machine where the target was set: `bench/compare.py`, run before merging each step, with its numbers in the pull request. CI checks parity, and runs a coarse relative check (`netsim-rs` against Python, in the same job). Since step 7 there is no Python netsim to compare with: CI checks capacity against a fixed floor instead (`compare.py floor`).

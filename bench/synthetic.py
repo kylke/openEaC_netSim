@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Synthetic networks and ECU Manifests for the benchmarks and the parity check."""
+"""Synthetic networks and ECU Manifests for the load scenarios."""
 import json
 import os
 from pathlib import Path

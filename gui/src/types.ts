@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// What netsim's GUI server sends (src/netsim/gui/workspace.py, simulation.py).
+// What netsim's GUI server sends (rust/netsim/src/gui/workspace.rs; docs/design/simulation.md#events).
 
 export interface Entry {
   dir: "rx" | "tx";

@@ -2,16 +2,14 @@
 # netsim's tests on every pull request and push to main. openEaC (private) is
 # checked out next to netsim with a read-only deploy key (secret
 # OPENEAC_DEPLOY_KEY), as in a local clone: ../openEaC. Without the secret,
-# the tests that need openEaC skip; with it, they must run
+# the tests that need openEaC pass with a note; with it, they must run
 # (NETSIM_REQUIRE_OPENEAC). The end-to-end tests against openEaC's Door ECU
-# skip here: nothing builds its firmware. The gui job tests and builds the
-# GUI's front end, then checks that netsim serves it and that the wheel holds it.
-# The parity check (bench/parity.py) runs once, on Python 3.14, with openEaC.
-# The rust job tests the Rust workspace (rust/, adr/0004) on its oldest Rust and
-# on stable, then runs the parity cases against the Rust netsim and the relative
-# capacity check, and builds the port of openEaC's Black-box Tests
-# (examples/openeac-blackbox/: nothing here runs openEaC's Door); the crates job
-# checks the crate policy (cargo-deny, check_crates.py).
+# do nothing here: nothing builds its firmware. The gui job tests and builds the
+# GUI's front end. The rust job tests the workspace (rust/, adr/0004) on its
+# oldest Rust and on stable; on stable it embeds the built front end, checks
+# netsim's capacity against a fixed floor, and builds the port of openEaC's
+# Black-box Tests (examples/openeac-blackbox/). The crates job checks the
+# crate policy (cargo-deny, check_crates.py).
 name: Tests
 
 on:
@@ -27,53 +25,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  pytest:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        python: ["3.11", "3.14"]
-    env:
-      HAS_OPENEAC_KEY: ${{ secrets.OPENEAC_DEPLOY_KEY != '' }}
-    steps:
-      - name: Check out netsim
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          path: netsim
-
-      - name: Check out openEaC (main, without its Upstream submodules)
-        if: env.HAS_OPENEAC_KEY == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: kylke/openEaC
-          ssh-key: ${{ secrets.OPENEAC_DEPLOY_KEY }}
-          path: openEaC
-          persist-credentials: false
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          python-version: ${{ matrix.python }}
-
-      - name: Install netsim and its locked dependencies
-        working-directory: netsim
-        run: uv sync --locked
-
-      - name: Run the tests
-        working-directory: netsim
-        env:
-          OPENEAC_DIR: ${{ github.workspace }}/openEaC
-          NETSIM_REQUIRE_OPENEAC: ${{ env.HAS_OPENEAC_KEY == 'true' && '1' || '' }}
-        run: uv run pytest -rs
-
-      - name: Parity check (bench/golden/)
-        if: env.HAS_OPENEAC_KEY == 'true' && matrix.python == '3.14'
-        working-directory: netsim
-        env:
-          OPENEAC_DIR: ${{ github.workspace }}/openEaC
-        run: uv run python bench/parity.py check
-
   gui:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -99,23 +50,6 @@ jobs:
       - name: Build the front end (type checks first)
         working-directory: gui
         run: npm run build
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          python-version: "3.14"
-
-      - name: netsim serves the built front end
-        env:
-          NETSIM_REQUIRE_GUI: "1"
-        run: |
-          uv sync --locked
-          uv run pytest -rs tests/test_gui_server.py -k built_front_end
-
-      - name: The wheel holds the built front end
-        run: |
-          uv build --wheel -o dist
-          python3 -m zipfile -l dist/*.whl | grep -q "netsim/gui/static/index.html"
 
   rust:
     runs-on: ubuntu-latest
@@ -190,31 +124,16 @@ jobs:
           cargo clippy --locked --all-targets -- -D warnings
           cargo test --locked --no-run
 
-      # The Rust netsim against the goldens recorded from the Python one.
-      - name: Parity of the Rust netsim
+      # The plan's coarse check on shared runners: at least FLOOR Frames/s flat
+      # out (bench/compare.py), half of what a developer's machine does.
+      - name: Capacity floor
         if: env.HAS_OPENEAC_KEY == 'true' && matrix.rust == 'stable'
         working-directory: netsim
         env:
           OPENEAC_DIR: ${{ github.workspace }}/openEaC
         run: |
           cargo build --locked --release --manifest-path rust/Cargo.toml
-          python3 bench/parity.py check --netsim rust/target/release/netsim
-
-      # The plan's coarse check on shared runners: the Rust netsim traces at least 5
-      # times as many Frames/s as the Python netsim, flat out, in this job.
-      - name: Set up uv (the Python netsim, for the relative check)
-        if: env.HAS_OPENEAC_KEY == 'true' && matrix.rust == 'stable'
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-
-      - name: The Rust netsim against the Python netsim
-        if: env.HAS_OPENEAC_KEY == 'true' && matrix.rust == 'stable'
-        working-directory: netsim
-        env:
-          OPENEAC_DIR: ${{ github.workspace }}/openEaC
-        run: |
-          uv sync --locked
-          cargo build --locked --release --manifest-path rust/Cargo.toml
-          uv run python bench/compare.py relative --netsim rust/target/release/netsim
+          python3 bench/compare.py floor
 
   crates:
     runs-on: ubuntu-latest

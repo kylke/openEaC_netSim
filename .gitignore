@@ -1,11 +1,7 @@
-.venv/
+# bench/ (Python scripts importing each other), and a .venv left from the Python netsim
 __pycache__/
-*.egg-info/
-dist/
+.venv/
 *.sock
-# The GUI's built front end (npm run build in gui/): part of the wheel, not of the repository
-src/netsim/gui/static/
-
 # The GUI front end's dependencies
 gui/node_modules/
 
