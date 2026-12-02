@@ -4,7 +4,7 @@
 
 use std::fmt::Write;
 
-use super::run::{EcuInfo, Event, SimulationInfo};
+use super::run::{EcuInfo, Event, SimulationInfo, Timing};
 use crate::pyfmt::json_str;
 
 fn opt_str(out: &mut String, s: Option<&str>) {
@@ -44,7 +44,15 @@ impl EcuInfo {
         opt_str(out, self.failure.map(|f| f.name()));
         out.push_str(", \"frames_sent_by\": ");
         opt_str(out, self.frames_sent_by.map(|f| f.name()));
-        let _ = write!(out, ", \"ended_mid_run\": {}", self.ended_mid_run);
+        let _ = write!(out, ", \"ended_mid_run\": {}, \"dropped\": {{", self.ended_mid_run);
+        for (i, (bus, n)) in self.dropped.iter().enumerate() {
+            if i > 0 {
+                out.push_str(", ");
+            }
+            json_str(bus, out);
+            let _ = write!(out, ": {n}");
+        }
+        out.push('}');
     }
 
     /// As Python's `EcuUnderTest.info()`.
@@ -53,6 +61,18 @@ impl EcuInfo {
         self.write_fields(&mut out);
         out.push('}');
         out
+    }
+}
+
+impl Timing {
+    /// `"late_ms": 0.4, "skipped": 0`, without the braces.
+    fn write_fields(&self, out: &mut String) {
+        let _ = write!(
+            out,
+            "\"late_ms\": {:.1}, \"skipped\": {}",
+            self.late.as_secs_f64() * 1000.0,
+            self.skipped
+        );
     }
 }
 
@@ -74,14 +94,24 @@ impl SimulationInfo {
             }
             out.push_str(&e.to_json());
         }
-        out.push_str("]}");
+        out.push_str("], \"timing\": ");
+        match &self.timing {
+            Some(t) => {
+                out.push('{');
+                t.write_fields(&mut out);
+                out.push('}');
+            }
+            None => out.push_str("null"),
+        }
+        out.push('}');
         out
     }
 }
 
 impl Event {
     /// The event as the Python netsim's dict reads, as one JSON object;
-    /// `Lagged`, which Python has not, as `{"type": "lagged", "count": n}`.
+    /// those Python had not: `{"type": "lagged", "count": n}`,
+    /// `{"type": "timing", "late_ms": 0.4, "skipped": 0}`.
     pub fn to_json(&self) -> String {
         let mut out = String::with_capacity(256);
         self.write_json(&mut out);
@@ -117,6 +147,10 @@ impl Event {
             }
             Event::Lagged(count) => {
                 let _ = write!(out, "\"lagged\", \"count\": {count}");
+            }
+            Event::Timing(timing) => {
+                out.push_str("\"timing\", ");
+                timing.write_fields(out);
             }
         }
         out.push('}');

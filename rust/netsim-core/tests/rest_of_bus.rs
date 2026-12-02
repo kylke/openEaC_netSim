@@ -96,3 +96,35 @@ fn buses_without_a_channel_are_not_played() {
     let rest = RestOfBus::new(body, ["Door"], Vec::<(String, Arc<dyn FrameSink>)>::new());
     assert!(rest.frames().is_empty());
 }
+
+/// A sink that blocks once, as a host that stalls: the Rest of Bus skips the
+/// sends it missed, counts them, and says how late it was.
+#[test]
+fn a_stalled_host_skips_sends_and_counts_them() {
+    struct Stalling {
+        sends: Mutex<u32>,
+    }
+    impl FrameSink for Stalling {
+        fn send(&self, _: u32, _: &[u8]) -> io::Result<()> {
+            let mut sends = self.sends.lock().unwrap();
+            *sends += 1;
+            if *sends == 2 {
+                std::thread::sleep(Duration::from_millis(300)); // the host stalls
+            }
+            Ok(())
+        }
+    }
+    let Some(body) = body() else { return };
+    let sink = Arc::new(Stalling { sends: Mutex::new(0) });
+    let rest = RestOfBus::new(body, ["Door"], [("Body", sink as Arc<dyn FrameSink>)])
+        .start()
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    rest.stop();
+    // BcmCommand every 50 ms: the second send stalls 300 ms, so the next one
+    // is about 250 ms late and the 4 or 5 due before it are skipped.
+    assert!((4..=6).contains(&rest.skipped()), "{}", rest.skipped());
+    let late = rest.take_lateness();
+    assert!(late >= Duration::from_millis(200), "{late:?}");
+    assert_eq!(rest.take_lateness(), Duration::ZERO); // taken
+}

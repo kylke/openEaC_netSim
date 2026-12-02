@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // The ECUs under test (added by their ECU Manifests), the network, the Rest of Bus.
 import { api } from "../api";
-import type { RunningEcu, State } from "../types";
+import type { RunningEcu, State, Timing } from "../types";
 import type { PickerRequest } from "./FilePicker";
 
 interface Props {
@@ -39,6 +39,13 @@ export function EcuList({ state, run, pick }: Props) {
                 {e.problem && <div className="problem small">{e.problem}</div>}
                 {now?.reason && ecuState !== "running" && ecuState !== "stopped" && <div className="problem small">{now.reason}</div>}
                 {running && now?.frames_sent_by === "rest_of_bus" && <div className="muted small">its Frames: played by the Rest of Bus</div>}
+                {Object.entries(now?.dropped ?? {})
+                  .filter(([, n]) => n > 0)
+                  .map(([bus, n]) => (
+                    <div key={bus} className="problem small" title="it did not read them: the Trace lists them, but it never received them">
+                      {bus}: {n} Frames dropped
+                    </div>
+                  ))}
                 {running && now?.ended_mid_run && (
                   <div className="muted small" title="as on a real bus where it died: nothing takes an ECU under test that ends over">
                     its Frames are no longer sent
@@ -107,6 +114,7 @@ export function EcuList({ state, run, pick }: Props) {
           Rest of Bus
         </label>
         <p className="muted small">Off: only the Trace of the ECUs under test.</p>
+        {running && state.simulation?.timing && <RestOfBusTiming timing={state.simulation.timing} />}
       </section>
 
       {state.problem && state.setup.ecus.length > 0 && (
@@ -115,5 +123,22 @@ export function EcuList({ state, run, pick }: Props) {
         </section>
       )}
     </aside>
+  );
+}
+
+/** How the Rest of Bus keeps up with the host clock: periodic sends a host
+ * too slow missed are skipped. */
+function RestOfBusTiming({ timing }: { timing: Timing }) {
+  const title = "the most late of its periodic sends over the last second, on the host clock";
+  if (timing.skipped > 0)
+    return (
+      <p className="problem small" role="status" title={title}>
+        behind real time: {timing.skipped} sends skipped, {timing.late_ms} ms late at most
+      </p>
+    );
+  return (
+    <p className="muted small" role="status" title={title}>
+      on time: {timing.late_ms} ms late at most
+    </p>
   );
 }

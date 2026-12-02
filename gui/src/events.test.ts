@@ -42,6 +42,18 @@ describe("a batch", () => {
   });
 });
 
+describe("a timing event", () => {
+  it("goes into the state's simulation, without a state event", () => {
+    const held = { ...empty, state: state(1) };
+    const after = apply(held, [{ seq: 2, type: "timing", late_ms: 0.4, skipped: 3 }], new TraceStore())!;
+    expect(after.state!.simulation!.timing).toEqual({ late_ms: 0.4, skipped: 3 });
+  });
+
+  it("does nothing without a Simulation", () => {
+    expect(apply(empty, [{ seq: 2, type: "timing", late_ms: 0.4, skipped: 0 }], new TraceStore())).toBeNull();
+  });
+});
+
 describe("a console gap", () => {
   it("is shown as netsim's, not as the ECU's line, and kept by the bound", () => {
     const events = [

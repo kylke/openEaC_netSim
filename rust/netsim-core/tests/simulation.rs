@@ -6,7 +6,7 @@
 mod common;
 
 use std::io::Write;
-use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::net::UnixListener;
 use std::path::Path;
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -422,21 +422,20 @@ fn connecting_gives_up_when_the_ecu_side_is_gone() {
 
 // What the review of #7 found
 
-/// The Bcm accepts its connection, sends its hello, then never reads (paused
-/// in a debugger): the Door's Frames still reach the Trace.
-#[test]
-fn an_ecu_that_does_not_read_delays_only_itself() {
-    let Some(openeac) = needs_openeac() else { return };
-    let tmp = TempDir::new();
+/// The Bcm accepts its connection, sends its hello, then does not read
+/// (paused in a debugger) until `resume` is sent: the Door sends 30,000 Frames.
+fn a_bcm_that_does_not_read(tmp: &TempDir) -> (Arc<Simulation>, Events, mpsc::Sender<()>, EcuSide) {
+    let openeac = needs_openeac().unwrap();
     let door = EcuSide::new(tmp.join("door.sock"));
     let stalled = tmp.join("bcm.sock");
     let server = UnixListener::bind(&stalled).unwrap();
-    let accepted: Arc<Mutex<Vec<UnixStream>>> = Arc::new(Mutex::new(Vec::new()));
-    let a = accepted.clone();
+    let (resume, resumed) = mpsc::channel::<()>();
     std::thread::spawn(move || {
         let (mut client, _) = server.accept().unwrap();
         client.write_all(&hello(2, 0)).unwrap();
-        a.lock().unwrap().push(client); // never read
+        if resumed.recv().is_ok() {
+            let _ = std::io::copy(&mut client, &mut std::io::sink()); // reads again
+        }
     });
     let d = write_manifest(tmp.path(), &[("Body", door.path.to_str().unwrap())], "Door", None, "door.ecu.json");
     let b = write_manifest(tmp.path(), &[("Body", stalled.to_str().unwrap())], "Bcm", None, "bcm.ecu.json");
@@ -462,7 +461,96 @@ fn an_ecu_that_does_not_read_delays_only_itself() {
     until(5 * SECOND, || {
         events.has_note("bcm: Bus Channel Body: not reading: Frames to it are dropped")
     });
+    (simulation, events, resume, door)
+}
+
+fn dropped_to_bcm(simulation: &Simulation) -> u64 {
+    let bcm = &simulation.ecus()[1];
+    assert_eq!(bcm.dropped.len(), 1);
+    assert_eq!(bcm.dropped[0].0, "Body");
+    bcm.dropped[0].1
+}
+
+/// The note that starts with `prefix`, and the count of Frames it says were dropped.
+fn dropped_note(events: &Events, prefix: &str) -> Option<(String, u64)> {
+    let note = events.notes().into_iter().find(|n| n.starts_with(prefix))?;
+    let count = note[prefix.len()..].split(' ').next()?.parse().ok()?;
+    Some((note, count))
+}
+
+/// The Door's Frames still reach the Trace; the Frames dropped to the Bcm are
+/// counted, and the note says how many once it reads again.
+#[test]
+fn an_ecu_that_does_not_read_delays_only_itself() {
+    if needs_openeac().is_none() {
+        return;
+    }
+    let tmp = TempDir::new();
+    let (simulation, events, resume, _door) = a_bcm_that_does_not_read(&tmp);
+    let dropped = dropped_to_bcm(&simulation);
+    assert!(dropped > 0);
+    // within a second, an `ecu` event gives the count
+    until(2 * SECOND, || {
+        events
+            .all()
+            .iter()
+            .any(|e| matches!(&**e, Event::Ecu(i) if i.application == "bcm" && i.dropped[0].1 > 0))
+    });
+    resume.send(()).unwrap();
+    let prefix = "bcm: Bus Channel Body: reading again: ";
+    until(10 * SECOND, || dropped_note(&events, prefix).is_some());
+    let (note, count) = dropped_note(&events, prefix).unwrap();
+    assert_eq!(count, dropped_to_bcm(&simulation), "{note}");
+    assert!(note.ends_with(" s") && note.contains(" Frames dropped over "), "{note}");
     simulation.stop();
+}
+
+/// Stopped while the Bcm still does not read: the note says what it lost.
+#[test]
+fn an_ecu_stopped_while_not_reading_is_told_what_it_lost() {
+    if needs_openeac().is_none() {
+        return;
+    }
+    let tmp = TempDir::new();
+    let (simulation, events, _resume, _door) = a_bcm_that_does_not_read(&tmp);
+    simulation.stop();
+    let (note, count) = dropped_note(&events, "bcm: Bus Channel Body: stopped while not reading: ").unwrap();
+    assert_eq!(count, dropped_to_bcm(&simulation), "{note}");
+    assert!(count > 0);
+}
+
+/// Every second while the Rest of Bus runs, its timing: on an idle host,
+/// nothing skipped and little late.
+#[test]
+fn the_rest_of_bus_reports_its_timing_every_second() {
+    let Some(openeac) = needs_openeac() else { return };
+    let tmp = TempDir::new();
+    let door = EcuSide::new(tmp.join("door.sock"));
+    let d = write_manifest(tmp.path(), &[("Body", door.path.to_str().unwrap())], "Door", None, "door.ecu.json");
+    let simulation = Arc::new(
+        SimulationSetup::new(vec![SetupEcu::new(&d, false)])
+            .with_network(body_star(&openeac), None)
+            .create(5 * SECOND)
+            .unwrap(),
+    );
+    let events = Events::new(&simulation);
+    start(&simulation, &[&door]);
+    assert_eq!(simulation.info().timing, None); // not before its first second
+    let timing = || {
+        events.all().iter().find_map(|e| match &**e {
+            Event::Timing(t) => Some(*t),
+            _ => None,
+        })
+    };
+    until(3 * SECOND, || timing().is_some());
+    let t = timing().unwrap();
+    assert_eq!(t.skipped, 0);
+    assert!(t.late < Duration::from_millis(500), "{t:?}");
+    assert!(simulation.info().timing.is_some());
+    assert!(simulation.info().to_json().contains("\"timing\": {\"late_ms\": "));
+    assert_eq!(simulation.ecus()[0].dropped, [("Body".to_string(), 0)]);
+    simulation.stop();
+    assert_eq!(simulation.info().timing, None);
 }
 
 #[test]

@@ -32,6 +32,7 @@ The events of a batch are applied in order:
 - `note`: its text is added to the notes; the last 500 are kept.
 - `state`: becomes the state.
 - `simulation` and `ecu`: ignored, since the `state` event after them carries the same.
+- `timing`: becomes the state's `simulation.timing` (no `state` follows it); ignored without a Simulation.
 
 The last `seq` seen becomes the highest of the batch.
 

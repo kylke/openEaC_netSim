@@ -238,6 +238,8 @@ impl Workspace {
                 let text = format!("the GUI could not keep up: {count} events of the Simulation were lost");
                 self.emit(Kind::Note, None, &Event::Note { application: None, text }.to_json());
             }
+            // the browser puts it in its state's simulation: no state follows, every second
+            Event::Timing(_) => self.emit(Kind::Other, None, &event.to_json()),
             Event::Simulation(_) | Event::Ecu(_) => {
                 self.emit(Kind::Other, None, &event.to_json());
                 self.emit_state();

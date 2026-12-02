@@ -26,6 +26,8 @@ On its own thread, once started:
 
 After sending a Frame that was due at `due`, its next time is `due + period`: periods do not drift with the time sending takes. But when the host fell more than a period behind (`due + period` is already past), its next time is `now + period`: the missed sends are **skipped**, never sent as a burst.
 
+It counts the sends it skipped (`skipped()`, since it started) and how late each periodic send went out (`now - due`); `take_lateness()` gives the most late since its last call. A Simulation turns them into notes and `timing` events ([Keeping up with real time](simulation.md#keeping-up-with-real-time)).
+
 The thread sleeps until the earliest next time, and wakes at once when stopped.
 
 ## Silencing an ECU
