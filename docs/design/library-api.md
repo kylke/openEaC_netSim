@@ -102,6 +102,7 @@ then **`.start() -> Result<Ecu, EcuError>`** **(openEaC)**: removes files at the
 | `silence(ecu)` **(openEaC)**, `resume(ecu)` | Stops and resumes sending an ECU's Frames. |
 | `stop()` **(openEaC)** | Stops and waits; dropping it does too. |
 | `frames()`, `values()`, `error()` | Its Frames, the current Signal values, the error that stopped it. |
+| `skipped()`, `take_lateness()` | The periodic sends skipped since it started (the host fell more than a period behind); the most late a periodic send was since the last call. |
 
 ## ECU Manifests
 
@@ -113,7 +114,7 @@ then **`.start() -> Result<Ecu, EcuError>`** **(openEaC)**: removes files at the
 
 - **`simulation::SimulationSetup`** offers `load(path)` (a Simulation file), `new(ecus)`, `with_network(file, value)`, `save(path)`, `check()` and `create(connect_timeout) -> Result<Simulation, SimulationError>` (not started). `check()` does what `create` does before it makes the Simulation. It loads the manifests and the network, checks them against each other, and returns a `CheckedSetup` (the network, the manifests and whether each is attached to). `SetupEcu::new(manifest, attach)` makes the path absolute.
 - **`Simulation`** offers `start()`, `wait(timeout)`, `stop()`, `abort()`, `info()`, `state()`, `ecus()`, `network()`, `console(application)`, `played_frames()` (the names of the Frames the Rest of Bus sends while it runs), and `subscribe(capacity) -> Subscription`, with `unsubscribe(id)` ([The Simulation](simulation.md)). A `Subscription` holds a bounded channel (`events`) and its `id`. A subscriber that falls behind loses events and then gets one `Event::Lagged(count)`; it never slows the bus. The command line subscribes this way too, so it may lose Trace lines that stdout could not take ([The command line](../user/cli.md#output)). The Simulation is stopped when dropped.
-- **`Event`** is an enum: `Simulation(SimState)`, `Ecu(EcuInfo)`, `Trace(Entry)`, `Console`, `Note` and `Lagged`. `to_json()` (or `write_json(&mut String)`) gives the event as JSON ([Events](simulation.md#events)), without `seq` (the GUI's Workspace numbers events); `Lagged` is `{"type": "lagged", "count": n}`. `EcuInfo::to_json()` and `SimulationInfo::to_json()` give the forms the GUI's API sends.
+- **`Event`** is an enum: `Simulation(SimState)`, `Ecu(EcuInfo)`, `Trace(Entry)`, `Console`, `Note`, `Lagged` and `Timing(Timing)`. `to_json()` (or `write_json(&mut String)`) gives the event as JSON ([Events](simulation.md#events)), without `seq` (the GUI's Workspace numbers events); `Lagged` is `{"type": "lagged", "count": n}`. **`Timing`** (`late: Duration`, `skipped: u64`) is the Rest of Bus's, also in `SimulationInfo::timing`; `EcuInfo::dropped` lists, per bus, the Frames dropped to an ECU under test ([Keeping up with real time](simulation.md#keeping-up-with-real-time)). `EcuInfo::to_json()` and `SimulationInfo::to_json()` give the forms the GUI's API sends.
 - **`trace::Entry`**: `to_json()` (or `write_json(&mut String)`) gives its JSON line, `text()` its text line ([The Trace](trace.md)).
 
 ## openEaC's Black-box Tests

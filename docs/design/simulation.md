@@ -51,6 +51,7 @@ With the state, an ECU under test reports:
 | `failure` | When `failed`: `start` (it could not be started or reached) or `protocol` (an unknown version, or no hello first). |
 | `frames_sent_by` | Who sends its Frames: `ecu` while it runs; `rest_of_bus` when it could not start and the Rest of Bus plays it; `null` when nobody does (it ended, or the Simulation is stopped). |
 | `ended_mid_run` | It ran, then ended while the Simulation ran: its Frames stopped, as on a real bus where it died. |
+| `dropped` | Per bus (its channels' buses, in order): the Frames dropped to it since the Simulation started, because it did not read them ([The router of each bus](#the-router-of-each-bus)). |
 
 ## Starting
 
@@ -93,13 +94,32 @@ Each bus of the network has a router. It holds one **writer** per ECU under test
 
 - **A Frame an ECU under test sends** (on the channel's reader thread) goes to the writers of the **other** ECUs under test on that bus, then into the Trace as `rx`, with the sending ECU.
 - **A Frame of the Rest of Bus** goes to the writers of **every** ECU under test on its bus, and once into the Trace as `tx`. It is sent only when at least one ECU under test is on that bus. The router's send never blocks and never raises.
-- **When a queue is full**, later Frames for that ECU are dropped, with one note: "door: Bus Channel Body: not reading: Frames to it are dropped". Once its queue has emptied again: "door: Bus Channel Body: reading again". An ECU that stops reading (paused in a debugger) thus delays only itself.
+- **When a queue is full**, later Frames for that ECU are dropped and counted (its info's `dropped`), with one note: "door: Bus Channel Body: not reading: Frames to it are dropped". Once its queue has emptied again: "door: Bus Channel Body: reading again: 1234 Frames dropped over 3.2 s" (the Frames dropped since the first note, and the time since it). When it stops or ends before: "door: Bus Channel Body: stopped while not reading: …", the same count and time. An ECU that stops reading (paused in a debugger), or that a busy host lets fall behind, thus delays only itself; the Trace still lists every Frame sent on the bus ([Keeping up with real time](#keeping-up-with-real-time)).
 - A write error ends that writer quietly: the watcher reports the ECU's end.
 - A writer writes all the Frames waiting for it (at most 64) in one go: under load, fewer system calls and wake-ups, with the same order and the same Frames.
 
+## Keeping up with real time
+
+netsim runs in real time: the Rest of Bus and the routers follow the host clock, and every ECU under test runs on its own. A host too slow for all of them, or an ECU paused in a debugger, loses Frames. netsim says so:
+
+| Where | What is lost | What says it |
+|---|---|---|
+| netsim → an ECU under test that does not read | Frames to it, once 1000 wait ([The router of each bus](#the-router-of-each-bus)) | its notes, and `dropped` in its info |
+| the Rest of Bus, more than a period behind | the periodic sends it missed: skipped, not sent as a burst ([The Rest of Bus](rest-of-bus.md#the-schedule-of-a-periodic-frame)) | its notes, and `timing` |
+| an ECU under test → netsim | when netsim does not read fast enough, the ECU's own queue fills and its `Can_Write` returns `CAN_BUSY` ([Flow control](../../spec/bus-channel.md#7-flow-control)): inside the ECU | nothing: netsim does not see it |
+
+**The Rest of Bus's timing.** The watcher looks at it on each pass:
+
+- At the first periodic send skipped, the note "Rest of Bus: behind real time: periodic sends are skipped".
+- Once a second (1 s) has passed without a send skipped: "Rest of Bus: on time again: 37 sends skipped, at most 180 ms late" (the sends skipped since the first note, and the most late a send was meanwhile, in whole ms).
+- When the Simulation stops before: "Rest of Bus: stopped while behind real time: …", the same figures.
+- Every second while the Rest of Bus runs, a `timing` event: `late_ms`, the most late a periodic send was over the last second (on the host clock, in ms with one decimal), and `skipped`, the periodic sends skipped since the start. The Simulation's info holds the last one (`timing`, `null` before the first and once stopped).
+
+Lateness is only measured on the Rest of Bus, the one sender netsim schedules: how far an ECU under test lags behind is its own time's business (`time_us`).
+
 ## Ending
 
-The **watcher** looks at each running ECU under test every 50 ms:
+The **watcher** looks at each running ECU under test every 50 ms (and at the Rest of Bus's timing, above):
 
 - **One of its channels closed with a protocol error** (an unknown version in a later hello): it is `failed`, failure `protocol`.
 - **One of its channels closed** and netsim started it: if its command has exited, it is `exited` ("exited with status N"). Otherwise the watcher waits up to 0.5 s from when it first saw the channel closed, for the command to exit, before reporting it `closed` ("Bus Channel Body closed"). An ECU that closes its channels while exiting is thus reported `exited`.
@@ -128,15 +148,16 @@ A subscriber (`subscribe(capacity)`, then `unsubscribe(id)`) gets each event thr
 | `type` | Fields | When |
 |---|---|---|
 | `simulation` | `state` | The Simulation changes state. |
-| `ecu` | the ECU under test's info (below) | One changes state, or who sends its Frames changes. |
+| `ecu` | the ECU under test's info (below) | One changes state, or who sends its Frames changes; and at most once a second while Frames dropped to it are counted. |
 | `trace` | `entry`: a [Trace entry](trace.md) | Each Frame: `rx` from an ECU under test, `tx` from the Rest of Bus. |
 | `console` | `application`, `line` | Each line of a started ECU under test's console. |
 | `note` | `application` (or `null`), `text` | What a person running it should know. The text starts with `<application>: ` when it is about one ECU under test. |
 | `lagged` | `count` | This subscriber lost `count` events: it fell behind. Only that subscriber gets it. |
+| `timing` | `late_ms`, `skipped` | Every second while the Rest of Bus runs ([Keeping up with real time](#keeping-up-with-real-time)). |
 
-An ECU under test's info: `application`, `ecu`, `manifest` (absolute path), `attach`, `buses` (its channels' buses, in order), `state`, `reason`, `failure`, `frames_sent_by`, `ended_mid_run`.
+An ECU under test's info: `application`, `ecu`, `manifest` (absolute path), `attach`, `buses` (its channels' buses, in order), `state`, `reason`, `failure`, `frames_sent_by`, `ended_mid_run`, `dropped` (an object: bus → count).
 
-A Simulation's info: `state`, `network` (`name`, `contributors`, `buses`), `rest_of_bus`, and `ecus` (each one's info).
+A Simulation's info: `state`, `network` (`name`, `contributors`, `buses`), `rest_of_bus`, `ecus` (each one's info), and `timing` (the last `timing` event's `late_ms` and `skipped`, or `null`).
 
 ## Time
 
@@ -150,6 +171,8 @@ The Trace's host clock starts when `start()` is called: `host_us` of every entry
 | start wait | 1 s | How long an attached channel may stay silent at start; then how long its hello request may wait. |
 | hello wait (started ECU) | 5 s per channel | How long a started ECU's hello may take. |
 | writer queue | 1000 Frames | Frames kept for an ECU under test that does not read. |
-| watcher period | 50 ms | How often ended ECUs are looked for. |
+| watcher period | 50 ms | How often ended ECUs, and the Rest of Bus's timing, are looked at. |
+| timing period | 1 s | How often `timing` events, and `ecu` events for changed drop counts, go out. |
+| on time again | 1 s | How long the Rest of Bus must skip no send to be on time again. |
 | exit grace | 0.5 s | How long a closed channel waits for its command to exit, to report `exited`. |
 | stop grace | 10 s | `SIGTERM` to `SIGKILL`. |

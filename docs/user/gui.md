@@ -58,12 +58,12 @@ Nothing here can change while a Simulation runs.
   | `exited` | Its command ended. |
   | `failed` | It could not start, or broke the Bus Channel protocol. |
 
-  When it ended or failed, the reason is shown under it. While the Simulation runs, it also says "its Frames: played by the Rest of Bus" for one that could not start and that the Rest of Bus plays, or "its Frames are no longer sent" for one that ended mid-run. A manifest that no longer loads shows its problem.
+  When it ended or failed, the reason is shown under it. While the Simulation runs, it also says "its Frames: played by the Rest of Bus" for one that could not start and that the Rest of Bus plays, or "its Frames are no longer sent" for one that ended mid-run. When Frames to it were dropped because it did not read them (paused in a debugger, or a host too slow), it says how many per bus ("Body: 1234 Frames dropped"): the Trace lists them, but it never received them. A manifest that no longer loads shows its problem.
 - **attach**: connect to the ECU already running instead of starting it. It is ticked, and cannot be changed, for a manifest without a command.
 - **remove**: take it out of the Simulation.
 - **Add ECU under test…**: pick its ECU Manifest (`*.ecu.json`). The same manifest cannot be added twice.
 - **Network**: the network played, by default the one the manifests name ("from the ECU Manifests"). **Change…** picks a network file (`*.star`) and, when it defines several, the value to play. **use the manifests'** goes back to the default.
-- **play the Rest of Bus**: when unticked, netsim only traces the ECUs under test.
+- **play the Rest of Bus**: when unticked, netsim only traces the ECUs under test. While it runs, below: "on time: 0.4 ms late at most" (its most late periodic send over the last second), or, once the host fell more than a period behind, "behind real time: 37 sends skipped, 180 ms late at most": the periodic sends it missed are skipped, not sent in a burst. The notes say when it starts and stops being behind.
 - Below, in red: why this cannot make a Simulation yet (no network, two manifests naming different networks, an ECU not in the network…).
 
 ### Picking files

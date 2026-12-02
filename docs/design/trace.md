@@ -8,6 +8,8 @@ A Frame an ECU under test sends to another ECU under test is one `rx` entry: it 
 
 **The order.** The entries of one Bus Channel come in the order its ECU sent them, and the Rest of Bus's in the order it sent them. Between two sources (two Bus Channels, or a Bus Channel and the Rest of Bus), entries come in the order netsim handled them, which follows host time but is not reproducible from one run to the next. To compare two runs, compare each source's entries on their own.
 
+**What it does not show.** An entry is a Frame sent on the bus, not a Frame each ECU under test received: Frames dropped to an ECU under test that did not read are in the Trace, and periodic sends the Rest of Bus skipped are not. Notes and counts say both ([Keeping up with real time](simulation.md#keeping-up-with-real-time)).
+
 ## An entry
 
 | Field | Type | Meaning |

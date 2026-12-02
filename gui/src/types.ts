@@ -29,6 +29,13 @@ export interface RunningEcu {
   failure: string | null;
   frames_sent_by: "ecu" | "rest_of_bus" | null;
   ended_mid_run: boolean; // it ran, then ended: its Frames are no longer sent
+  dropped: Record<string, number>; // bus -> Frames dropped to it: it did not read them
+}
+
+/** How the Rest of Bus keeps up with the host clock. */
+export interface Timing {
+  late_ms: number; // its most late periodic send, over the last second
+  skipped: number; // periodic sends skipped since the start: the host fell more than a period behind
 }
 
 export interface SetupEcu {
@@ -60,7 +67,7 @@ export interface State {
   };
   problem: string | null;
   network: NetworkInfo | null;
-  simulation: { state: "starting" | "running" | "stopping" | "stopped"; ecus: RunningEcu[] } | null;
+  simulation: { state: "starting" | "running" | "stopping" | "stopped"; ecus: RunningEcu[]; timing: Timing | null } | null;
   running: boolean;
   seq: number;
 }
@@ -72,6 +79,7 @@ export type Event =
   | { seq: number; type: "state"; state: State }
   | { seq: number; type: "reset" }
   | { seq: number; type: "simulation"; state: string }
+  | ({ seq: number; type: "timing" } & Timing)
   | ({ seq: number; type: "ecu" } & RunningEcu);
 
 export interface BrowseEntry {

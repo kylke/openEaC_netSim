@@ -66,7 +66,7 @@ Each ECU's manifest is read again for every state, so a manifest edited on disk 
 
 The Workspace forwards every Simulation event, and adds two:
 
-- `state` (`state`: the state above), after each edit, each `simulation` or `ecu` event, each start, each stop;
+- `state` (`state`: the state above), after each edit, each `simulation` or `ecu` event, each start, each stop (not after a `timing` event: one comes every second, and the browser puts it in the state it holds);
 - `reset`, when a Simulation starts: browsers drop the Trace, consoles and notes they hold.
 
 Each event gets a **sequence number** `seq`, from 1, increasing by one for each event of this `netsim gui` process. Numbering and delivering an event happen under one lock, so every listener gets events in `seq` order, whichever thread emits them. Listeners must only queue them.
