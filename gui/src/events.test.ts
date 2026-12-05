@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from "vitest";
 import { apply, bounded, connected, CONSOLE_LINES, GAP, NOTHING, type Held } from "./events";
-import { TraceStore } from "./trace";
+import { MAX_ENTRIES, TraceStore } from "./trace";
 import type { Entry, State } from "./types";
 
 const entry = (host_us: number) => ({ dir: "tx", host_us }) as Entry;
@@ -39,6 +39,18 @@ describe("a batch", () => {
     expect(after.consoles).toEqual({ door: ["a", "b"] });
     expect(after.notes).toEqual([{ seq: 2, text: "door: started" }]);
     expect(bounded([1, 2, 3], 2)).toEqual([2, 3]);
+  });
+});
+
+describe("a large batch", () => {
+  it("is applied whole: a browser that fell behind gets up to 200,000 events at once", () => {
+    const trace = new TraceStore();
+    const events = Array.from({ length: 200_000 }, (_, i) => ({ seq: i + 1, type: "trace" as const, entry: entry(i) }));
+    const held = { ...empty };
+    expect(apply(held, events, trace)).toBeNull();
+    expect(trace.entries.length).toBe(MAX_ENTRIES); // the newest, as the store keeps them
+    expect(trace.entries[MAX_ENTRIES - 1].host_us).toBe(199_999);
+    expect(held.seq).toBe(200_000);
   });
 });
 
