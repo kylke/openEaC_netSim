@@ -450,14 +450,21 @@ fn a_bcm_that_does_not_read(tmp: &TempDir) -> (Arc<Simulation>, Events, mpsc::Se
     start(&simulation, &[&door]);
     // Enough Frames to fill the socket's buffer and the writer's queue (the
     // writer batches its writes, so this takes more Frames than in Python).
+    // Sent in chunks well below WRITE_QUEUE, each once the last is routed:
+    // sent at once, they could fill the queue before the socket is full, and
+    // that first, short episode would end ("reading again") although the Bcm
+    // never read.
     const FRAMES: u32 = 30_000;
-    let mut wire = Vec::new();
-    for i in 0..FRAMES {
-        wire.extend(frame_bytes(0x120, &[0; 8], i));
-    }
-    door.send(&wire);
+    const CHUNK: u32 = 250;
     let rx = || events.trace().iter().filter(|e| e.0 == Dir::Rx).count();
-    until(20 * SECOND, || rx() == FRAMES as usize);
+    for first in (0..FRAMES).step_by(CHUNK as usize) {
+        let mut wire = Vec::new();
+        for i in first..first + CHUNK {
+            wire.extend(frame_bytes(0x120, &[0; 8], i));
+        }
+        door.send(&wire);
+        until(20 * SECOND, || rx() == (first + CHUNK) as usize);
+    }
     until(5 * SECOND, || {
         events.has_note("bcm: Bus Channel Body: not reading: Frames to it are dropped")
     });
