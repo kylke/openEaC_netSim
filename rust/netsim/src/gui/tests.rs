@@ -469,6 +469,19 @@ fn a_bad_manifest_is_refused() {
 }
 
 #[test]
+fn an_edit_of_no_ecu_and_a_save_without_a_file_are_refused() {
+    let gui = Gui::new();
+    for (method, body) in [("DELETE", None), ("PATCH", Some(json!({"attach": true})))] {
+        let response = gui.request(method, "/api/ecus/3", body);
+        assert_eq!(response.status, 400);
+        assert_eq!(response.json()["error"], "no ECU under test 3");
+    }
+    let response = gui.request("POST", "/api/save", Some(json!({})));
+    assert_eq!(response.status, 400);
+    assert_eq!(response.json()["error"], "give the Simulation file to save to");
+}
+
+#[test]
 fn save_then_open() {
     let Some(openeac) = needs_openeac() else { return };
     let (gui, tmp) = (Gui::new(), TempDir::new());
