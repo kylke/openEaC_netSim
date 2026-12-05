@@ -6,7 +6,7 @@ The Network Simulator (`netsim`): the Bus Side of openEaC's CAN Bus Channels. It
 
 Where to look:
 
-- `GLOSSARY.md`: the vocabulary (terms marked _(openEaC)_ come unchanged from openEaC's). Use its words exactly.
+- `GLOSSARY.md`: the vocabulary (terms marked _(openEaC)_ are openEaC's, with the same meaning, defined in full in openEaC's `GLOSSARY.md`). Use its words exactly.
 - `docs/README.md`: the index. `docs/user/` says how netsim is used, `docs/design/` how it works, precisely enough to rewrite it; `docs/development.md` covers tests, CI and the link with openEaC.
 - `spec/`: the Bus Channel protocol (openEaC's, copied verbatim), the ECU Manifest and the Simulation file (netsim's).
 - `adr/`: why it is built as it is.
