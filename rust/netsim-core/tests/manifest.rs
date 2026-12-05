@@ -121,6 +121,51 @@ fn refused() {
     }
 }
 
+/// What `refused` does not reach of spec/ecu-manifest.md.
+#[test]
+fn refused_too() {
+    let cases = [
+        (json!({"application": ""}), "application must be a non-empty string"),
+        (
+            json!({"command": ["./door-run", ""]}),
+            "command must be a non-empty list of strings",
+        ),
+        (json!({"command": ["./door-run", 1]}), "command must be a non-empty list of strings"),
+        (json!({"network": "../networks/door.star"}), "network must be an object"),
+        (
+            json!({"network": {"file": "x.star", "value": ""}}),
+            "network.value must be a non-empty string",
+        ),
+        (json!({"channels": ["Body"]}), "channels[0] must be an object"),
+        (
+            json!({"channels": [{"bus": "Body", "kind": "can", "socket": "s", "id": 0}]}),
+            "unknown channels[0] key 'id'",
+        ),
+        (
+            json!({"channels": [{"bus": "Body", "kind": "can", "socket": "s", "controller": 0.5}]}),
+            "channels[0].controller must be a non-negative integer",
+        ),
+    ];
+    for (change, message) in cases {
+        let tmp = TempDir::new();
+        let path = write(tmp.path(), &with(change.clone()));
+        let error = manifest::load(&path).unwrap_err().to_string();
+        assert!(error.contains(message), "{change}: {error}");
+        assert!(error.starts_with(&format!("{}: ", path.display())), "{error}");
+    }
+}
+
+/// The file must be a JSON object, and its format is checked before anything else.
+#[test]
+fn an_object_whose_format_is_checked_first() {
+    let tmp = TempDir::new();
+    let path = tmp.write("door.ecu.json", "[]");
+    assert!(manifest::load(&path).unwrap_err().to_string().contains("must be a JSON object"));
+    let path = tmp.write("other.ecu.json", &json!({"format": "netsim-ecu/2", "colour": "red"}).to_string());
+    let error = manifest::load(&path).unwrap_err().to_string();
+    assert!(error.contains("format 'netsim-ecu/2' is not known"), "{error}");
+}
+
 #[test]
 fn not_json() {
     let tmp = TempDir::new();
