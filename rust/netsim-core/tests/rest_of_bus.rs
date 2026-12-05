@@ -128,3 +128,28 @@ fn a_stalled_host_skips_sends_and_counts_them() {
     assert!(late >= Duration::from_millis(200), "{late:?}");
     assert_eq!(rest.take_lateness(), Duration::ZERO); // taken
 }
+
+/// set() with a Signal it does not send changes nothing: the values before it
+/// in the same call are not taken either, so setting them again sends them.
+#[test]
+fn a_refused_set_changes_nothing() {
+    let Some(body) = body() else { return };
+    let channel = Arc::new(FakeChannel::default());
+    let rest = RestOfBus::new(body.clone(), ["Bcm"], [("Body", channel.clone() as Arc<dyn FrameSink>)])
+        .start()
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(10)); // DoorWindow went out at start
+    assert!(rest.set(&[("WindowPos", 5), ("LockRequest", 1)]).is_err()); // LockRequest is the Bcm's
+    assert_eq!(rest.values()["WindowPos"], 0);
+    rest.set(&[("WindowPos", 5)]).unwrap();
+    rest.stop();
+    let window: Vec<i128> = channel
+        .sent
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|s| s.1 == 0x121)
+        .map(|s| signal(&body, "DoorWindow", &s.2, "WindowPos"))
+        .collect();
+    assert_eq!(window, [0, 5]);
+}
