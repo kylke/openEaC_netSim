@@ -179,3 +179,65 @@ fn a_path_sharing_only_the_root_is_saved_absolute() {
     assert_eq!(saved["ecus"][0]["manifest"], "/opt/ecus/door.ecu.json");
     assert_eq!(SimulationSetup::load(&path).unwrap(), setup);
 }
+
+/// What `refused` does not reach of spec/simulation-file.md: the network's own
+/// fields, a file that is not an object, and the format checked first.
+#[test]
+fn refused_too() {
+    let cases: Vec<(String, &str)> = vec![
+        (
+            json!({"format": "netsim-simulation/1", "ecus": [{"manifest": "a"}], "network": {"file": "n.star", "value": ""}}).to_string(),
+            "network.value must be a non-empty string",
+        ),
+        (
+            json!({"format": "netsim-simulation/1", "ecus": [{"manifest": "a"}], "network": {"file": "n.star", "value": 1}}).to_string(),
+            "network.value must be a non-empty string",
+        ),
+        (
+            json!({"format": "netsim-simulation/1", "ecus": [{"manifest": "a"}], "network": {"file": ""}}).to_string(),
+            "network must be an object with a file",
+        ),
+        (
+            json!({"format": "netsim-simulation/1", "ecus": [{"manifest": "a"}], "network": {"file": "n.star", "name": "X"}}).to_string(),
+            "unknown network key 'name'",
+        ),
+        (
+            json!({"format": "netsim-simulation/1", "ecus": [{"manifest": ""}]}).to_string(),
+            "ecus[0] must be an object with a manifest",
+        ),
+        (json!(["netsim-simulation/1"]).to_string(), "must be a JSON object"),
+        // the format first: an unknown key of a format netsim does not know is not reported
+        (
+            json!({"format": "netsim-simulation/2", "speed": 2, "ecus": []}).to_string(),
+            "format 'netsim-simulation/2' is not known",
+        ),
+        ("{".to_string(), "not JSON"),
+    ];
+    for (data, message) in cases {
+        let tmp = TempDir::new();
+        let path = tmp.write("bad.sim.json", &data);
+        let error = SimulationSetup::load(&path).unwrap_err().to_string();
+        assert!(error.contains(message), "{data}: {error}");
+        assert!(error.starts_with(&path.display().to_string()), "{error}");
+    }
+}
+
+/// spec/simulation-file.md, Writing: `network` only when the Simulation has
+/// its own, `value` only when there is one; `attach` and `rest_of_bus` always.
+#[test]
+fn a_writer_leaves_out_only_the_network_and_its_value() {
+    let tmp = TempDir::new();
+    let path = tmp.join("door.sim.json");
+    let setup = SimulationSetup::new(vec![SetupEcu::new(tmp.join("door.ecu.json"), false)]);
+    setup.save(&path).unwrap();
+    let saved: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(
+        saved,
+        json!({"format": "netsim-simulation/1", "ecus": [{"manifest": "door.ecu.json", "attach": false}], "rest_of_bus": true})
+    );
+    let setup = setup.with_network(tmp.join("body.star"), None);
+    setup.save(&path).unwrap();
+    let saved: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(saved["network"], json!({"file": "body.star"}));
+    assert_eq!(SimulationSetup::load(&path).unwrap(), setup);
+}
