@@ -90,21 +90,31 @@ fn dialect() -> Dialect {
 /// `load()` from a file: a path relative to that file's folder.
 struct Loader {
     folder: PathBuf,
+    /// The files being evaluated, the loading one last: a load cycle is an error.
+    loading: Vec<PathBuf>,
 }
 
 impl FileLoader for Loader {
     fn load(&self, path: &str) -> starlark::Result<FrozenModule> {
         let path = normpath(&self.folder.join(path));
+        if self.loading.contains(&path) {
+            return Err(starlark::Error::new_other(std::io::Error::other(format!(
+                "load cycle through {}",
+                path.display()
+            ))));
+        }
         let source = std::fs::read_to_string(&path)
             .map_err(|e| starlark::Error::new_other(std::io::Error::new(e.kind(), format!("{}: {}", path.display(), strerror(&e)))))?;
-        Ok(evaluate_source(&path, source)?.frozen)
+        Ok(evaluate_source(&path, source, &self.loading)?.frozen)
     }
 }
 
-fn evaluate_source(path: &Path, source: String) -> starlark::Result<Module> {
+/// Evaluates the file at `path`, loaded from the files of `loading`.
+fn evaluate_source(path: &Path, source: String, loading: &[PathBuf]) -> starlark::Result<Module> {
     let ast = AstModule::parse(&path.display().to_string(), source.clone(), &dialect())?;
     let loader = Loader {
         folder: path.parent().map(Path::to_path_buf).unwrap_or_default(),
+        loading: loading.iter().cloned().chain([path.to_path_buf()]).collect(),
     };
     let globals = Globals::standard();
     let frozen = StarlarkModule::with_temp_heap(|module| -> starlark::Result<FrozenModule> {
@@ -122,7 +132,7 @@ fn evaluate_source(path: &Path, source: String) -> starlark::Result<Module> {
 pub(crate) fn evaluate(path: &Path) -> Result<Module, EvalError> {
     let path = normpath(path);
     let source = std::fs::read_to_string(&path).map_err(|e| EvalError::Io(strerror(&e)))?;
-    evaluate_source(&path, source).map_err(|e| EvalError::Starlark(e.to_string()))
+    evaluate_source(&path, source, &[]).map_err(|e| EvalError::Starlark(e.to_string()))
 }
 
 /// A Starlark value as plain data, or `None` for anything else.

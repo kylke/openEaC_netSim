@@ -109,6 +109,24 @@ fn a_broken_network_fails_at_its_line() {
     assert!(error.to_string().contains("the network does not load"));
 }
 
+/// A load cycle is an error at the load() that closes it, not a stack
+/// overflow that aborts netsim (two files, and a file loading itself).
+#[test]
+fn a_load_cycle_is_an_error() {
+    let tmp = TempDir::new();
+    let a = tmp.write("a.star", "load(\"b.star\", \"Y\")\nX = 1\n");
+    tmp.write("b.star", "load(\"a.star\", \"X\")\nY = 2\n");
+    let error = network::load(&a, None).unwrap_err();
+    let NetworkError::Starlark { message, .. } = &error else {
+        panic!("{error:?}")
+    };
+    assert!(message.contains(&format!("load cycle through {}", a.display())), "{message}");
+    assert!(message.contains(&format!("{}:1", tmp.join("b.star").display())), "{message}");
+    let me = tmp.write("me.star", "load(\"me.star\", \"X\")\nX = 1\n");
+    let error = network::load(&me, None).unwrap_err().to_string();
+    assert!(error.contains(&format!("load cycle through {}", me.display())), "{error}");
+}
+
 #[test]
 fn the_value_is_found_when_the_file_defines_one() {
     let Some(openeac) = needs_openeac() else { return };
