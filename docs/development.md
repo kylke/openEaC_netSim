@@ -43,7 +43,7 @@ Clone openEaC next to this repository (`../openEaC`) to run the tests that need 
 | `netsim-core/tests/rest_of_bus.rs` | The Rest of Bus: which Frames, on change, silenced ECUs. |
 | `netsim-core/tests/manifest.rs`, `simulation_file.rs` | ECU Manifests and Simulation files: what is read, what is refused, paths. |
 | `netsim-core/tests/ecu.rs` | The ECU runner's console (`wait_console`, `drain_console`), on a stand-in process. |
-| `netsim-core/tests/simulation.rs` | The Simulation: routers, ECU states, events, falling behind. |
+| `netsim-core/tests/simulation.rs`, `simulation_ends.rs` | The Simulation: routers, ECU states, events, falling behind; how it and its ECUs end. |
 | `netsim/tests/cli.rs` | The `netsim` command, run as a process against fake ECU sides. |
 | `netsim/tests/outputs.rs` | What `netsim` prints, whole: `show`, the Trace of edge cases, error messages (below). |
 | `netsim/src/gui/tests.rs` | The GUI's server through HTTP: who may call, editing, running, events, history. |
