@@ -447,6 +447,32 @@ fn an_unknown_protocol_version_exits_3() {
     assert!(stderr(&o).contains("protocol version 3, this tool knows 1, 2"), "{}", stderr(&o));
 }
 
+/// docs/user/cli.md, Exit status: "When several apply, 3 wins over 1": one
+/// ECU under test cannot be started (1), the other speaks an unknown version (3).
+#[test]
+fn an_unknown_version_wins_over_an_ecu_that_cannot_be_started() {
+    let Some(openeac) = needs_openeac() else { return };
+    let tmp = TempDir::new();
+    let side = EcuSide::new(tmp.join("can0.sock"));
+    let bcm = write_manifest(tmp.path(), &[("Body", "bcm.can0.sock")], "Bcm", None, "bcm.ecu.json");
+    change_json(&bcm, serde_json::json!({"application": "bcm", "command": ["./missing-run"]}));
+    let child = spawn(&[
+        "trace",
+        "--network",
+        path(&body_star(&openeac)),
+        "--manifest",
+        path(&bcm),
+        "--manifest",
+        &door_manifest(&tmp, &side),
+    ]);
+    side.send(&hello(3, 0));
+    let o = finish(child);
+    let err = stderr(&o);
+    assert!(err.contains("bcm: cannot start: No such file or directory"), "{err}");
+    assert!(err.contains("protocol version 3, this tool knows 1, 2"), "{err}");
+    assert_eq!(o.status.code(), Some(3), "{err}");
+}
+
 /// Nothing within 1 s: netsim asks for a hello and says only what it knows (a
 /// running ECU with nothing to send, or one slow to start).
 #[test]
