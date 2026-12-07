@@ -140,7 +140,7 @@ def main():
     failed = False
     for r in results:
         found = regressions(base[key(r)], r) if key(r) in base else ["not in the baseline"]
-        if r["scenario"] == "capacity":  # a flat-out rate varies by 20% or more: for information, and for `relative`
+        if r["scenario"] == "capacity":  # a flat-out rate varies by 20% or more: for information (floor gates it)
             b = base.get(key(r), {}).get("rx_per_s")
             print(f"info capacity: {r['rx_per_s']} Frames/s (baseline {b}; runs {r.get('runs_rx_per_s')})")
             continue
