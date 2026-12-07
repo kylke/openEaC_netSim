@@ -139,6 +139,16 @@ fn a_body_above_1_mib_is_refused_and_its_connection_closed() {
 }
 
 #[test]
+fn a_body_of_exactly_1_mib_is_taken() {
+    let gui = Gui::start();
+    // A JSON object padded with spaces to the limit itself.
+    let body = format!("{{{}}}", " ".repeat(1024 * 1024 - 2));
+    assert_eq!(body.len(), 1024 * 1024);
+    let answer = gui.request("POST", "/api/stop", &body);
+    assert_eq!(answer.status, 200, "{}", answer.body);
+}
+
+#[test]
 fn a_body_that_is_not_a_json_object_is_a_bad_request() {
     let gui = Gui::start();
     for body in ["[]", "1", "\"x\"", "{"] {
