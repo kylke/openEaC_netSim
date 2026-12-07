@@ -238,3 +238,43 @@ fn send_raw_writes_the_bytes_as_they_are() {
     }
     assert_eq!(side.received(), short);
 }
+
+/// docs/design/bus-channel-client.md, Connecting: netsim retries every 20 ms
+/// until the socket accepts, so a socket the emulator serves later is reached.
+#[test]
+fn connecting_retries_until_the_socket_is_served() {
+    let dir = TempDir::new();
+    let path = dir.join("can0.sock");
+    let late = {
+        let path = path.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(ms(200));
+            EcuSide::new(path)
+        })
+    };
+    let options = ConnectOptions {
+        connect_timeout: 5 * SECOND,
+        ..ConnectOptions::default()
+    };
+    let channel = BusChannel::connect(&path, options).expect("connected once the socket is served");
+    let side = late.join().unwrap();
+    assert!(side.connected(SECOND));
+    channel.close();
+}
+
+/// …until `connect_timeout` has passed: then it fails with the last connection error.
+#[test]
+fn connecting_fails_once_the_timeout_has_passed() {
+    let dir = TempDir::new();
+    let options = ConnectOptions {
+        connect_timeout: ms(200),
+        ..ConnectOptions::default()
+    };
+    let started = std::time::Instant::now();
+    let error = BusChannel::connect(dir.join("can0.sock"), options)
+        .err()
+        .expect("no socket: an error");
+    let waited = started.elapsed();
+    assert_eq!(error.kind(), std::io::ErrorKind::NotFound, "{error}");
+    assert!(waited >= ms(200) && waited < 5 * SECOND, "{waited:?}");
+}
