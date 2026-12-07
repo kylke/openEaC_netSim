@@ -94,6 +94,8 @@ mod tests {
         assert_eq!(relpath(Path::new("/x/a.json"), Path::new("/x")), PathBuf::from("a.json"));
         assert!(share_only_the_root(Path::new("/opt/a"), Path::new("/tmp/b")));
         assert!(!share_only_the_root(Path::new("/tmp/a"), Path::new("/tmp/b")));
+        // The root itself shares only the root with any path (os.path.commonpath gives "/").
+        assert!(share_only_the_root(Path::new("/"), Path::new("/tmp/b")));
         // Nothing left is the current folder, as os.path gives it.
         assert_eq!(normpath(Path::new("a/..")), PathBuf::from("."));
         assert_eq!(normpath(Path::new("")), PathBuf::from("."));
