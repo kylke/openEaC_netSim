@@ -92,3 +92,19 @@ fn dropping_the_ecu_stops_it() {
     assert!(ended, "the command still runs once the Ecu is dropped");
     assert!(removed, "the file at the channel's path is still there");
 }
+
+/// Once `stop()` has run, dropping the `Ecu` does nothing more: a file that a
+/// later ECU has served at the same path since is left alone.
+#[test]
+fn dropping_a_stopped_ecu_leaves_a_new_socket_alone() {
+    let dir = std::env::temp_dir().join(format!("netsim-ecu-stopped-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let socket = dir.join("door.can0.sock");
+    let ecu = Ecu::new(["sleep", "30"], [("Body", &socket)]).spawn().unwrap();
+    ecu.stop();
+    std::fs::write(&socket, b"").unwrap(); // the next ECU at the same path
+    drop(ecu);
+    let kept = socket.exists();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(kept, "the file of the next ECU was removed");
+}
