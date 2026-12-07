@@ -722,6 +722,18 @@ mod request_tests {
     }
 
     #[test]
+    fn percent_escapes_are_decoded_and_a_cut_one_is_kept() {
+        assert_eq!(unquote("a%41%2fb", false), "aA/b");
+        assert_eq!(unquote("a+b", true), "a b");
+        assert_eq!(unquote("a+b", false), "a+b");
+        // An escape cut by the end, or not hexadecimal, stays as it is (no panic).
+        assert_eq!(unquote("a%4", false), "a%4");
+        assert_eq!(unquote("%", false), "%");
+        assert_eq!(unquote("%zz", false), "%zz");
+        assert_eq!(query(Some("token=a%4")).get("token").map(String::as_str), Some("a%4"));
+    }
+
+    #[test]
     fn browsing_nothing_is_the_current_folder_and_a_file_is_its_folder() {
         let here = abspath(&std::env::current_dir().unwrap());
         assert_eq!(
