@@ -196,7 +196,8 @@ impl Entry {
                 out.push_str(", ");
             }
             json_str(&s.name, out);
-            let _ = write!(out, ": {raw}");
+            out.push_str(": ");
+            push_int(out, *raw);
         }
         out.push_str("}, \"physical\": {");
         for (i, (s, raw)) in signals.iter().zip(&self.raws).enumerate() {
@@ -206,9 +207,7 @@ impl Entry {
             json_str(&s.name, out);
             out.push_str(": ");
             match physical(s, *raw) {
-                Physical::Number(Number::Int(n)) => {
-                    let _ = write!(out, "{n}");
-                }
+                Physical::Number(Number::Int(n)) => push_int(out, n),
                 Physical::Number(Number::Float(x)) => push_json_float(out, x),
                 Physical::Named(name) => json_str(name, out),
             }
@@ -216,6 +215,35 @@ impl Entry {
         out.push_str("}, \"problem\": ");
         opt_str(out, self.problem.as_deref());
         out.push('}');
+    }
+}
+
+/// An integer in decimal, as `Display` writes it. Values that fit in an i64
+/// (every Signal of up to 63 bits, and most of 64) are written digit by digit:
+/// `i128`'s `Display` is several times slower, and the Trace writes one per
+/// Signal of every Frame.
+fn push_int(out: &mut String, n: i128) {
+    let Ok(n) = i64::try_from(n) else {
+        use std::fmt::Write;
+        let _ = write!(out, "{n}");
+        return;
+    };
+    let mut digits = [0u8; 20];
+    let mut at = digits.len();
+    let mut rest = n.unsigned_abs();
+    loop {
+        at -= 1;
+        digits[at] = b'0' + (rest % 10) as u8;
+        rest /= 10;
+        if rest == 0 {
+            break;
+        }
+    }
+    if n < 0 {
+        out.push('-');
+    }
+    for &d in &digits[at..] {
+        out.push(d as char);
     }
 }
 
@@ -230,5 +258,33 @@ fn push_hex(out: &mut String, data: &[u8]) {
     for b in data {
         out.push(DIGITS[(b >> 4) as usize] as char);
         out.push(DIGITS[(b & 15) as usize] as char);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::push_int;
+
+    #[test]
+    fn integers_are_written_as_display_writes_them() {
+        let values: [i128; 12] = [
+            0,
+            1,
+            -1,
+            9,
+            10,
+            -10,
+            1234567890,
+            i64::MAX as i128,
+            i64::MIN as i128,
+            i64::MAX as i128 + 1,
+            i64::MIN as i128 - 1,
+            i128::MIN,
+        ];
+        for n in values {
+            let mut out = String::from("x");
+            push_int(&mut out, n);
+            assert_eq!(out, format!("x{n}"));
+        }
     }
 }

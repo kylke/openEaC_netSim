@@ -164,7 +164,12 @@ impl fmt::Display for Physical<'_> {
 
 fn as_f64(n: Number) -> f64 {
     match n {
-        Number::Int(i) => i as f64,
+        // Through i64 when it fits: the same value (both round to nearest),
+        // without i128's conversion in software.
+        Number::Int(i) => match i64::try_from(i) {
+            Ok(small) => small as f64,
+            Err(_) => i as f64,
+        },
         Number::Float(x) => x,
     }
 }
@@ -248,6 +253,23 @@ pub fn raw(signal: &Signal, value: Physical<'_>) -> Result<i128, CodecError> {
 mod tests {
     use super::*;
     use crate::network::{Pdu, SendMode};
+
+    #[test]
+    fn an_integer_becomes_the_float_nearest_to_it() {
+        let two_53 = 1i128 << 53;
+        for i in [
+            0,
+            -1,
+            two_53 + 1,
+            -(two_53 + 1),
+            i64::MAX as i128,
+            i64::MIN as i128,
+            i64::MAX as i128 + 1,
+            i128::MAX,
+        ] {
+            assert_eq!(as_f64(Number::Int(i)).to_bits(), (i as f64).to_bits(), "{i}");
+        }
+    }
 
     fn signal(
         name: &str,
