@@ -1290,4 +1290,17 @@ mod tests {
         behind.tick(t0 + ms(1000), ms(1), 0); // 90 ms was over a second ago
         assert_eq!(behind.late_over_last_second(), ms(1));
     }
+
+    /// The constants are the documented ones (docs/design/simulation.md,
+    /// Constants): the tests that depend on them use their names, so they
+    /// would pass with any value.
+    #[test]
+    fn the_constants_are_those_the_docs_give() {
+        assert_eq!(START_WAIT, Duration::from_secs(1));
+        assert_eq!(WRITE_QUEUE, 1000);
+        assert_eq!(WATCH_PERIOD, Duration::from_millis(50));
+        assert_eq!(TIMING_PERIOD, Duration::from_secs(1));
+        assert_eq!(ON_TIME_AGAIN, Duration::from_secs(1));
+        assert_eq!(EXIT_GRACE, Duration::from_millis(500));
+    }
 }
