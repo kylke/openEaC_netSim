@@ -708,6 +708,11 @@ mod request_tests {
         let files = Files::Folder(dir.join("www"));
         let status = |path: &str| serve_static(&files, path).status();
         assert_eq!(status("/assets/app.js"), StatusCode::OK);
+        // A path is percent-decoded only: `+` stays a `+`.
+        std::fs::write(dir.join("www/a+b.js"), "1").unwrap();
+        assert_eq!(status("/a+b.js"), StatusCode::OK);
+        assert_eq!(status("/a%2Bb.js"), StatusCode::OK);
+        assert_eq!(status("/a b.js"), StatusCode::NOT_FOUND);
         assert_eq!(status("/assets/../index.html"), StatusCode::OK, "`..` within the front end");
         assert_eq!(status("/../index.html"), StatusCode::NOT_FOUND, "`..` above it");
         assert_eq!(status("/assets/../../www/index.html"), StatusCode::NOT_FOUND);
@@ -719,6 +724,10 @@ mod request_tests {
         let q = query(Some("after=&token=abc&token=def&x"));
         assert_eq!(q.get("token").map(String::as_str), Some("abc"), "the first value");
         assert!(!q.contains_key("after") && !q.contains_key("x"), "{q:?}");
+        // Keys and values are form-decoded: `+` is a space, as parse_qs reads it.
+        let q = query(Some("path=%2Fa+b&k%65y+2=1"));
+        assert_eq!(q.get("path").map(String::as_str), Some("/a b"));
+        assert_eq!(q.get("key 2").map(String::as_str), Some("1"));
     }
 
     #[test]
