@@ -731,4 +731,40 @@ mod tests {
         assert_eq!(a, b);
         assert!(Frame::new(1, &[0; 9], 0, false, Instant::now()).is_none());
     }
+
+    #[test]
+    fn frames_differing_in_anything_but_their_host_time_differ() {
+        let now = Instant::now();
+        let a = Frame::new(1, &[2], 3, false, now).unwrap();
+        for other in [
+            Frame::new(9, &[2], 3, false, now),
+            Frame::new(1, &[9], 3, false, now),
+            Frame::new(1, &[2, 0], 3, false, now),
+            Frame::new(1, &[2], 9, false, now),
+            Frame::new(1, &[2], 3, true, now),
+        ] {
+            assert_ne!(a, other.unwrap());
+        }
+    }
+
+    /// docs/design/bus-channel-client.md: once the channel is closed, waiting
+    /// on it returns at once, not after the timeout.
+    #[test]
+    fn a_closed_channel_answers_at_once() {
+        use std::os::unix::net::UnixListener;
+        let path = std::env::temp_dir().join(format!("netsim-unit-closed-{}.sock", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let listener = UnixListener::bind(&path).unwrap();
+        let channel = BusChannel::connect(&path, ConnectOptions::default()).unwrap();
+        let (side, _) = listener.accept().unwrap();
+        let _ = std::fs::remove_file(&path);
+        drop(side);
+        assert!(channel.wait_closed(Duration::from_secs(5)));
+        let long = Duration::from_secs(10);
+        let started = Instant::now();
+        assert!(channel.receive(long).is_none());
+        assert!(!channel.wait_hello(long));
+        assert!(matches!(channel.request_hello(long), Err(ChannelError::Closed(_))));
+        assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
+    }
 }
