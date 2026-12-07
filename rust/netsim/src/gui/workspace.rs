@@ -585,6 +585,20 @@ mod history_tests {
         assert_eq!((notes[0], notes[NOTES - 1]), (3, NOTES as u64 + 2), "the oldest go first");
     }
 
+    /// A browser that reconnects after event `seq` gets the events after it,
+    /// not that one again (docs/design/gui-server.md, The event stream).
+    #[test]
+    fn the_history_since_an_event_leaves_it_out() {
+        let ws = workspace();
+        for _ in 0..3 {
+            ws.emit(Kind::Note, None, "{\"type\": \"note\", \"application\": null, \"text\": \"n\"}");
+        }
+        let seqs = |after: u64| ws.history_since(after).iter().map(|e| e.seq).collect::<Vec<_>>();
+        assert_eq!(seqs(0), [1, 2, 3]);
+        assert_eq!(seqs(2), [3]);
+        assert!(seqs(3).is_empty());
+    }
+
     #[test]
     fn the_last_100000_trace_events_are_kept() {
         let ws = workspace();
