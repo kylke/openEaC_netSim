@@ -7,7 +7,7 @@ use std::fmt;
 use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -152,14 +152,16 @@ impl Builder {
             child: Mutex::new(Some(child)),
             status: Mutex::new(None),
             channels: Mutex::new(Vec::new()),
-            console: Mutex::new(Console::default()),
-            console_changed: Condvar::new(),
+            console: Arc::new(ConsoleState::default()),
+            stopped: AtomicBool::new(false),
             builder: self,
         });
-        let for_console = inner.clone();
+        // The console's reader holds the console, not the Ecu: dropping the
+        // last clone of the Ecu stops it while its command still prints.
+        let (console, on_console) = (inner.console.clone(), inner.builder.on_console.clone());
         std::thread::Builder::new()
             .name("ecu-console".into())
-            .spawn(move || read_console(for_console, reader))
+            .spawn(move || read_console(&console, on_console.as_ref(), reader))
             .map_err(EcuError::Spawn)?;
         Ok(Ecu { inner })
     }
@@ -186,14 +188,22 @@ struct Console {
     ended: bool,
 }
 
+/// The console, shared by the `Ecu` and the thread that reads it.
+#[derive(Default)]
+struct ConsoleState {
+    lines: Mutex<Console>,
+    changed: Condvar,
+}
+
 struct Inner {
     pid: AtomicU32,
     child: Mutex<Option<Child>>,
     /// Its exit status, once it ended (negative: the signal that ended it).
     status: Mutex<Option<i32>>,
     channels: Mutex<Vec<(String, BusChannel)>>,
-    console: Mutex<Console>,
-    console_changed: Condvar,
+    console: Arc<ConsoleState>,
+    /// `stop()` ran: dropping the last clone does not stop it again.
+    stopped: AtomicBool,
     builder: Builder,
 }
 
@@ -298,7 +308,7 @@ impl Ecu {
 
     /// Every console line so far.
     pub fn console(&self) -> Vec<String> {
-        lock(&self.inner.console).lines.clone()
+        lock(&self.inner.console.lines).lines.clone()
     }
 
     /// Waits for the next console line matching the regular expression,
@@ -311,7 +321,7 @@ impl Ecu {
             console: self.console(),
         })?;
         let deadline = Instant::now() + timeout;
-        let mut console = lock(&self.inner.console);
+        let mut console = lock(&self.inner.console.lines);
         loop {
             while let Some(line) = console.unread.pop_front() {
                 if regex.is_match(&line) {
@@ -328,7 +338,8 @@ impl Ecu {
             }
             console = self
                 .inner
-                .console_changed
+                .console
+                .changed
                 .wait_timeout(console, deadline - now)
                 .unwrap_or_else(|e| e.into_inner())
                 .0;
@@ -337,54 +348,58 @@ impl Ecu {
 
     /// Marks every console line printed so far as read.
     pub fn drain_console(&self) {
-        lock(&self.inner.console).unread.clear();
+        lock(&self.inner.console.lines).unread.clear();
     }
 
     /// Closes its channels, stops its command (SIGTERM, then SIGKILL after
     /// 10 s) and removes the files at its channels' paths.
     pub fn stop(&self) {
-        for (_, channel) in self.channels() {
-            channel.close();
-        }
-        let mut code = None;
-        let mut child = lock(&self.inner.child);
-        if let Some(c) = child.as_mut() {
-            if matches!(c.try_wait(), Ok(None)) {
-                crate::sys::terminate(c.id());
-                let deadline = Instant::now() + STOP_GRACE;
-                loop {
-                    match c.try_wait() {
-                        Ok(Some(_)) | Err(_) => break,
-                        Ok(None) if Instant::now() >= deadline => {
-                            let _ = c.kill();
-                            let _ = c.wait();
-                            break;
-                        }
-                        Ok(None) => std::thread::sleep(Duration::from_millis(10)),
-                    }
-                }
-            }
-            if let Ok(Some(s)) = c.try_wait() {
-                code = Some(exit_code(s));
-            }
-        }
-        drop(child); // poll() takes the status, then the child: never both the other way
-        if code.is_some() {
-            *lock(&self.inner.status) = code;
-        }
-        for (_, path) in &self.inner.builder.channels {
-            let _ = std::fs::remove_file(path);
-        }
+        self.inner.stopped.store(true, Ordering::Relaxed);
+        stop(&self.inner);
     }
 }
 
+/// What `Ecu::stop` does.
+fn stop(inner: &Inner) {
+    for (_, channel) in lock(&inner.channels).clone() {
+        channel.close();
+    }
+    let mut code = None;
+    let mut child = lock(&inner.child);
+    if let Some(c) = child.as_mut() {
+        if matches!(c.try_wait(), Ok(None)) {
+            crate::sys::terminate(c.id());
+            let deadline = Instant::now() + STOP_GRACE;
+            loop {
+                match c.try_wait() {
+                    Ok(Some(_)) | Err(_) => break,
+                    Ok(None) if Instant::now() >= deadline => {
+                        let _ = c.kill();
+                        let _ = c.wait();
+                        break;
+                    }
+                    Ok(None) => std::thread::sleep(Duration::from_millis(10)),
+                }
+            }
+        }
+        if let Ok(Some(s)) = c.try_wait() {
+            code = Some(exit_code(s));
+        }
+    }
+    drop(child); // poll() takes the status, then the child: never both the other way
+    if code.is_some() {
+        *lock(&inner.status) = code;
+    }
+    for (_, path) in &inner.builder.channels {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+/// Dropping the last clone of an `Ecu` stops it, unless `stop()` did.
 impl Drop for Inner {
     fn drop(&mut self) {
-        if let Some(c) = self.child.get_mut().unwrap_or_else(|e| e.into_inner()).as_mut() {
-            if matches!(c.try_wait(), Ok(None)) {
-                let _ = c.kill();
-                let _ = c.wait();
-            }
+        if !self.stopped.load(Ordering::Relaxed) {
+            stop(self);
         }
     }
 }
@@ -394,7 +409,7 @@ fn exit_code(status: std::process::ExitStatus) -> i32 {
     status.code().unwrap_or_else(|| -status.signal().unwrap_or(0))
 }
 
-fn read_console(inner: Arc<Inner>, reader: io::PipeReader) {
+fn read_console(console: &ConsoleState, on_console: Option<&ConsoleListener>, reader: io::PipeReader) {
     let mut reader = BufReader::new(reader);
     let mut bytes = Vec::new();
     loop {
@@ -405,15 +420,15 @@ fn read_console(inner: Arc<Inner>, reader: io::PipeReader) {
         }
         let line = String::from_utf8_lossy(&bytes).trim_end_matches(['\r', '\n']).to_string();
         {
-            let mut console = lock(&inner.console);
-            console.lines.push(line.clone());
-            console.unread.push_back(line.clone());
+            let mut lines = lock(&console.lines);
+            lines.lines.push(line.clone());
+            lines.unread.push_back(line.clone());
         }
-        inner.console_changed.notify_all();
-        if let Some(f) = &inner.builder.on_console {
+        console.changed.notify_all();
+        if let Some(f) = on_console {
             f(&line);
         }
     }
-    lock(&inner.console).ended = true;
-    inner.console_changed.notify_all();
+    lock(&console.lines).ended = true;
+    console.changed.notify_all();
 }
