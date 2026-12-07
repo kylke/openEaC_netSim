@@ -574,6 +574,13 @@ mod history_tests {
         ws.history_since(0).iter().filter(|e| e.kind == kind).map(|e| e.seq).collect()
     }
 
+    /// The bounds are the documented ones (gui-server.md, Constants): the
+    /// tests around use the constants, so they would pass with any value.
+    #[test]
+    fn the_bounds_are_those_the_docs_give() {
+        assert_eq!((HISTORY, NOTES, CONSOLE_LINES), (100_000, 500, 500));
+    }
+
     #[test]
     fn the_last_500_notes_are_kept() {
         let ws = workspace();
