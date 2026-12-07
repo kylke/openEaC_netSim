@@ -773,6 +773,19 @@ mod request_tests {
         let listing = browse(&dir.join("www/index.html").to_string_lossy()).unwrap_or_else(|e| panic!("{}", e.1));
         assert_eq!(listing["path"], dir.join("www").to_string_lossy().as_ref());
         assert_eq!(listing["entries"][0]["name"], "assets");
+        // Each group sorted by name ignoring case.
+        for name in ["b.star", "A.star", "C.star"] {
+            std::fs::write(dir.join("www").join(name), "").unwrap();
+        }
+        let listing = browse(&dir.join("www").to_string_lossy()).unwrap_or_else(|e| panic!("{}", e.1));
+        let names: Vec<&str> = listing["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|e| e["name"].as_str())
+            .filter(|n| n.ends_with(".star"))
+            .collect();
+        assert_eq!(names, ["A.star", "b.star", "C.star"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
