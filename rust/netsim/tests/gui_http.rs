@@ -174,3 +174,25 @@ fn every_answer_has_the_common_headers() {
         answer.has_the_common_headers();
     }
 }
+
+#[test]
+fn a_body_of_exactly_1_mib_is_read() {
+    let gui = Gui::start();
+    // Only a body above 1 MiB is refused: this one is read, and its JSON object taken.
+    let object = "{\"enabled\": false}";
+    let body = format!("{object}{}", " ".repeat(1024 * 1024 - object.len()));
+    assert_eq!(body.len(), 1024 * 1024);
+    let answer = gui.request("PUT", "/api/rest-of-bus", &body);
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    assert!(answer.body.contains("\"rest_of_bus\":false"), "{}", answer.body);
+}
+
+#[test]
+fn an_ecu_route_with_more_segments_is_not_found() {
+    let gui = Gui::start();
+    for method in ["PATCH", "DELETE"] {
+        let answer = gui.request(method, "/api/ecus/0/attach", "{\"attach\": true}");
+        assert_eq!(answer.status, 404, "{method}: {}", answer.body);
+        answer.has_the_common_headers();
+    }
+}
