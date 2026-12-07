@@ -686,3 +686,52 @@ pub fn serve(workspace: Arc<Workspace>, port: u16, open_browser: bool, stop: imp
     running.close();
     Ok(())
 }
+
+/// How a request's path and query are read (docs/design/gui-server.md):
+/// what the HTTP tests in tests.rs do not reach.
+#[cfg(test)]
+mod request_tests {
+    use super::*;
+
+    /// A front end of its own for each test: `name`, under the temporary folder.
+    fn folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("netsim-gui-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("www/assets")).unwrap();
+        std::fs::write(dir.join("www/index.html"), "<html></html>").unwrap();
+        std::fs::write(dir.join("www/assets/app.js"), "1").unwrap();
+        dir
+    }
+
+    #[test]
+    fn static_paths_stay_in_the_front_end() {
+        let dir = folder("static");
+        let files = Files::Folder(dir.join("www"));
+        let status = |path: &str| serve_static(&files, path).status();
+        assert_eq!(status("/assets/app.js"), StatusCode::OK);
+        assert_eq!(status("/assets/../index.html"), StatusCode::OK, "`..` within the front end");
+        assert_eq!(status("/../index.html"), StatusCode::NOT_FOUND, "`..` above it");
+        assert_eq!(status("/assets/../../www/index.html"), StatusCode::NOT_FOUND);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_query_leaves_out_empty_values() {
+        let q = query(Some("after=&token=abc&token=def&x"));
+        assert_eq!(q.get("token").map(String::as_str), Some("abc"), "the first value");
+        assert!(!q.contains_key("after") && !q.contains_key("x"), "{q:?}");
+    }
+
+    #[test]
+    fn browsing_nothing_is_the_current_folder_and_a_file_is_its_folder() {
+        let here = abspath(&std::env::current_dir().unwrap());
+        assert_eq!(
+            browse("").unwrap_or_else(|e| panic!("{}", e.1))["path"],
+            here.to_string_lossy().as_ref()
+        );
+        let dir = folder("browse");
+        let listing = browse(&dir.join("www/index.html").to_string_lossy()).unwrap_or_else(|e| panic!("{}", e.1));
+        assert_eq!(listing["path"], dir.join("www").to_string_lossy().as_ref());
+        assert_eq!(listing["entries"][0]["name"], "assets");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
