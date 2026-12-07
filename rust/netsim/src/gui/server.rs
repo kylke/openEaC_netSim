@@ -733,6 +733,26 @@ mod request_tests {
         assert_eq!(query(Some("token=a%4")).get("token").map(String::as_str), Some("a%4"));
     }
 
+    /// `/api/ecus/<index>` takes digits only; anything else is no route (404),
+    /// never an index read anyway.
+    #[test]
+    fn an_ecu_route_needs_a_numeric_index() {
+        use netsim_core::simulation::SimulationSetup;
+        let ws = Workspace::new(SimulationSetup::new(Vec::new()), None, Duration::from_secs(1));
+        let server = Server::new(ws, 7420, "t".into(), Files::Folder(PathBuf::from("/nowhere")));
+        let (parts, ()) = axum::http::Request::builder().body(()).unwrap().into_parts();
+        for (method, path) in [
+            (Method::DELETE, "/api/ecus/abc"),
+            (Method::DELETE, "/api/ecus/"),
+            (Method::PATCH, "/api/ecus/-1"),
+        ] {
+            match server.api(&method, path, &HashMap::new(), &parts, b"") {
+                Err(ApiError(status, _)) => assert_eq!(status, StatusCode::NOT_FOUND, "{method} {path}"),
+                Ok(_) => panic!("{method} {path} answered"),
+            }
+        }
+    }
+
     #[test]
     fn browsing_nothing_is_the_current_folder_and_a_file_is_its_folder() {
         let here = abspath(&std::env::current_dir().unwrap());
