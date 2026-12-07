@@ -559,3 +559,40 @@ fn network_json(network: &Network) -> Value {
         "frames": frames.iter().map(|f| json!({"bus": f.bus, "id": f.id, "name": f.name, "sender": f.sender, "length": f.length})).collect::<Vec<_>>(),
     })
 }
+
+/// docs/design/gui-server.md, What it holds: the history keeps the last
+/// 100,000 `trace` events and the last 500 `note` events.
+#[cfg(test)]
+mod history_tests {
+    use super::*;
+
+    fn workspace() -> Arc<Workspace> {
+        Workspace::new(SimulationSetup::new(Vec::new()), None, Duration::from_secs(1))
+    }
+
+    fn kept(ws: &Workspace, kind: Kind) -> Vec<u64> {
+        ws.history_since(0).iter().filter(|e| e.kind == kind).map(|e| e.seq).collect()
+    }
+
+    #[test]
+    fn the_last_500_notes_are_kept() {
+        let ws = workspace();
+        for _ in 0..NOTES + 2 {
+            ws.emit(Kind::Note, None, "{\"type\": \"note\", \"application\": null, \"text\": \"n\"}");
+        }
+        let notes = kept(&ws, Kind::Note);
+        assert_eq!(notes.len(), NOTES);
+        assert_eq!((notes[0], notes[NOTES - 1]), (3, NOTES as u64 + 2), "the oldest go first");
+    }
+
+    #[test]
+    fn the_last_100000_trace_events_are_kept() {
+        let ws = workspace();
+        for _ in 0..HISTORY + 1 {
+            ws.emit(Kind::Trace, None, "{\"type\": \"trace\"}");
+        }
+        let trace = kept(&ws, Kind::Trace);
+        assert_eq!(trace.len(), HISTORY);
+        assert_eq!(trace[0], 2);
+    }
+}
