@@ -2,8 +2,9 @@
 """Checks the crate policy (adr/0004), besides what cargo-deny checks
 (deny.toml: licenses, advisories, sources):
 
-- every crate a netsim crate depends on directly is on the allowed list, and
-  pinned to an exact version (`=x.y.z`);
+- every crate a netsim crate depends on directly (on any platform, under its
+  own name when renamed) is on the allowed list, and pinned to an exact version
+  (`=x.y.z`);
 - every crate version in Cargo.lock was published at least two weeks ago;
 - the port of openEaC's Black-box Tests (examples/openeac-blackbox/), a
   workspace of its own, follows the same rules, and locks only crates of
@@ -98,15 +99,19 @@ def direct_dependencies():
         member = directory.name
         with open(directory / "Cargo.toml", "rb") as f:
             manifest = tomllib.load(f)
-        for table, allowed in (("dependencies", ALLOWED), ("build-dependencies", ALLOWED), ("dev-dependencies", ALLOWED_DEV)):
-            for name, spec in manifest.get(table, {}).items():
-                if isinstance(spec, dict) and "path" in spec:
-                    continue  # one of ours
-                version = spec if isinstance(spec, str) else spec.get("version", "")
-                if name not in allowed:
-                    problems.append(f"{member}: {table} {name} is not on adr/0004's allowed list")
-                if not version.startswith("="):
-                    problems.append(f"{member}: {table} {name} = {version!r} is not an exact version (=x.y.z)")
+        # The dependency tables, and those of each platform ([target.'cfg(...)'.dependencies]).
+        scopes = [("", manifest)] + [(f"target.{t}.", tables) for t, tables in manifest.get("target", {}).items()]
+        for prefix, tables in scopes:
+            for table, allowed in (("dependencies", ALLOWED), ("build-dependencies", ALLOWED), ("dev-dependencies", ALLOWED_DEV)):
+                for name, spec in tables.get(table, {}).items():
+                    if isinstance(spec, dict) and "path" in spec:
+                        continue  # one of ours
+                    version = spec if isinstance(spec, str) else spec.get("version", "")
+                    crate = spec.get("package", name) if isinstance(spec, dict) else name  # a renamed dependency
+                    if crate not in allowed:
+                        problems.append(f"{member}: {prefix}{table} {crate} is not on adr/0004's allowed list")
+                    if not version.startswith("="):
+                        problems.append(f"{member}: {prefix}{table} {name} = {version!r} is not an exact version (=x.y.z)")
     return problems
 
 
