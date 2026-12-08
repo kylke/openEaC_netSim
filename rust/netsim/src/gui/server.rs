@@ -686,3 +686,106 @@ pub fn serve(workspace: Arc<Workspace>, port: u16, open_browser: bool, stop: imp
     running.close();
     Ok(())
 }
+
+/// How a request's path and query are read (docs/design/gui-server.md):
+/// what the HTTP tests in tests.rs do not reach.
+#[cfg(test)]
+mod request_tests {
+    use super::*;
+
+    /// A front end of its own for each test: `name`, under the temporary folder.
+    fn folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("netsim-gui-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("www/assets")).unwrap();
+        std::fs::write(dir.join("www/index.html"), "<html></html>").unwrap();
+        std::fs::write(dir.join("www/assets/app.js"), "1").unwrap();
+        dir
+    }
+
+    #[test]
+    fn static_paths_stay_in_the_front_end() {
+        let dir = folder("static");
+        let files = Files::Folder(dir.join("www"));
+        let status = |path: &str| serve_static(&files, path).status();
+        assert_eq!(status("/assets/app.js"), StatusCode::OK);
+        // A path is percent-decoded only: `+` stays a `+`.
+        std::fs::write(dir.join("www/a+b.js"), "1").unwrap();
+        assert_eq!(status("/a+b.js"), StatusCode::OK);
+        assert_eq!(status("/a%2Bb.js"), StatusCode::OK);
+        assert_eq!(status("/a b.js"), StatusCode::NOT_FOUND);
+        assert_eq!(status("/assets/../index.html"), StatusCode::OK, "`..` within the front end");
+        assert_eq!(status("/../index.html"), StatusCode::NOT_FOUND, "`..` above it");
+        assert_eq!(status("/assets/../../www/index.html"), StatusCode::NOT_FOUND);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_query_leaves_out_empty_values() {
+        let q = query(Some("after=&token=abc&token=def&x"));
+        assert_eq!(q.get("token").map(String::as_str), Some("abc"), "the first value");
+        assert!(!q.contains_key("after") && !q.contains_key("x"), "{q:?}");
+        // Keys and values are form-decoded: `+` is a space, as parse_qs reads it.
+        let q = query(Some("path=%2Fa+b&k%65y+2=1"));
+        assert_eq!(q.get("path").map(String::as_str), Some("/a b"));
+        assert_eq!(q.get("key 2").map(String::as_str), Some("1"));
+    }
+
+    #[test]
+    fn percent_escapes_are_decoded_and_a_cut_one_is_kept() {
+        assert_eq!(unquote("a%41%2fb", false), "aA/b");
+        assert_eq!(unquote("a+b", true), "a b");
+        assert_eq!(unquote("a+b", false), "a+b");
+        // An escape cut by the end, or not hexadecimal, stays as it is (no panic).
+        assert_eq!(unquote("a%4", false), "a%4");
+        assert_eq!(unquote("%", false), "%");
+        assert_eq!(unquote("%zz", false), "%zz");
+        assert_eq!(query(Some("token=a%4")).get("token").map(String::as_str), Some("a%4"));
+    }
+
+    /// `/api/ecus/<index>` takes digits only; anything else is no route (404),
+    /// never an index read anyway.
+    #[test]
+    fn an_ecu_route_needs_a_numeric_index() {
+        use netsim_core::simulation::SimulationSetup;
+        let ws = Workspace::new(SimulationSetup::new(Vec::new()), None, Duration::from_secs(1));
+        let server = Server::new(ws, 7420, "t".into(), Files::Folder(PathBuf::from("/nowhere")));
+        let (parts, ()) = axum::http::Request::builder().body(()).unwrap().into_parts();
+        for (method, path) in [
+            (Method::DELETE, "/api/ecus/abc"),
+            (Method::DELETE, "/api/ecus/"),
+            (Method::PATCH, "/api/ecus/-1"),
+        ] {
+            match server.api(&method, path, &HashMap::new(), &parts, b"") {
+                Err(ApiError(status, _)) => assert_eq!(status, StatusCode::NOT_FOUND, "{method} {path}"),
+                Ok(_) => panic!("{method} {path} answered"),
+            }
+        }
+    }
+
+    #[test]
+    fn browsing_nothing_is_the_current_folder_and_a_file_is_its_folder() {
+        let here = abspath(&std::env::current_dir().unwrap());
+        assert_eq!(
+            browse("").unwrap_or_else(|e| panic!("{}", e.1))["path"],
+            here.to_string_lossy().as_ref()
+        );
+        let dir = folder("browse");
+        let listing = browse(&dir.join("www/index.html").to_string_lossy()).unwrap_or_else(|e| panic!("{}", e.1));
+        assert_eq!(listing["path"], dir.join("www").to_string_lossy().as_ref());
+        assert_eq!(listing["entries"][0]["name"], "assets");
+        // Each group sorted by name ignoring case.
+        for name in ["b.star", "A.star", "C.star"] {
+            std::fs::write(dir.join("www").join(name), "").unwrap();
+        }
+        let listing = browse(&dir.join("www").to_string_lossy()).unwrap_or_else(|e| panic!("{}", e.1));
+        let names: Vec<&str> = listing["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|e| e["name"].as_str())
+            .filter(|n| n.ends_with(".star"))
+            .collect();
+        assert_eq!(names, ["A.star", "b.star", "C.star"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
