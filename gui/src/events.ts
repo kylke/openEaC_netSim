@@ -25,7 +25,8 @@ export function bounded<T>(list: T[], max: number): T[] {
 export function apply(held: Held, events: Event[], trace: TraceStore): Held | null {
   let { state, consoles, notes } = held;
   let changed = false;
-  const seq = Math.max(held.seq, ...events.map((e) => e.seq));
+  let seq = held.seq; // not Math.max(...): a batch can hold more events than a call takes arguments
+  for (const event of events) if (event.seq > seq) seq = event.seq;
   const entries = [];
   for (const event of events) {
     switch (event.type) {
