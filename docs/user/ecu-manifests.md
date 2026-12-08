@@ -91,7 +91,7 @@ netsim reads a manifest strictly, so that a typing mistake is not silently ignor
 - `application`, `ecu`, `bus` and `socket` must be non-empty strings, `command` a non-empty list of non-empty strings, and `controller` a non-negative integer;
 - a bus may have only one channel.
 
-When a Simulation is made, netsim also checks that the ECU and each bus are in the network it plays, and that no ECU and no ECU Application is under test twice. Each error names the manifest's path.
+When a Simulation is made, netsim also checks that the ECU and each bus are in the network it plays, and that no ECU and no ECU Application is under test twice. An error about one manifest (it does not load, or its ECU or a bus is not in the network) names that manifest's path; one about two manifests names what they share ("ECU `Door` is under test twice").
 
 `controller` is only shown: netsim compares nothing with it.
 
