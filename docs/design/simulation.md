@@ -60,7 +60,7 @@ With the state, an ECU under test reports:
 ### An ECU started from its command
 
 1. Note "starting `<command>`".
-2. Remove any file at its channels' socket paths, then run the command from the manifest's folder, with stdin closed and stdout and stderr together as its console.
+2. Remove any file at its channels' socket paths, then run the command from the manifest's folder, with stdin closed and stdout and stderr together as its console. Each line of it is a `console` event, and the Simulation keeps its last 200 lines (`console(application)`).
 3. Connect its channels in order ([Connecting](bus-channel-client.md#connecting)): until each accepts, the connect timeout passes, or the command exits.
 4. Wait for each channel's hello (5 s each); note "Bus Channel Body: controller 0, protocol version 2" for each.
 5. On any failure, stop what was started (as when stopping, below), note why, and mark it `failed`: "cannot start: <error>" when the command could not run, "cannot connect to its Bus Channels: <error>" (failure `start`), or the protocol error (failure `protocol`).
