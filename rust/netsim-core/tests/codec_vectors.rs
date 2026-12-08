@@ -203,3 +203,22 @@ fn raw_as_python() {
         }
     }
 }
+
+/// A physical value that gives no finite raw value through a linear
+/// Conversion is refused, not saturated to the largest raw value.
+#[test]
+fn a_physical_value_with_no_finite_raw_value_is_refused() {
+    let speed = Conversion::Linear {
+        factor: Number::Float(0.01),
+        offset: Number::Int(0),
+        unit: "km/h".into(),
+    };
+    let s = Signal::new("VehicleSpeed", 8, 16, ByteOrder::Little, false, 0, Some(speed)).unwrap();
+    for x in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+        let error = raw(&s, Physical::Number(Number::Float(x))).expect_err("no raw value");
+        assert!(
+            error.to_string().starts_with("VehicleSpeed: ") && error.to_string().ends_with(" gives no raw value"),
+            "{error}"
+        );
+    }
+}
