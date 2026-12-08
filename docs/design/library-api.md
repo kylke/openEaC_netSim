@@ -44,7 +44,7 @@ Raw values are `i128`: an unsigned 64-bit Signal goes beyond `i64`. Numbers of t
 
 ## Bus Channels
 
-**`channel::BusChannel::connect(path, ConnectOptions) -> Result<BusChannel, ConnectError>`**: connects to the Unix socket at `path`, retrying until it accepts or `connect_timeout` passes, or until `alive()` returns false. Its reader starts at once. Listeners given here see every frame from the first. `ConnectOptions` holds `connect_timeout` (5 s), `on_received`, `on_sent`, `alive` and `queue_received` (true); `ConnectOptions::default()` gives these. ([The Bus Channel client](bus-channel-client.md) has the rules.)
+**`channel::BusChannel::connect(path, ConnectOptions) -> io::Result<BusChannel>`**: connects to the Unix socket at `path`, retrying every 20 ms until it accepts or `connect_timeout` passes (the error is then the last one), or until `alive()` returns false (a `ConnectionAborted` error). Its reader starts at once. Listeners given here see every frame from the first. `ConnectOptions` holds `connect_timeout` (5 s), `on_received`, `on_sent`, `alive` and `queue_received` (true); `ConnectOptions::default()` gives these. ([The Bus Channel client](bus-channel-client.md) has the rules.)
 
 | Member | |
 |---|---|
@@ -84,7 +84,7 @@ then **`.start() -> Result<Ecu, EcuError>`** **(openEaC)**: removes files at the
 
 | Member | |
 |---|---|
-| `channel(bus) -> &BusChannel` **(openEaC)**, `channels()` **(openEaC)** | Its Bus Channels. |
+| `channel(bus) -> Option<BusChannel>` **(openEaC)**, `channels() -> Vec<(String, BusChannel)>` **(openEaC)** | Its Bus Channels (a `BusChannel` is a handle: cloning it shares the channel), `None` for a bus it has none on; `channels()` in the order of the controllers. |
 | `console() -> Vec<String>` **(openEaC)** | Every console line so far, in order. |
 | `wait_console(pattern: &str, timeout) -> Result<String, ConsoleTimeout>` **(openEaC)** | Waits for the next console line matching the regular expression, among lines not read yet, and returns it. `ConsoleTimeout` carries the console. Each line is read once: lines before the match are read too, and lines printed before the call count. |
 | `drain_console()` **(openEaC)** | Marks every line so far as read. Call it before an action to ignore older lines. |
