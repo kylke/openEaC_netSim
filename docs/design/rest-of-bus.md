@@ -10,7 +10,7 @@ Every Frame whose sender is not an ECU under test, on a bus it was given. The ot
 
 ## Values
 
-Each Signal of those Frames has a current value, starting at its `init`. `set(Signal=value, …)` changes them (a raw value; a Signal the Rest of Bus does not send is an error). Each Frame is encoded from its Signals' current values when it is sent ([Encoding](networks.md#encoding)).
+Each Signal of those Frames has a current value, starting at its `init`. `set(Signal=value, …)` changes them (a raw value; a Signal the Rest of Bus does not send is an error, and the call then changes no value). Each Frame is encoded from its Signals' current values when it is sent ([Encoding](networks.md#encoding)).
 
 Neither the command line nor the GUI calls `set()` yet: from them, every Frame carries its initial values. openEaC's Black-box Tests call it.
 

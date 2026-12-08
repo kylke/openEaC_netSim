@@ -284,15 +284,18 @@ impl RestOfBus {
     }
 
     /// Writes raw Signal values; on-change and mixed Frames go out (on this
-    /// thread) when one of their Signals changes.
+    /// thread) when one of their Signals changes. A Signal it does not send
+    /// refuses the whole call: no value changes.
     pub fn set(&self, values: &[(&str, i128)]) -> Result<(), UnknownSignal> {
+        // All or nothing: a refused call must not keep values it never sent.
+        if let Some((name, _)) = values.iter().find(|(name, _)| !self.inner.slot_of.contains_key(*name)) {
+            return Err(UnknownSignal(name.to_string()));
+        }
         let mut changed: HashSet<&str> = HashSet::new();
         {
             let mut current = lock(&self.inner.values);
             for (name, value) in values {
-                let Some(&j) = self.inner.slot_of.get(*name) else {
-                    return Err(UnknownSignal(name.to_string()));
-                };
+                let j = self.inner.slot_of[*name];
                 let old = &mut current[j];
                 if *old != *value {
                     if let Some(f) = self.inner.network.frame_of(name) {
