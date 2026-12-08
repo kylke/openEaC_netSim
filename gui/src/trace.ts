@@ -72,11 +72,47 @@ export function idText(e: Entry): string {
   return "0x" + e.id.toString(16).padStart(e.extended ? 8 : 3, "0");
 }
 
-/** As netsim's CLI prints physical values: no float noise (0.01 * 5000 is 50). */
+/** As netsim's CLI prints physical values: integers as they are, others as
+ * Python's "%.10g" (no float noise: 0.01 * 5000 is 50; 5e-05, 1.23456789e+12). */
 export function numberText(value: number | string): string {
   if (typeof value === "string") return value;
   if (Number.isInteger(value)) return String(value);
-  return String(Number(value.toPrecision(10)));
+  return formatG(value, 10);
+}
+
+/** Python's "%.<precision>g": `precision` significant digits, the exact value
+ * rounded half to even (toPrecision rounds a tie up), trailing zeros dropped;
+ * in exponent form below 1e-4 and from 10^precision on. */
+export function formatG(value: number, precision: number): string {
+  if (!Number.isFinite(value)) return Number.isNaN(value) ? "nan" : value > 0 ? "inf" : "-inf";
+  if (value === 0) return Object.is(value, -0) ? "-0" : "0";
+  const sign = value < 0 ? "-" : "";
+  // 101 digits: exact for every tie, which needs no more than precision + 1
+  const [mantissa, exponent] = Math.abs(value).toExponential(100).split("e");
+  const all = mantissa.replace(".", "");
+  let exp = Number(exponent);
+  let digits = all.slice(0, precision);
+  const rest = all.slice(precision);
+  const odd = Number(digits[precision - 1]) % 2 === 1;
+  if (rest[0] > "5" || (rest[0] === "5" && (/[1-9]/.test(rest.slice(1)) || odd))) {
+    let carry = digits.length - 1;
+    while (carry >= 0 && digits[carry] === "9") carry--;
+    if (carry < 0) {
+      digits = "1" + "0".repeat(precision - 1);
+      exp += 1;
+    } else {
+      digits = digits.slice(0, carry) + String(Number(digits[carry]) + 1) + "0".repeat(precision - 1 - carry);
+    }
+  }
+  digits = digits.replace(/0+$/, "");
+  if (exp < -4 || exp >= precision) {
+    const head = digits[0] + (digits.length > 1 ? "." + digits.slice(1) : "");
+    return `${sign}${head}e${exp < 0 ? "-" : "+"}${String(Math.abs(exp)).padStart(2, "0")}`;
+  }
+  if (exp < 0) return `${sign}0.${"0".repeat(-exp - 1)}${digits}`;
+  const whole = digits.slice(0, exp + 1).padEnd(exp + 1, "0");
+  const fraction = digits.slice(exp + 1);
+  return sign + whole + (fraction ? "." + fraction : "");
 }
 
 /** ECU time for rx (the one to judge its periods in), host time for tx and

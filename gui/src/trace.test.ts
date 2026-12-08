@@ -94,6 +94,25 @@ describe("cells", () => {
   });
 });
 
+describe("physical numbers", () => {
+  it("are written as the command line writes them (Python's %.10g)", () => {
+    // what the command line prints for each (Python 3: "%.10g" % value)
+    const cli: [number, string][] = [
+      [0.00005, "5e-05"],
+      [1.5e-7, "1.5e-07"],
+      [1234567890123.5, "1.23456789e+12"],
+      [98765432109.25, "9.876543211e+10"],
+      [1234567890.5, "1234567890"], // a tie: to the even digit
+      [-0.000123456789012, "-0.000123456789"],
+      [0.0001, "0.0001"],
+      [12.5, "12.5"],
+      [-2.5e-300, "-2.5e-300"],
+      [9999999999.5, "1e+10"],
+    ];
+    for (const [value, text] of cli) expect(numberText(value), String(value)).toBe(text);
+  });
+});
+
 describe("export", () => {
   it("writes JSON lines, as --format jsonl", () => {
     const text = jsonLines([entry(), entry({ id: 0x121 })]);
