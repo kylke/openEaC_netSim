@@ -213,4 +213,14 @@ mod tests {
             "['a', 1.0]"
         );
     }
+
+    #[test]
+    fn a_dict_as_python_writes_it() {
+        let dict = Value::Dict(vec![
+            (Value::Str("timeout_ms".into()), Value::None),
+            (Value::Int(1), Value::Bool(true)),
+        ]);
+        assert_eq!(dict.to_string(), "{'timeout_ms': None, 1: True}");
+        assert_eq!(Value::Dict(vec![]).to_string(), "{}");
+    }
 }
