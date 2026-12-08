@@ -94,6 +94,16 @@ mod tests {
         assert_eq!(relpath(Path::new("/x/a.json"), Path::new("/x")), PathBuf::from("a.json"));
         assert!(share_only_the_root(Path::new("/opt/a"), Path::new("/tmp/b")));
         assert!(!share_only_the_root(Path::new("/tmp/a"), Path::new("/tmp/b")));
+        // The root itself shares only the root with any path (os.path.commonpath gives "/").
+        assert!(share_only_the_root(Path::new("/"), Path::new("/tmp/b")));
+        // Nothing left is the current folder, as os.path gives it.
+        assert_eq!(normpath(Path::new("a/..")), PathBuf::from("."));
+        assert_eq!(normpath(Path::new("")), PathBuf::from("."));
+        assert_eq!(relpath(Path::new("/x/sims"), Path::new("/x/sims")), PathBuf::from("."));
+        // A relative path is taken from the current folder; an absolute one as it is.
+        let here = std::env::current_dir().unwrap();
+        assert_eq!(abspath(Path::new("a/../b.json")), normpath(&here.join("b.json")));
+        assert_eq!(abspath(Path::new("/x/./y")), PathBuf::from("/x/y"));
         let missing = std::fs::read("/nowhere/at/all").unwrap_err();
         assert_eq!(strerror(&missing), "No such file or directory");
     }
