@@ -1,6 +1,6 @@
 # Network Simulator
 
-A host-side tool that plays the Bus Side of the Bus Channels of emulated ECUs: it runs ECU Applications as ECUs under test, simulates the Rest of Bus around them from a network model, and shows the Frames it sees. Terms marked _(openEaC)_ are reused unchanged from openEaC's `GLOSSARY.md`.
+A host-side tool that plays the Bus Side of the Bus Channels of emulated ECUs: it runs ECU Applications as ECUs under test, simulates the Rest of Bus around them from a network model, and shows the Frames it sees. Terms marked _(openEaC)_ are openEaC's, with the same name and meaning: their definitions here keep what netsim needs, and openEaC's `GLOSSARY.md` has them in full.
 
 ## Network
 
