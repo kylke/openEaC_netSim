@@ -57,7 +57,7 @@ The reader thread reads the socket, splits it at each `0x00`, and handles each r
 - A decoded record is a hello when it is exactly 3 bytes starting with `0x00`; a frame when it starts with `0x01`, is at least 11 bytes, its `length` is at most 8, its size is exactly `11 + length`, and its `remote` flag is clear. Anything else is dropped.
 - Each frame becomes a `Frame`: `can_id`, `data`, `time_us`, `extended`, and `host_time` (the host's monotonic clock when the run was read). It is given to the channel's listeners, in order, on the reader thread. A channel can also keep frames in a queue for `receive()`; a Simulation turns that off, so that nothing piles up.
 
-When the socket closes or fails, the channel is marked closed, and `receive()` returns `None` at once from then on.
+When the socket closes or fails, the channel is marked closed. `receive()` still returns the Frames queued before, in order, then `None` at once from then on.
 
 ## Sending
 
