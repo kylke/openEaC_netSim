@@ -51,9 +51,20 @@ pub(crate) fn push_float_repr(out: &mut String, x: f64) {
         let _ = write!(out, "{}.0", a as u64);
         return;
     }
-    // Rust's shortest round-trip digits, as "1.2345e3"
+    // Rust's shortest round-trip digits, as "1.2345e3": their count is
+    // Python's. Of the strings of that many digits that read back as `a`,
+    // Python's repr() takes the one nearest `a`, the even one at a tie;
+    // Rust's shortest may be the other one, so the digits are those of `a`
+    // rounded (half to even) to that many.
     let mut buf = Buf { bytes: [0; 40], len: 0 };
     let _ = write!(buf, "{a:e}");
+    let digits = buf.bytes[..buf.len]
+        .iter()
+        .take_while(|&&b| b != b'e')
+        .filter(|b| b.is_ascii_digit())
+        .count();
+    buf.len = 0;
+    let _ = write!(buf, "{a:.prec$e}", prec = digits - 1);
     let text = std::str::from_utf8(&buf.bytes[..buf.len]).expect("ASCII");
     let (mantissa, exponent) = text.split_once('e').expect("{:e} has an exponent");
     let e: i32 = exponent.parse().expect("an integer exponent");
@@ -228,6 +239,20 @@ mod tests {
             (123456.789, "123456.789"),
             (f64::NAN, "nan"),
             (f64::NEG_INFINITY, "-inf"),
+        ] {
+            assert_eq!(float_repr(x), python, "{x:?}");
+        }
+    }
+
+    /// When the exact value lies halfway between two shortest digit strings,
+    /// Python's repr() takes the even one; Rust's shortest digits may not.
+    #[test]
+    fn halfway_digits_go_to_the_even_one_as_python_repr() {
+        for (x, python) in [
+            (1961148765367208.2, "1961148765367208.2"),   // exactly ...208.25
+            (151242445068937.62, "151242445068937.62"),   // exactly ...937.625
+            (712052346078183.2, "712052346078183.2"),     // exactly ...183.25
+            (-1010791494722.4062, "-1010791494722.4062"), // exactly ...722.40625
         ] {
             assert_eq!(float_repr(x), python, "{x:?}");
         }
