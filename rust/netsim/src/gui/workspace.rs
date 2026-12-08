@@ -559,3 +559,96 @@ fn network_json(network: &Network) -> Value {
         "frames": frames.iter().map(|f| json!({"bus": f.bus, "id": f.id, "name": f.name, "sender": f.sender, "length": f.length})).collect::<Vec<_>>(),
     })
 }
+
+/// docs/design/gui-server.md, What it holds: the history keeps the last
+/// 100,000 `trace` events and the last 500 `note` events.
+#[cfg(test)]
+mod history_tests {
+    use super::*;
+
+    fn workspace() -> Arc<Workspace> {
+        Workspace::new(SimulationSetup::new(Vec::new()), None, Duration::from_secs(1))
+    }
+
+    fn kept(ws: &Workspace, kind: Kind) -> Vec<u64> {
+        ws.history_since(0).iter().filter(|e| e.kind == kind).map(|e| e.seq).collect()
+    }
+
+    /// The bounds are the documented ones (gui-server.md, Constants): the
+    /// tests around use the constants, so they would pass with any value.
+    #[test]
+    fn the_bounds_are_those_the_docs_give() {
+        assert_eq!((HISTORY, NOTES, CONSOLE_LINES), (100_000, 500, 500));
+    }
+
+    #[test]
+    fn the_last_500_notes_are_kept() {
+        let ws = workspace();
+        for _ in 0..NOTES + 2 {
+            ws.emit(Kind::Note, None, "{\"type\": \"note\", \"application\": null, \"text\": \"n\"}");
+        }
+        let notes = kept(&ws, Kind::Note);
+        assert_eq!(notes.len(), NOTES);
+        assert_eq!((notes[0], notes[NOTES - 1]), (3, NOTES as u64 + 2), "the oldest go first");
+    }
+
+    /// A browser that reconnects after event `seq` gets the events after it,
+    /// not that one again (docs/design/gui-server.md, The event stream).
+    #[test]
+    fn the_history_since_an_event_leaves_it_out() {
+        let ws = workspace();
+        for _ in 0..3 {
+            ws.emit(Kind::Note, None, "{\"type\": \"note\", \"application\": null, \"text\": \"n\"}");
+        }
+        let seqs = |after: u64| ws.history_since(after).iter().map(|e| e.seq).collect::<Vec<_>>();
+        assert_eq!(seqs(0), [1, 2, 3]);
+        assert_eq!(seqs(2), [3]);
+        assert!(seqs(3).is_empty());
+    }
+
+    #[test]
+    fn the_last_100000_trace_events_are_kept() {
+        let ws = workspace();
+        for _ in 0..HISTORY + 1 {
+            ws.emit(Kind::Trace, None, "{\"type\": \"trace\"}");
+        }
+        let trace = kept(&ws, Kind::Trace);
+        assert_eq!(trace.len(), HISTORY);
+        assert_eq!(trace[0], 2);
+    }
+
+    /// Starting a Simulation clears the history (gui-server.md, start): a
+    /// browser that opens afterwards gets nothing from before the start.
+    #[test]
+    fn starting_a_simulation_clears_the_history() {
+        let openeac = std::env::var_os("OPENEAC_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../openEaC"));
+        let door = openeac.join("testbed/networks/door-supplier/door.star");
+        if !door.exists() {
+            return; // without openEaC, no network to start with
+        }
+        let dir = std::env::temp_dir().join(format!("netsim-ws-start-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let manifest = dir.join("door.ecu.json");
+        let channel = r#"{"bus": "Body", "kind": "can", "socket": "none.sock"}"#;
+        let text = format!(r#"{{"format": "netsim-ecu/1", "application": "door", "ecu": "Door", "channels": [{channel}]}}"#);
+        std::fs::write(&manifest, text).unwrap();
+        let setup = SimulationSetup::new(vec![netsim_core::simulation::SetupEcu::new(&manifest, true)]).with_network(door, None);
+        let ws = Workspace::new(setup, None, Duration::from_millis(100));
+        ws.emit(Kind::Trace, None, "{\"type\": \"trace\"}");
+        ws.emit(Kind::Note, None, "{\"type\": \"note\", \"application\": null, \"text\": \"n\"}");
+        ws.emit(
+            Kind::Console,
+            Some("door".into()),
+            "{\"type\": \"console\", \"application\": \"door\", \"line\": \"x\"}",
+        );
+        let before = ws.seq();
+        assert_eq!(ws.history_since(0).len(), 3);
+        ws.start().unwrap();
+        let left: Vec<u64> = ws.history_since(0).iter().map(|e| e.seq).filter(|&seq| seq <= before).collect();
+        ws.close();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(left.is_empty(), "events from before the start: {left:?}");
+    }
+}
