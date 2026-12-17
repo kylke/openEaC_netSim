@@ -526,40 +526,6 @@ fn an_ecu_stopped_while_not_reading_is_told_what_it_lost() {
     assert!(count > 0);
 }
 
-/// Every second while the Rest of Bus runs, its timing: on an idle host,
-/// nothing skipped and little late.
-#[test]
-fn the_rest_of_bus_reports_its_timing_every_second() {
-    let Some(openeac) = needs_openeac() else { return };
-    let tmp = TempDir::new();
-    let door = EcuSide::new(tmp.join("door.sock"));
-    let d = write_manifest(tmp.path(), &[("Body", door.path.to_str().unwrap())], "Door", None, "door.ecu.json");
-    let simulation = Arc::new(
-        SimulationSetup::new(vec![SetupEcu::new(&d, false)])
-            .with_network(body_star(&openeac), None)
-            .create(5 * SECOND)
-            .unwrap(),
-    );
-    let events = Events::new(&simulation);
-    start(&simulation, &[&door]);
-    assert_eq!(simulation.info().timing, None); // not before its first second
-    let timing = || {
-        events.all().iter().find_map(|e| match &**e {
-            Event::Timing(t) => Some(*t),
-            _ => None,
-        })
-    };
-    until(3 * SECOND, || timing().is_some());
-    let t = timing().unwrap();
-    assert_eq!(t.skipped, 0);
-    assert!(t.late < Duration::from_millis(500), "{t:?}");
-    assert!(simulation.info().timing.is_some());
-    assert!(simulation.info().to_json().contains("\"timing\": {\"late_ms\": "));
-    assert_eq!(simulation.ecus()[0].dropped, [("Body".to_string(), 0)]);
-    simulation.stop();
-    assert_eq!(simulation.info().timing, None);
-}
-
 #[test]
 fn an_ecu_under_test_that_cannot_start_is_played_by_the_rest_of_bus() {
     let Some(openeac) = needs_openeac() else { return };

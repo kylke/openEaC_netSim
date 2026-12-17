@@ -2,9 +2,7 @@
 //! A Simulation's events as JSON, as the GUI receives them
 //! (docs/design/simulation.md, Events): each type with its fields.
 
-use std::time::Duration;
-
-use netsim_core::simulation::{Event, SimState, Timing};
+use netsim_core::simulation::{Event, SimState};
 use serde_json::{json, Value};
 
 fn parsed(event: Event) -> Value {
@@ -40,11 +38,4 @@ fn each_event_carries_its_type_and_fields() {
         json!({"type": "note", "application": null, "text": "network DOOR"})
     );
     assert_eq!(parsed(Event::Lagged(3)), json!({"type": "lagged", "count": 3}));
-    assert_eq!(
-        parsed(Event::Timing(Timing {
-            late: Duration::from_micros(400),
-            skipped: 2
-        })),
-        json!({"type": "timing", "late_ms": 0.4, "skipped": 2})
-    );
 }

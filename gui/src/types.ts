@@ -32,12 +32,6 @@ export interface RunningEcu {
   dropped: Record<string, number>; // bus -> Frames dropped to it: it did not read them
 }
 
-/** How the Rest of Bus keeps up with the host clock. */
-export interface Timing {
-  late_ms: number; // its most late periodic send, over the last second
-  skipped: number; // periodic sends skipped since the start: the host fell more than a period behind
-}
-
 export interface SetupEcu {
   index: number;
   manifest: string;
@@ -67,7 +61,7 @@ export interface State {
   };
   problem: string | null;
   network: NetworkInfo | null;
-  simulation: { state: "starting" | "running" | "stopping" | "stopped"; ecus: RunningEcu[]; timing: Timing | null } | null;
+  simulation: { state: "starting" | "running" | "stopping" | "stopped"; ecus: RunningEcu[] } | null;
   running: boolean;
   seq: number;
 }
@@ -79,7 +73,6 @@ export type Event =
   | { seq: number; type: "state"; state: State }
   | { seq: number; type: "reset" }
   | { seq: number; type: "simulation"; state: string }
-  | ({ seq: number; type: "timing" } & Timing)
   | ({ seq: number; type: "ecu" } & RunningEcu);
 
 export interface BrowseEntry {

@@ -52,12 +52,6 @@ export function apply(held: Held, events: Event[], trace: TraceStore): Held | nu
         state = event.state;
         changed = true;
         break;
-      case "timing": // every second: no state follows it
-        if (state?.simulation) {
-          state = { ...state, simulation: { ...state.simulation, timing: { late_ms: event.late_ms, skipped: event.skipped } } };
-          changed = true;
-        }
-        break;
     }
   }
   trace.add(entries);

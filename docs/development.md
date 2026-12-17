@@ -67,7 +67,7 @@ Clone openEaC next to this repository (`../openEaC`) to run the tests that need 
 
 ## Performance
 
-The target ([the plan](../PERF_REWRITE_PLAN.md), Q1): 4 full 1 Mbit/s buses, 8 ECUs under test, under one core, the Rest of Bus's period error p99 under 1 ms, the Trace's lag p99 under 10 ms (60 ms through the GUI). Tools in `bench/` judge it, with Python 3.11 or later and nothing else:
+The target ([the plan](../PERF_REWRITE_PLAN.md), Q1): 4 full 1 Mbit/s buses, 8 ECUs under test, under one core, the Rest of Bus's period error p99 under 1 ms (in host time: how precisely netsim schedules its own sends), the Trace's lag p99 under 10 ms (60 ms through the GUI). Tools in `bench/` judge it, with Python 3.11 or later and nothing else:
 
 ```
 python3 bench/load.py small|medium|large|target [--front-end gui] [--seconds 10] [--netsim <command>]

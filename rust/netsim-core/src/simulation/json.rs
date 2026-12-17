@@ -4,7 +4,7 @@
 
 use std::fmt::Write;
 
-use super::run::{EcuInfo, Event, SimulationInfo, Timing};
+use super::run::{EcuInfo, Event, SimulationInfo};
 use crate::pyfmt::json_str;
 
 fn opt_str(out: &mut String, s: Option<&str>) {
@@ -64,18 +64,6 @@ impl EcuInfo {
     }
 }
 
-impl Timing {
-    /// `"late_ms": 0.4, "skipped": 0`, without the braces.
-    fn write_fields(&self, out: &mut String) {
-        let _ = write!(
-            out,
-            "\"late_ms\": {:.1}, \"skipped\": {}",
-            self.late.as_secs_f64() * 1000.0,
-            self.skipped
-        );
-    }
-}
-
 impl SimulationInfo {
     /// As Python's `Simulation.info()`.
     pub fn to_json(&self) -> String {
@@ -94,24 +82,14 @@ impl SimulationInfo {
             }
             out.push_str(&e.to_json());
         }
-        out.push_str("], \"timing\": ");
-        match &self.timing {
-            Some(t) => {
-                out.push('{');
-                t.write_fields(&mut out);
-                out.push('}');
-            }
-            None => out.push_str("null"),
-        }
-        out.push('}');
+        out.push_str("]}");
         out
     }
 }
 
 impl Event {
     /// The event as the Python netsim's dict reads, as one JSON object;
-    /// those Python had not: `{"type": "lagged", "count": n}`,
-    /// `{"type": "timing", "late_ms": 0.4, "skipped": 0}`.
+    /// the one Python had not: `{"type": "lagged", "count": n}`.
     pub fn to_json(&self) -> String {
         let mut out = String::with_capacity(256);
         self.write_json(&mut out);
@@ -147,10 +125,6 @@ impl Event {
             }
             Event::Lagged(count) => {
                 let _ = write!(out, "\"lagged\", \"count\": {count}");
-            }
-            Event::Timing(timing) => {
-                out.push_str("\"timing\", ");
-                timing.write_fields(out);
             }
         }
         out.push('}');

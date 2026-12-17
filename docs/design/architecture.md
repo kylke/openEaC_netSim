@@ -51,7 +51,7 @@ Each part is a module of `netsim-core` (`rust/netsim-core/src/`), but for the la
 - **Few crates.** `netsim-core` depends on `starlark` (at openEaC's version), `serde_json` and `regex`; the binary adds `clap`, and `axum` on `tokio` for the GUI's server (with `futures-core` for its event stream's body), and uses `serde_json` too. Each is on ADR 0004's allowed list. The front end's npm packages are only needed to build it: the built files are embedded in the binary.
 - **The network model is openEaC's.** netsim evaluates network files from their path and never copies `network.star`. The one exception is `signal_bits`, checked against the original by a test ([ADR 0001](../../adr/0001-python-reading-network-files-by-path.md)).
 - **One client per Bus Channel.** The ECU side serves a single client, so everything that must see a channel (the Trace, the Rest of Bus, the other ECUs under test) goes through netsim's one connection to it.
-- **ECU time judges an ECU.** Periods and timeouts of an ECU under test are judged in the `time_us` of its Frames, never in when their bytes arrive.
+- **netsim judges no timing.** It schedules the Rest of Bus in host time and shows each Frame's ECU time, but judges neither: an ECU under test's periods and timeouts can only be judged in the `time_us` of its Frames, never in when their bytes arrive (as openEaC's Black-box Tests do), and its real timing on hardware ([ADR 0005](../../adr/0005-netsim-judges-no-timing.md)).
 
 ## Threads
 

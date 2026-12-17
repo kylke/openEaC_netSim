@@ -4,9 +4,8 @@
 //! Frames dropped on several buses.
 
 use std::path::PathBuf;
-use std::time::Duration;
 
-use netsim_core::simulation::{EcuInfo, EcuState, Failure, FramesSentBy, SimState, SimulationInfo, Timing};
+use netsim_core::simulation::{EcuInfo, EcuState, Failure, FramesSentBy, SimState, SimulationInfo};
 use serde_json::{json, Value};
 
 fn ecu(application: &str, buses: &[&str], dropped: &[(&str, u64)]) -> EcuInfo {
@@ -37,10 +36,6 @@ fn an_info_with_several_of_each_is_valid_json() {
         buses: vec!["Body".into(), "Chassis".into()],
         rest_of_bus: true,
         ecus: vec![ecu("door", &["Body", "Chassis"], &[("Body", 3), ("Chassis", 0)]), seat],
-        timing: Some(Timing {
-            late: Duration::from_micros(400),
-            skipped: 2,
-        }),
     };
     let parsed: Value = serde_json::from_str(&info.to_json()).unwrap_or_else(|e| panic!("{e}: {}", info.to_json()));
     assert_eq!(
@@ -58,7 +53,6 @@ fn an_info_with_several_of_each_is_valid_json() {
         ),
         (&json!("failed"), &json!("start"), &Value::Null)
     );
-    assert_eq!(parsed["timing"], json!({"late_ms": 0.4, "skipped": 2}));
     assert_eq!(parsed["state"], "running");
     assert_eq!(parsed["rest_of_bus"], true);
 }

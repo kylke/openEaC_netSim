@@ -63,7 +63,7 @@ Nothing here can change while a Simulation runs.
 - **remove**: take it out of the Simulation.
 - **Add ECU under test…**: pick its ECU Manifest (`*.ecu.json`). The same manifest cannot be added twice.
 - **Network**: the network played, by default the one the manifests name ("from the ECU Manifests"). **Change…** picks a network file (`*.star`) and, when it defines several, the value to play. **use the manifests'** goes back to the default.
-- **play the Rest of Bus**: when unticked, netsim only traces the ECUs under test. While it runs, below: "on time: 0.4 ms late at most" (its most late periodic send over the last second), or, once the host fell more than a period behind, "behind real time: 37 sends skipped, 180 ms late at most": the periodic sends it missed are skipped, not sent in a burst. The notes say when it starts and stops being behind.
+- **play the Rest of Bus**: when unticked, netsim only traces the ECUs under test.
 - Below, in red: why this cannot make a Simulation yet (no network, two manifests naming different networks, an ECU not in the network…).
 
 ### Picking files
