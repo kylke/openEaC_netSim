@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The Door ECU (testbed/apps/door) seen from its bus and console only.
-//! Ported from test_door.py.
 
 mod common;
 

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! spec/bus-channel.md is openEaC's, copied verbatim under a header: fails
 //! when openEaC's copy changed (then copy it again, and look at what changed).
-//! Ported from tests/test_spec_copy.py. Without openEaC, it passes with a
-//! note, unless NETSIM_REQUIRE_OPENEAC is set.
+//! Without openEaC, it passes with a note, unless NETSIM_REQUIRE_OPENEAC is
+//! set.
 
 mod common;
 

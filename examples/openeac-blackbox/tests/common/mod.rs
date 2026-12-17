@@ -2,7 +2,7 @@
 //! Black-box Tests of this repository's ECU Applications, played by the Network
 //! Simulator (netsim-core, the tools/netsim submodule). ctest
 //! (blackbox/CMakeLists.txt) sets EAC_TESTBED_DIR (the testbed/ sources) and
-//! EAC_APPS_DIR (the built Applications). Ported from conftest.py.
+//! EAC_APPS_DIR (the built Applications).
 #![allow(dead_code)]
 
 use std::ops::Deref;

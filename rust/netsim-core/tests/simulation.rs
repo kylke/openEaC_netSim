@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The Simulation core: its router per bus, the states of its ECUs under
-//! test and its events (ported from tests/test_simulation.py; the Simulation
-//! file's tests are in simulation_file.rs).
+//! test and its events (the Simulation file's tests are in simulation_file.rs).
 
 mod common;
 

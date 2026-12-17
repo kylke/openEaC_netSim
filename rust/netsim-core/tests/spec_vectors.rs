@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! netsim follows the Bus Channel protocol: the test vectors of
 //! spec/bus-channel.md (the copy of openEaC's), read from the document itself
-//! so that they cannot drift apart (ported from tests/test_bus_channel.py).
+//! so that they cannot drift apart.
 
 use std::path::PathBuf;
 use std::time::Instant;

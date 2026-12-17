@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Networks read with the Config Generator's Starlark engine, from their
-//! file's path. Ported from tests/test_network.py, test_codec.py's
-//! signal_bits tests and test_openeac_pins.py.
+//! file's path; signal_bits against network.star's own; the starlark crate at
+//! openEaC's version.
 
 mod common;
 
@@ -261,7 +261,6 @@ fn signal_bits_is_network_stars_for_both_byte_orders() {
 
 /// The starlark crate is at the version of openEaC's Config Generator
 /// (generator/Cargo.lock): networks are evaluated by the same engine (adr/0001).
-/// Ported from test_openeac_pins.py, which checks starlark-pyo3 for Python.
 #[test]
 fn starlark_is_at_openeacs_version() {
     let Some(openeac) = needs_openeac() else { return };

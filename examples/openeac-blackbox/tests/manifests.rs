@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The ECU Manifests netsim runs the ECU Applications with (README, Network
 //! Simulator) are written by hand: they must still say what the Applications
-//! are. Ported from test_manifests.py.
+//! are.
 
 mod common;
 
