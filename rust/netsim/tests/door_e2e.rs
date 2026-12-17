@@ -4,7 +4,6 @@
 //! openEaC's dev container (tools/dev), with the repository mounted: its Bus
 //! Channel socket appears at the same place on the host. Skipped without the
 //! build, podman, or the container image (never built from here: it is large).
-//! Ported from tests/test_door_e2e.py.
 
 #[path = "../../netsim-core/tests/common/mod.rs"]
 mod common;

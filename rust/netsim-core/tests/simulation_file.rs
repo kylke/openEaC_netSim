@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Simulation files (spec/simulation-file.md), and the network of a
-//! Simulation. Ported from tests/test_simulation.py (the Simulation file, and
-//! the network of a Simulation); running one comes in step 4.
+//! Simulation files (spec/simulation-file.md), and how a Simulation's network
+//! is chosen; running a Simulation is tested in simulation.rs.
 
 mod common;
 

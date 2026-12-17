@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! How a Bus Channel starts (spec section 2), and what the client sends
-//! (ported from tests/test_bus_channel.py; its test vectors are in spec_vectors.rs).
+//! How a Bus Channel starts (spec section 2), and what the client sends (the
+//! spec's test vectors are in spec_vectors.rs).
 
 mod common;
 

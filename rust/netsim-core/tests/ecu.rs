@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The ECU runner's console, on a stand-in ECU (a shell printing lines): each
-//! line is read once, by wait_console() or drain_console() (issue #2; ported
-//! from tests/test_ecu.py).
+//! line is read once, by wait_console() or drain_console() (issue #2).
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};

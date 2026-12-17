@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The Rest of Bus plays the other ECUs: periodic Frames on the host clock
 //! with no drift and no bursts, on-change Frames once at start, then when they
-//! change (ported from tests/test_rest_of_bus.py; next_due's tests are unit
-//! tests in rest_of_bus.rs).
+//! change (next_due's tests are unit tests in rest_of_bus.rs).
 
 mod common;
 

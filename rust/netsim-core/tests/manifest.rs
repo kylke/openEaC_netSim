@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 //! ECU Manifests (spec/ecu-manifest.md): what is read, what is refused.
-//! Ported from tests/test_manifest.py.
 
 mod common;
 

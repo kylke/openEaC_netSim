@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The netsim command, run as a process, against fake ECU sides. Ported
-//! from tests/test_cli.py.
+//! The netsim command, run as a process, against fake ECU sides.
 
 #[path = "../../netsim-core/tests/common/mod.rs"]
 mod common;
