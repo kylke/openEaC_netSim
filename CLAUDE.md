@@ -31,6 +31,6 @@ python3 bench/compare.py check   # the performance gate, on rust/target/release/
 - `spec/ecu-manifest.md` and `spec/simulation-file.md` are ours: change their reader and its tests with them, and a new format version for any change an older reader would misread.
 - Judge an ECU's periods and timeouts in ECU time (`time_us`), never in arrival time.
 - One client per Bus Channel: anything that must see a channel goes through netsim's one connection to it.
-- Linux and WSL 2. Rust crates: exact versions, at least two weeks old, on adr/0004's allowed list (`rust/check_crates.py`). `bench/` is Python 3.11+, standard library only. npm dependencies pinned to exact versions, at least two weeks old when added, installed with `--ignore-scripts`.
+- Linux and WSL 2. Rust crates: exact versions, at least two weeks old (but for a fix of an advisory or a yanked version, listed in `EXCEPTIONS`), on adr/0004's allowed list (`rust/check_crates.py`). `bench/` is Python 3.11+, standard library only. npm dependencies pinned to exact versions, at least two weeks old when added, installed with `--ignore-scripts`.
 - `rust/netsim/tests/expected/` is netsim's exact output, first recorded from the Python netsim it replaced (adr/0004). Re-record it (`NETSIM_UPDATE_EXPECTED=1`) only for a change of output the docs already say, and review the difference.
 - Project files carry an `SPDX-License-Identifier: Apache-2.0` header (not JSON files: no comments).
