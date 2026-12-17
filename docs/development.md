@@ -109,7 +109,7 @@ Actions are pinned to commit hashes, of releases at least two weeks old when the
 
 - `netsim-core` is [the library API](design/library-api.md). It depends on `starlark` (at openEaC's version: `tests/network.rs` checks it), `serde_json` and `regex`; its benchmarks use `criterion`.
 - `netsim` builds the command `netsim`. Its `build.rs` embeds the GUI's front end from `gui/dist/static/` when `npm run build` wrote it there; without it, `netsim gui` serves the page that says how to build it, so `cargo build` never needs Node (build the front end, then `cargo build` again, to embed it). The GUI's server and Workspace live in this binary (`netsim/src/gui/`), never in `netsim-core`.
-- **Adding a crate:** it must be on [ADR 0004](../adr/0004-netsim-is-a-rust-workspace-its-core-is-the-api.md)'s allowed list, pinned with `=x.y.z`, and at least two weeks old. After `cargo update` or a new crate, run `python3 check_crates.py --fix`. It moves every crate in `Cargo.lock` that is younger than two weeks back to its newest compatible version that is old enough. It checks `examples/openeac-blackbox/` too: its lock may hold only crates of `rust/Cargo.lock`, at the same versions.
+- **Adding a crate:** it must be on [ADR 0004](../adr/0004-netsim-is-a-rust-workspace-its-core-is-the-api.md)'s allowed list, pinned with `=x.y.z`, and at least two weeks old. After `cargo update` or a new crate, run `python3 check_crates.py --fix`. It moves every crate in `Cargo.lock` that is younger than two weeks back to its newest compatible version that is old enough. A version that fixes a RustSec advisory or replaces a yanked one may be younger: list it in `EXCEPTIONS`, with the advisory or the yanked version, until it is two weeks old (the check then says to remove it). It checks `examples/openeac-blackbox/` too: its lock may hold only crates of `rust/Cargo.lock`, at the same versions.
 
 ## The GUI's front end
 
@@ -136,7 +136,7 @@ netsim reads three things from openEaC, and openEaC uses netsim:
 
 - Project files start with an `SPDX-License-Identifier: Apache-2.0` line, in a comment. JSON files cannot carry one.
 - Linux and WSL 2.
-- Rust crates: exact versions in `Cargo.lock`, at least two weeks old when added, from the allowed list of [ADR 0004](../adr/0004-netsim-is-a-rust-workspace-its-core-is-the-api.md), checked by `cargo-deny`. npm dependencies are pinned to exact versions, at least two weeks old when added, and installed with `--ignore-scripts`. `bench/` uses Python's standard library only.
+- Rust crates: exact versions in `Cargo.lock`, at least two weeks old when added (but for a fix of an advisory or a yanked version, listed in `check_crates.py`), from the allowed list of [ADR 0004](../adr/0004-netsim-is-a-rust-workspace-its-core-is-the-api.md), checked by `cargo-deny`. npm dependencies are pinned to exact versions, at least two weeks old when added, and installed with `--ignore-scripts`. `bench/` uses Python's standard library only.
 - `spec/ecu-manifest.md` and `spec/simulation-file.md` are netsim's: change a format, its reader and its tests together. Any change that an older reader would misread needs a new format version.
 - Words follow [GLOSSARY.md](../GLOSSARY.md). A new term goes there first.
 - A decision that is hard to reverse, surprising without its context, and the result of a real trade-off gets an ADR in `adr/`.

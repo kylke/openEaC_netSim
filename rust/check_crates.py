@@ -5,7 +5,9 @@
 - every crate a netsim crate depends on directly (on any platform, under its
   own name when renamed) is on the allowed list, and pinned to an exact version
   (`=x.y.z`);
-- every crate version in Cargo.lock was published at least two weeks ago;
+- every crate version in Cargo.lock was published at least two weeks ago,
+  but for those of EXCEPTIONS: a version that fixes a RustSec advisory or
+  replaces a yanked version, before it is two weeks old;
 - the port of openEaC's Black-box Tests (examples/openeac-blackbox/), a
   workspace of its own, follows the same rules, and locks only crates of
   Cargo.lock at the same versions (so the age check covers them).
@@ -34,6 +36,15 @@ ALLOWED_DEV = ALLOWED | {"criterion"}
 BLACKBOX = LOCK.parent.parent / "examples" / "openeac-blackbox"
 API = "https://crates.io/api/v1/crates/{name}/{version}"
 AGENT = "netsim-crate-age-check (adr/0004)"
+# adr/0004's exception to the age rule: (name, version) -> the advisory it
+# fixes, or the yanked version it replaces. Remove an entry once that version
+# is two weeks old: the check then says it is no longer needed.
+EXCEPTIONS = {
+    ("serde_json", "1.0.157"): "RUSTSEC-2026-0649, RUSTSEC-2026-0650, RUSTSEC-2026-0659 in 1.0.154",
+    ("serde", "1.0.230"): "1.0.229 yanked",
+    ("serde_core", "1.0.230"): "1.0.229 yanked",
+    ("serde_derive", "1.0.230"): "1.0.229 yanked",
+}
 
 
 def published(name, version):
@@ -69,18 +80,24 @@ def older_version(name, version, cutoff):
 
 
 def check(days):
-    """The crates of Cargo.lock younger than `days`, as (name, version, published)."""
+    """The crates of Cargo.lock younger than `days`, as (name, version,
+    published), and the EXCEPTIONS that are old enough now, or not locked."""
     with open(LOCK, "rb") as f:
         packages = [p for p in tomllib.load(f)["package"] if p.get("source", "").startswith("registry+")]
     now = datetime.datetime.now(datetime.timezone.utc)
     young = []
+    unneeded = set(EXCEPTIONS) - {(p["name"], p["version"]) for p in packages}
     for i, p in enumerate(packages):
         if i:
             time.sleep(1)
-        when = published(p["name"], p["version"])
-        if (now - when).days < days:
-            young.append((p["name"], p["version"], when))
-    return len(packages), young
+        key = (p["name"], p["version"])
+        when = published(*key)
+        if (now - when).days >= days:
+            if key in EXCEPTIONS:
+                unneeded.add(key)
+        elif key not in EXCEPTIONS:
+            young.append((*key, when))
+    return len(packages), young, sorted(unneeded)
 
 
 def registry_packages(lock):
@@ -128,10 +145,13 @@ def main():
     now = datetime.datetime.now(datetime.timezone.utc)
     cutoff = now - datetime.timedelta(days=args.days)
     for _ in range(5 if args.fix else 1):
-        count, young = check(args.days)
+        count, young, unneeded = check(args.days)
         for name, version, when in young:
             print(f"{name} {version}: published {when:%Y-%m-%d}, {(now - when).days} days ago")
-        print(f"{count} crates, {len(young)} younger than {args.days} days")
+        for name, version in unneeded:
+            print(f"note: EXCEPTIONS: {name} {version} is no longer needed (old enough, or not locked): remove it")
+        excepted = len(EXCEPTIONS) - len(unneeded)
+        print(f"{count} crates, {len(young)} younger than {args.days} days" + (f" ({excepted} more, as exceptions)" if excepted else ""))
         if not young or not args.fix:
             break
         for name, version, _ in young:
