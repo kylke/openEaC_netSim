@@ -16,7 +16,8 @@ ADR 0001 chose Python because the code netsim started from was Python, and it se
 - **The core runs on threads, not async.** Each Bus Channel gets a reader thread, each bus a writer thread that writes in batches, and the Rest of Bus and the watcher get one thread each. They pass messages over `crossbeam-channel`, and front ends are fed through bounded channels, so a slow front end never slows a bus. tokio runs only behind axum, in the binary.
 - **ADR 0003 holds, with its server in Rust.** `netsim gui` keeps the same HTTP API, Server-Sent Events, history, `127.0.0.1` binding, Host and Origin checks, and token. The React front end does not change. The binary embeds the built front end when it exists at build time (Vite writes it to `src/netsim/gui/static/`; a `build.rs` without dependencies embeds it, in place of `include_dir`); release binaries always contain it.
 - **Crate policy**, replacing "no dependency besides `starlark-pyo3`":
-  - Exact versions in `Cargo.lock`, each at least two weeks old when added.
+  - Exact versions in `Cargo.lock`, each at least two weeks old when added: a release taken over by an attacker is usually found and yanked within days.
+  - One exception (amended 2026-12-17): a version that fixes a RustSec advisory, or replaces a yanked version, may be taken before it is two weeks old, since `cargo-deny` refuses the old one and the age check the new one. It is listed in `check_crates.py`'s `EXCEPTIONS`, with the advisory or the yanked version, and named in the pull request; the entry goes once the version is two weeks old.
   - `cargo-deny` in CI, for licenses and advisories.
   - A short allowed list: `starlark`, `serde`, `serde_json`, `crossbeam-channel`, `clap`, `axum`, `tokio`, `futures-core` (the `Stream` trait of the event stream's body, added in step 5), `regex` (for `wait_console`'s patterns), and `criterion` (for development only).
   - Adding a crate to the list is a reviewed change.
