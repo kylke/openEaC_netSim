@@ -95,7 +95,7 @@ Timing depends on the machine, so the baseline records which machine it came fro
 
 ## CI
 
-`.github/workflows/tests.yml` runs on every pull request and every push to `main`, with openEaC checked out next to netsim through a read-only deploy key (secret `OPENEAC_DEPLOY_KEY`, without its Upstream submodules). With the key, the tests that need openEaC must run (`NETSIM_REQUIRE_OPENEAC`). The end-to-end tests do nothing: nothing builds the Door there.
+`.github/workflows/tests.yml` runs on every pull request and every push to `main`, with openEaC checked out next to netsim from its public repository (without its Upstream submodules). The tests that need openEaC must run (`NETSIM_REQUIRE_OPENEAC`). The end-to-end tests do nothing: nothing builds the Door there.
 
 - **gui**: installs the front end's locked dependencies (`npm ci --ignore-scripts`, Node 24), runs its tests, and builds it (type checks first).
 - **rust**: the workspace on its oldest Rust (`rust-version`, 1.95) and on stable. It runs `cargo fmt --check`, clippy with warnings as errors, the tests, and checks that the benchmarks build. It also formats, lints and builds `examples/openeac-blackbox/`. On stable, it builds the front end first (so that netsim embeds it, and `the_built_front_end_is_served` must pass), and runs `compare.py floor`.

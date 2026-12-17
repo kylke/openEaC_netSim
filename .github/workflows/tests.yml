@@ -1,11 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
-# netsim's tests on every pull request and push to main. openEaC (private) is
-# checked out next to netsim with a read-only deploy key (secret
-# OPENEAC_DEPLOY_KEY), as in a local clone: ../openEaC. Without the secret,
-# the tests that need openEaC pass with a note; with it, they must run
-# (NETSIM_REQUIRE_OPENEAC). The end-to-end tests against openEaC's Door ECU
-# do nothing here: nothing builds its firmware. The gui job tests and builds the
-# GUI's front end. The rust job tests the workspace (rust/, adr/0004) on its
+# netsim's tests on every pull request and push to main. openEaC (public) is
+# checked out next to netsim, as in a local clone: ../openEaC. The tests that
+# need it must run (NETSIM_REQUIRE_OPENEAC). The end-to-end tests against
+# openEaC's Door ECU do nothing here: nothing builds its firmware. The gui job
+# tests and builds the GUI's front end. The rust job tests the workspace (rust/, adr/0004) on its
 # oldest Rust and on stable; on stable it embeds the built front end, checks
 # netsim's capacity against a fixed floor, and builds the port of openEaC's
 # Black-box Tests (examples/openeac-blackbox/). The crates job checks the
@@ -58,8 +56,6 @@ jobs:
       fail-fast: false
       matrix:
         rust: ["1.95.0", "stable"]
-    env:
-      HAS_OPENEAC_KEY: ${{ secrets.OPENEAC_DEPLOY_KEY != '' }}
     steps:
       - name: Check out netsim
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -67,11 +63,9 @@ jobs:
           path: netsim
 
       - name: Check out openEaC (main, without its Upstream submodules)
-        if: env.HAS_OPENEAC_KEY == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: kylke/openEaC
-          ssh-key: ${{ secrets.OPENEAC_DEPLOY_KEY }}
           path: openEaC
           persist-credentials: false
 
@@ -107,7 +101,7 @@ jobs:
         working-directory: netsim/rust
         env:
           OPENEAC_DIR: ${{ github.workspace }}/openEaC
-          NETSIM_REQUIRE_OPENEAC: ${{ env.HAS_OPENEAC_KEY == 'true' && '1' || '' }}
+          NETSIM_REQUIRE_OPENEAC: "1"
           NETSIM_REQUIRE_GUI: ${{ matrix.rust == 'stable' && '1' || '' }}
         run: cargo test --locked
 
@@ -127,7 +121,7 @@ jobs:
       # The plan's coarse check on shared runners: at least FLOOR Frames/s flat
       # out (bench/compare.py), half of what a developer's machine does.
       - name: Capacity floor
-        if: env.HAS_OPENEAC_KEY == 'true' && matrix.rust == 'stable'
+        if: matrix.rust == 'stable'
         working-directory: netsim
         env:
           OPENEAC_DIR: ${{ github.workspace }}/openEaC
