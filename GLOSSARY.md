@@ -64,7 +64,11 @@ _Avoid_: far end, peer
 
 **ECU time**:
 The ECU's own clock, carried by each Frame it sends (`time_us`); the only time in which its periods and timeouts are judged.
-_Avoid_: timestamp, arrival time, host time
+_Avoid_: timestamp, arrival time
+
+**Host time**:
+The host's monotonic clock, in which netsim schedules the Rest of Bus and stamps what it sends; it says nothing of an ECU's timing.
+_Avoid_: real time, bus time
 
 **ECU under test**:
 An ECU that an ECU Application plays on its Bus Channels, and that the Bus Side therefore leaves out of the Rest of Bus; a Simulation may have several.

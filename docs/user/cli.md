@@ -47,7 +47,7 @@ Runs a Simulation: it starts (or attaches to) each ECU under test, plays every o
 - An ECU under test that ends while others run falls silent, as on a real bus where it died: the Rest of Bus does not take it over.
 - A bus where no ECU under test runs is not played: a note says so.
 - An ECU under test that stops reading (paused in a debugger) delays only itself: once 1000 Frames wait for it, later ones to it are dropped, with a note, until it reads again; then a note says how many were dropped, and for how long (`netsim: door: Bus Channel Body: reading again: 1234 Frames dropped over 3.2 s`). The Trace still lists them: it shows what was sent on the bus.
-- netsim runs in real time. On a host too slow for all its ECUs, the Rest of Bus falls behind and skips the periodic sends it missed rather than sending them in a burst: `netsim: Rest of Bus: behind real time: periodic sends are skipped`, then, after a second without one, `netsim: Rest of Bus: on time again: 37 sends skipped, at most 180 ms late`.
+- netsim judges no timing. On a host too slow for all its ECUs, the Rest of Bus skips the periodic sends it missed rather than sending them in a burst, without a note: judge an ECU's periods in its ECU time, and its real timing on hardware.
 
 `--save FILE` also writes the Simulation as a [Simulation file](../../spec/simulation-file.md), once its manifests and network have been checked, before it starts. `netsim run` runs it again.
 

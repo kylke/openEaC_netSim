@@ -2,12 +2,11 @@
 //! The Rest of Bus (`docs/design/rest-of-bus.md`): the ECUs of a network
 //! other than those under test, sending their Frames as the network says. The
 //! protocol gives the Bus Side no bus time, so periods run on the host clock,
-//! and a host that falls behind skips sends: it counts them, and how late it is.
+//! and a host that falls more than a period behind skips the sends it missed.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::io;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -57,16 +56,6 @@ pub fn next_due(due: Instant, period: Duration, now: Instant) -> Instant {
     }
 }
 
-/// How many sends `next_due` skips after a send due at `due` made at `now`:
-/// those due one period after `due` until `now`, included.
-pub fn skipped_sends(due: Instant, period: Duration, now: Instant) -> u64 {
-    if due + period > now || period.is_zero() {
-        0
-    } else {
-        ((now - due).as_nanos() / period.as_nanos()) as u64
-    }
-}
-
 /// A Signal the Rest of Bus does not send.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnknownSignal(pub String);
@@ -96,10 +85,6 @@ struct Inner {
     stop: Mutex<bool>,
     stopped: Condvar,
     error: Mutex<Option<String>>,
-    /// Periodic sends skipped since it started.
-    skipped: AtomicU64,
-    /// The worst lateness of a periodic send since `take_lateness`, in µs.
-    late_us: AtomicU64,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -153,11 +138,6 @@ impl Inner {
                 let now = Instant::now();
                 if now >= *due {
                     self.send(*k)?;
-                    self.late_us.fetch_max((now - *due).as_micros() as u64, Ordering::Relaxed);
-                    let skipped = skipped_sends(*due, *period, now);
-                    if skipped > 0 {
-                        self.skipped.fetch_add(skipped, Ordering::Relaxed);
-                    }
                     *due = next_due(*due, *period, now);
                 }
             }
@@ -235,8 +215,6 @@ impl RestOfBus {
                 stop: Mutex::new(false),
                 stopped: Condvar::new(),
                 error: Mutex::new(None),
-                skipped: AtomicU64::new(0),
-                late_us: AtomicU64::new(0),
             }),
             thread: Mutex::new(None),
         }
@@ -263,19 +241,6 @@ impl RestOfBus {
     pub fn values(&self) -> HashMap<String, i128> {
         let values = lock(&self.inner.values);
         self.inner.slot_of.iter().map(|(name, &j)| (name.clone(), values[j])).collect()
-    }
-
-    /// The periodic sends skipped since it started: when the host fell more
-    /// than a period behind, the sends it missed are skipped, not sent as a
-    /// burst.
-    pub fn skipped(&self) -> u64 {
-        self.inner.skipped.load(Ordering::Relaxed)
-    }
-
-    /// How late its most late periodic send was (sent after it was due, on
-    /// the host clock), since the last call; zero when none was sent since.
-    pub fn take_lateness(&self) -> Duration {
-        Duration::from_micros(self.inner.late_us.swap(0, Ordering::Relaxed))
     }
 
     /// What stopped the sending (a write error), if anything.
@@ -356,16 +321,5 @@ mod tests {
         let t0 = Instant::now();
         let ms = Duration::from_millis;
         assert_eq!(next_due(t0 + ms(1000), ms(50), t0 + ms(1300)), t0 + ms(1350));
-    }
-
-    #[test]
-    fn skipped_sends_are_those_next_due_skips() {
-        let t0 = Instant::now();
-        let ms = Duration::from_millis;
-        assert_eq!(skipped_sends(t0 + ms(1000), ms(50), t0 + ms(1001)), 0);
-        assert_eq!(skipped_sends(t0 + ms(1000), ms(50), t0 + ms(1049)), 0);
-        // due at 1.0 s, sent at 1.3 s: those due at 1.05, 1.10 ... 1.30 s are skipped
-        assert_eq!(skipped_sends(t0 + ms(1000), ms(50), t0 + ms(1300)), 6);
-        assert_eq!(skipped_sends(t0 + ms(1000), ms(50), t0 + ms(1050)), 1);
     }
 }

@@ -40,10 +40,8 @@ pub const EXIT_GRACE: Duration = Duration::from_millis(500);
 pub const WATCH_PERIOD: Duration = Duration::from_millis(50);
 /// The most Frames a writer puts in one write.
 const WRITE_BATCH: usize = 64;
-/// How often the Simulation emits its `Timing` and the drop counts that changed.
-pub const TIMING_PERIOD: Duration = Duration::from_secs(1);
-/// How long the Rest of Bus must skip no send to be on time again.
-pub const ON_TIME_AGAIN: Duration = Duration::from_secs(1);
+/// How often the Simulation emits the drop counts that changed.
+pub const DROP_COUNT_PERIOD: Duration = Duration::from_secs(1);
 
 /// The state of a Simulation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -151,15 +149,6 @@ pub struct EcuInfo {
     pub dropped: Vec<(String, u64)>,
 }
 
-/// How the Rest of Bus keeps up with the host clock.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Timing {
-    /// The most late a periodic send was, over the last second.
-    pub late: Duration,
-    /// The periodic sends skipped since the Simulation started.
-    pub skipped: u64,
-}
-
 /// A Simulation, as `info()` shows it.
 #[derive(Debug, Clone)]
 pub struct SimulationInfo {
@@ -169,8 +158,6 @@ pub struct SimulationInfo {
     pub buses: Vec<String>,
     pub rest_of_bus: bool,
     pub ecus: Vec<EcuInfo>,
-    /// While the Rest of Bus runs, after its first second.
-    pub timing: Option<Timing>,
 }
 
 /// What a Simulation tells its subscribers.
@@ -189,8 +176,6 @@ pub enum Event {
     Note { application: Option<String>, text: String },
     /// The subscriber fell behind: this many events were lost before the next.
     Lagged(u64),
-    /// Every second while the Rest of Bus runs.
-    Timing(Timing),
 }
 
 /// A subscriber's end: its events, until it unsubscribes or the Simulation is dropped.
@@ -487,8 +472,6 @@ struct Inner {
     routers: Vec<Arc<Router>>,
     state: Mutex<SimState>,
     rest: Mutex<Option<RestOfBus>>,
-    /// The Rest of Bus's, while it runs.
-    timing: Mutex<Option<Timing>>,
     trace_start: Mutex<Instant>,
     /// Replaced, not changed, when one comes or goes: an event only clones the Arc.
     subscribers: Mutex<Arc<Vec<Subscriber>>>,
@@ -812,9 +795,8 @@ impl Inner {
     // Watching
 
     fn watch(&self) {
-        let mut behind = Behind::default();
         let mut reported: Vec<u64> = vec![0; self.ecus.len()];
-        let mut next_report = Instant::now() + TIMING_PERIOD;
+        let mut next_report = Instant::now() + DROP_COUNT_PERIOD;
         loop {
             for i in 0..self.ecus.len() {
                 if self.ecus[i].state() == EcuState::Running {
@@ -822,22 +804,8 @@ impl Inner {
                 }
             }
             let now = Instant::now();
-            let rest = lock(&self.rest).as_ref().map(|r| (r.take_lateness(), r.skipped()));
-            if let Some((late, skipped)) = rest {
-                if let Some(text) = behind.tick(now, late, skipped) {
-                    self.note(None, &text);
-                }
-            }
             if now >= next_report {
-                next_report = now + TIMING_PERIOD;
-                if let Some((_, skipped)) = rest {
-                    let timing = Timing {
-                        late: behind.late_over_last_second(),
-                        skipped,
-                    };
-                    *lock(&self.timing) = Some(timing);
-                    self.emit(Event::Timing(timing));
-                }
+                next_report = now + DROP_COUNT_PERIOD;
                 for (i, last) in reported.iter_mut().enumerate() {
                     let dropped = self.ecus[i].dropped_total();
                     if dropped != *last {
@@ -863,10 +831,6 @@ impl Inner {
                     .0
             };
             if *stop {
-                drop(stop);
-                if let Some(text) = behind.stopped() {
-                    self.note(None, &text);
-                }
                 return;
             }
         }
@@ -923,67 +887,6 @@ impl Inner {
     }
 }
 
-/// Whether the Rest of Bus keeps up with the host clock, as the watcher sees
-/// it every WATCH_PERIOD: an episode starts at the first send skipped, and
-/// ends after ON_TIME_AGAIN without one; a note says each.
-#[derive(Default)]
-struct Behind {
-    /// The worst lateness of each of the last watcher passes (a second's worth).
-    window: VecDeque<Duration>,
-    skipped: u64,
-    last_skip: Option<Instant>,
-    /// When it started, the sends skipped before it, and its worst lateness.
-    episode: Option<(u64, Duration)>,
-}
-
-impl Behind {
-    fn tick(&mut self, now: Instant, late: Duration, skipped: u64) -> Option<String> {
-        let passes = (TIMING_PERIOD.as_millis() / WATCH_PERIOD.as_millis()).max(1) as usize;
-        if self.window.len() == passes {
-            self.window.pop_front();
-        }
-        self.window.push_back(late);
-        let mut note = None;
-        if skipped > self.skipped {
-            self.last_skip = Some(now);
-            if self.episode.is_none() {
-                self.episode = Some((self.skipped, late));
-                note = Some("Rest of Bus: behind real time: periodic sends are skipped".to_string());
-            }
-        }
-        self.skipped = skipped;
-        if let Some((_, worst)) = &mut self.episode {
-            *worst = (*worst).max(late);
-        }
-        if self.last_skip.is_some_and(|t| now.duration_since(t) >= ON_TIME_AGAIN) {
-            if let Some(lost) = self.end() {
-                note = Some(format!("Rest of Bus: on time again: {lost}"));
-            }
-        }
-        note
-    }
-
-    fn late_over_last_second(&self) -> Duration {
-        self.window.iter().copied().max().unwrap_or_default()
-    }
-
-    /// The Simulation stops: an episode running ends with a note.
-    fn stopped(&mut self) -> Option<String> {
-        self.end()
-            .map(|lost| format!("Rest of Bus: stopped while behind real time: {lost}"))
-    }
-
-    fn end(&mut self) -> Option<String> {
-        let (before, worst) = self.episode.take()?;
-        self.last_skip = None;
-        Some(format!(
-            "{} sends skipped, at most {} ms late",
-            self.skipped - before,
-            worst.as_millis()
-        ))
-    }
-}
-
 /// Runs its ECUs under test and the Rest of Bus, and tells its subscribers
 /// what happens. Stopped when dropped.
 pub struct Simulation {
@@ -1024,7 +927,6 @@ impl Simulation {
             connect_timeout,
             state: Mutex::new(SimState::Stopped),
             rest: Mutex::new(None),
-            timing: Mutex::new(None),
             trace_start: Mutex::new(Instant::now()),
             subscribers: Mutex::new(Arc::new(Vec::new())),
             next_id: AtomicU64::new(1),
@@ -1082,7 +984,6 @@ impl Simulation {
             buses: n.buses().iter().map(|b| b.name.clone()).collect(),
             rest_of_bus: self.inner.rest_of_bus,
             ecus: self.ecus(),
-            timing: *lock(&self.inner.timing),
         }
     }
 
@@ -1122,7 +1023,6 @@ impl Simulation {
         sim.set_ended(false);
         sim.set_state(SimState::Starting);
         *lock(&sim.trace_start) = Instant::now(); // host time of the Trace: from the Simulation's start
-        *lock(&sim.timing) = None;
         for i in 0..sim.ecus.len() {
             for n in &sim.ecus[i].dropped {
                 n.store(0, Ordering::Relaxed);
@@ -1213,7 +1113,6 @@ impl Simulation {
         if let Some(watcher) = lock(&sim.watcher).take() {
             let _ = watcher.join();
         }
-        *lock(&sim.timing) = None;
         for (i, e) in sim.ecus.iter().enumerate() {
             let (state, played) = {
                 let mut run = lock(&e.run);
@@ -1236,58 +1135,5 @@ impl Simulation {
 impl Drop for Simulation {
     fn drop(&mut self) {
         self.stop();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_rest_of_bus_is_behind_from_its_first_skip_until_a_second_without_one() {
-        let t0 = Instant::now();
-        let ms = Duration::from_millis;
-        let mut behind = Behind::default();
-        assert_eq!(behind.tick(t0, ms(1), 0), None);
-        assert_eq!(
-            behind.tick(t0 + ms(50), ms(300), 6).as_deref(),
-            Some("Rest of Bus: behind real time: periodic sends are skipped")
-        );
-        assert_eq!(behind.tick(t0 + ms(100), ms(120), 8), None); // still behind: no second note
-        assert_eq!(behind.tick(t0 + ms(1050), ms(2), 8), None); // 0.95 s without a skip
-        assert_eq!(
-            behind.tick(t0 + ms(1100), ms(2), 8).as_deref(),
-            Some("Rest of Bus: on time again: 8 sends skipped, at most 300 ms late")
-        );
-        assert_eq!(behind.late_over_last_second(), ms(300)); // the window holds the 300 ms pass
-        assert_eq!(behind.stopped(), None);
-    }
-
-    #[test]
-    fn stopping_while_behind_says_what_was_skipped() {
-        let t0 = Instant::now();
-        let ms = Duration::from_millis;
-        let mut behind = Behind::default();
-        behind.tick(t0, ms(1), 3); // skipped before: 3
-        behind.tick(t0 + ms(1100), ms(1), 3); // on time again
-        behind.tick(t0 + ms(1150), ms(80), 5);
-        assert_eq!(
-            behind.stopped().as_deref(),
-            Some("Rest of Bus: stopped while behind real time: 2 sends skipped, at most 80 ms late")
-        );
-    }
-
-    #[test]
-    fn the_lateness_figure_is_the_worst_of_the_last_second() {
-        let t0 = Instant::now();
-        let ms = Duration::from_millis;
-        let mut behind = Behind::default();
-        behind.tick(t0, ms(90), 0);
-        for i in 1..20 {
-            behind.tick(t0 + ms(50 * i), ms(1), 0);
-        }
-        assert_eq!(behind.late_over_last_second(), ms(90));
-        behind.tick(t0 + ms(1000), ms(1), 0); // 90 ms was over a second ago
-        assert_eq!(behind.late_over_last_second(), ms(1));
     }
 }

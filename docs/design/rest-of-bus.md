@@ -19,14 +19,14 @@ Neither the command line nor the GUI calls `set()` yet: from them, every Frame c
 On its own thread, once started:
 
 1. Each **on-change** Frame is sent once, at once, with its initial values.
-2. Each **periodic** and **mixed** Frame is sent at once, then every `period_ms`, on the host's monotonic clock. The protocol gives the bus side no bus time, so the host clock is all there is.
+2. Each **periodic** and **mixed** Frame is sent at once, then every `period_ms`, in host time. The protocol gives the bus side no bus time, so host time is all there is.
 3. An **on-change** or **mixed** Frame is also sent when `set()` changes the value of one of its Signals (on the caller's thread). Setting a Signal to the value it has sends nothing.
 
 ### The schedule of a periodic Frame
 
 After sending a Frame that was due at `due`, its next time is `due + period`: periods do not drift with the time sending takes. But when the host fell more than a period behind (`due + period` is already past), its next time is `now + period`: the missed sends are **skipped**, never sent as a burst.
 
-It counts the sends it skipped (`skipped()`, since it started) and how late each periodic send went out (`now - due`); `take_lateness()` gives the most late since its last call. A Simulation turns them into notes and `timing` events ([Keeping up with real time](simulation.md#keeping-up-with-real-time)).
+Neither the skipped sends nor how late a send went out are counted or reported: host time says nothing of an ECU's timing ([ADR 0005](../../adr/0005-netsim-judges-no-timing.md)).
 
 The thread sleeps until the earliest next time, and wakes at once when stopped.
 
