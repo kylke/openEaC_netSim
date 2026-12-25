@@ -240,3 +240,74 @@ fn a_writer_leaves_out_only_the_network_and_its_value() {
     assert_eq!(saved["network"], json!({"file": "body.star"}));
     assert_eq!(SimulationSetup::load(&path).unwrap(), setup);
 }
+
+/// spec/simulation-file.md, Outside connections: what every kind has is read,
+/// what only its kind knows is kept for it, and all of it is saved again.
+#[test]
+fn connections_round_trip_with_their_kinds_settings() {
+    let tmp = TempDir::new();
+    let connections = json!([
+        {"kind": "silkit", "buses": [{"bus": "Body", "name": "CAN1"}, {"bus": "Chassis"}], "ecus": ["Bcm"], "registry": "silkit://localhost:8500"},
+        {"kind": "other", "buses": [{"bus": "Rear"}]},
+    ]);
+    let file = json!({
+        "format": "netsim-simulation/1",
+        "ecus": [{"manifest": "door.ecu.json", "attach": false}],
+        "connections": connections,
+        "rest_of_bus": true,
+    });
+    let path = tmp.write("door.sim.json", &file.to_string());
+    let setup = SimulationSetup::load(&path).unwrap();
+    let c = &setup.connections[0];
+    assert_eq!((c.kind.as_str(), c.ecus.as_slice()), ("silkit", ["Bcm".to_string()].as_slice()));
+    assert_eq!(
+        c.buses.iter().map(|b| (b.bus.as_str(), b.outside_name())).collect::<Vec<_>>(),
+        [("Body", "CAN1"), ("Chassis", "Chassis")]
+    );
+    assert_eq!(c.settings.get("registry"), Some(&json!("silkit://localhost:8500")));
+    let again = tmp.join("again.sim.json");
+    setup.save(&again).unwrap();
+    let text = std::fs::read_to_string(&again).unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), file);
+    let at = |key: &str| text.find(key).unwrap_or_else(|| panic!("{key} in {text}"));
+    assert!(at("\"ecus\"") < at("\"connections\"") && at("\"connections\"") < at("\"rest_of_bus\""));
+    assert!(at("\"kind\"") < at("\"buses\"") && at("\"bus\"") < at("\"name\"") && at("\"buses\"") < at("\"registry\""));
+    assert_eq!(SimulationSetup::load(&again).unwrap(), setup);
+}
+
+#[test]
+fn refused_connections() {
+    let cases = [
+        (json!({}), "connections must be a list"),
+        (json!([1]), "connections[0] must be an object with a kind"),
+        (
+            json!([{"buses": [{"bus": "Body"}]}]),
+            "connections[0] must be an object with a kind",
+        ),
+        (json!([{"kind": "x"}]), "connections[0].buses must be a non-empty list"),
+        (json!([{"kind": "x", "buses": []}]), "connections[0].buses must be a non-empty list"),
+        (
+            json!([{"kind": "x", "buses": ["Body"]}]),
+            "connections[0].buses[0] must be an object with a bus",
+        ),
+        (
+            json!([{"kind": "x", "buses": [{"bus": "Body", "nme": "a"}]}]),
+            "connections[0]: unknown buses[0] key 'nme'",
+        ),
+        (
+            json!([{"kind": "x", "buses": [{"bus": "Body", "name": ""}]}]),
+            "connections[0].buses[0].name must be a non-empty string",
+        ),
+        (
+            json!([{"kind": "x", "buses": [{"bus": "Body"}], "ecus": ["Bcm", 1]}]),
+            "connections[0].ecus must be a list of ECU names",
+        ),
+    ];
+    for (connections, message) in cases {
+        let tmp = TempDir::new();
+        let data = json!({"format": "netsim-simulation/1", "ecus": [{"manifest": "a"}], "connections": connections});
+        let path = tmp.write("bad.sim.json", &data.to_string());
+        let error = SimulationSetup::load(&path).unwrap_err().to_string();
+        assert!(error.contains(message), "{data}: {error}");
+    }
+}

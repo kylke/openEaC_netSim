@@ -4,9 +4,11 @@
 
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde_json::Value as Json;
 
+use crate::connection::{ConnectionKind, SetupConnection, SharedBus};
 use crate::manifest::{self, read_object, unknown_keys, EcuManifest, ManifestError};
 use crate::network::{self, Network, NetworkError};
 use crate::paths::{abspath, normpath, relpath, share_only_the_root};
@@ -17,7 +19,7 @@ mod run;
 pub use run::{EcuInfo, EcuState, Event, Failure, FramesSentBy, SimState, Simulation, SimulationInfo, Subscription};
 
 pub const FORMAT: &str = "netsim-simulation/1";
-const KEYS: [&str; 4] = ["format", "network", "ecus", "rest_of_bus"];
+const KEYS: [&str; 5] = ["format", "network", "ecus", "connections", "rest_of_bus"];
 
 /// What stops a Simulation from being made. Its `Display` is the Python
 /// netsim's message.
@@ -73,6 +75,7 @@ pub struct SimulationSetup {
     pub network_file: Option<PathBuf>,
     pub network_value: Option<String>,
     pub rest_of_bus: bool,
+    pub connections: Vec<SetupConnection>,
 }
 
 /// What a Simulation is made of, read and checked against each other.
@@ -82,6 +85,7 @@ pub struct CheckedSetup {
     /// With whether each is attached to, in the setup's order.
     pub ecus: Vec<(EcuManifest, bool)>,
     pub rest_of_bus: bool,
+    pub connections: Vec<SetupConnection>,
 }
 
 impl SimulationSetup {
@@ -91,6 +95,7 @@ impl SimulationSetup {
             network_file: None,
             network_value: None,
             rest_of_bus: true,
+            connections: Vec::new(),
         }
     }
 
@@ -154,6 +159,15 @@ impl SimulationSetup {
                 attach,
             });
         }
+        let connections = match data.get("connections") {
+            None => Vec::new(),
+            Some(Json::Array(c)) => c
+                .iter()
+                .enumerate()
+                .map(|(i, c)| read_connection(c).map_err(|text| fail(format!("connections[{i}]{text}"))))
+                .collect::<Result<_, _>>()?,
+            Some(_) => return Err(fail("connections must be a list".into())),
+        };
         let rest_of_bus = match data.get("rest_of_bus") {
             None => true,
             Some(Json::Bool(b)) => *b,
@@ -164,6 +178,7 @@ impl SimulationSetup {
             network_file,
             network_value,
             rest_of_bus,
+            connections,
         })
     }
 
@@ -198,15 +213,45 @@ impl SimulationSetup {
             })
             .collect();
         out.push(("ecus", Json::Array(ecus)));
+        if !self.connections.is_empty() {
+            let connections = self.connections.iter().map(connection_json).collect();
+            out.push(("connections", Json::Array(connections)));
+        }
         out.push(("rest_of_bus", Json::from(self.rest_of_bus)));
         std::fs::write(path, python_json(&out) + "\n")
     }
 
     /// Loads the manifests and the network, checks them against each other,
-    /// and makes the Simulation (stopped).
+    /// and makes the Simulation (stopped). It has no outside connections:
+    /// [`create_with`](Self::create_with) makes one that does.
     pub fn create(&self, connect_timeout: std::time::Duration) -> Result<Simulation, SimulationError> {
+        self.create_with(connect_timeout, &[])
+    }
+
+    /// As `create`, with the kinds of outside connections it may use.
+    pub fn create_with(
+        &self,
+        connect_timeout: std::time::Duration,
+        kinds: &[Arc<dyn ConnectionKind>],
+    ) -> Result<Simulation, SimulationError> {
         let checked = self.check()?;
-        Ok(Simulation::new(checked.network, checked.ecus, checked.rest_of_bus, connect_timeout))
+        let mut connections = Vec::new();
+        for (i, c) in checked.connections.into_iter().enumerate() {
+            let fail = |text: String| SimulationError::Setup(format!("connections[{i}]: {text}"));
+            let kind = kinds
+                .iter()
+                .find(|k| k.name() == c.kind)
+                .ok_or_else(|| fail(format!("this netsim has no outside connection of kind `{}`", c.kind)))?;
+            kind.check(&c).map_err(fail)?;
+            connections.push((kind.clone(), c));
+        }
+        Ok(Simulation::with_connections(
+            checked.network,
+            checked.ecus,
+            checked.rest_of_bus,
+            connect_timeout,
+            connections,
+        ))
     }
 
     /// Loads the manifests and the network and checks them against each other.
@@ -278,12 +323,131 @@ impl SimulationSetup {
         for m in &manifests {
             m.check(&network)?;
         }
+        let under_test: Vec<&str> = manifests.iter().map(|m| m.ecu.as_str()).collect();
+        check_connections(&self.connections, &network, &under_test).map_err(SimulationError::Setup)?;
         Ok(CheckedSetup {
             network,
             ecus: manifests.into_iter().zip(&self.ecus).map(|(m, e)| (m, e.attach)).collect(),
             rest_of_bus: self.rest_of_bus,
+            connections: self.connections.clone(),
         })
     }
+}
+
+/// One of a Simulation file's `connections`. An error starts with what follows
+/// `connections[i]` in its message.
+fn read_connection(c: &Json) -> Result<SetupConnection, String> {
+    let text = |v: Option<&Json>| v.and_then(Json::as_str).filter(|s| !s.is_empty()).map(str::to_string);
+    let Json::Object(c) = c else {
+        return Err(" must be an object with a kind".into());
+    };
+    let kind = text(c.get("kind")).ok_or(" must be an object with a kind")?;
+    let mut buses = Vec::new();
+    match c.get("buses") {
+        Some(Json::Array(list)) if !list.is_empty() => {
+            for (j, b) in list.iter().enumerate() {
+                let (Some(bus), Json::Object(b)) = (text(b.get("bus")), b) else {
+                    return Err(format!(".buses[{j}] must be an object with a bus"));
+                };
+                if let Some(text) = unknown_keys(b, &["bus", "name"], &format!("buses[{j}] ")) {
+                    return Err(format!(": {text}"));
+                }
+                let name = text(b.get("name"));
+                if b.contains_key("name") && name.is_none() {
+                    return Err(format!(".buses[{j}].name must be a non-empty string"));
+                }
+                buses.push(SharedBus { bus, name });
+            }
+        }
+        _ => return Err(".buses must be a non-empty list".into()),
+    }
+    let ecus = match c.get("ecus") {
+        None => Vec::new(),
+        Some(Json::Array(list)) => list
+            .iter()
+            .map(|e| text(Some(e)))
+            .collect::<Option<Vec<_>>>()
+            .ok_or(".ecus must be a list of ECU names")?,
+        Some(_) => return Err(".ecus must be a list of ECU names".into()),
+    };
+    let common = ["kind", "buses", "ecus"];
+    let settings = c.iter().filter(|(k, _)| !common.contains(&k.as_str()));
+    Ok(SetupConnection {
+        kind,
+        buses,
+        ecus,
+        settings: settings.map(|(k, v)| (k.clone(), v.clone())).collect(),
+    })
+}
+
+fn connection_json(c: &SetupConnection) -> Json {
+    let buses = c.buses.iter().map(|b| {
+        let mut m = serde_json::Map::new();
+        m.insert("bus".into(), Json::from(b.bus.clone()));
+        if let Some(name) = &b.name {
+            m.insert("name".into(), Json::from(name.clone()));
+        }
+        Json::Object(m)
+    });
+    let mut m = c.settings.clone();
+    m.insert("kind".into(), Json::from(c.kind.clone()));
+    m.insert("buses".into(), buses.collect());
+    if !c.ecus.is_empty() {
+        m.insert("ecus".into(), Json::from(c.ecus.clone()));
+    }
+    Json::Object(m)
+}
+
+/// Checks the outside connections against the network, the ECUs under test
+/// and each other.
+fn check_connections(connections: &[SetupConnection], network: &Network, under_test: &[&str]) -> Result<(), String> {
+    let (mut shared, mut outside): (Vec<&str>, Vec<&str>) = (Vec::new(), Vec::new());
+    for (i, c) in connections.iter().enumerate() {
+        let fail = |text: String| Err(format!("connections[{i}]: {text}"));
+        if c.buses.is_empty() {
+            return fail("it shares no bus".into());
+        }
+        let mut names: Vec<&str> = Vec::new();
+        for b in &c.buses {
+            if network.bus(&b.bus).is_none() {
+                let has: Vec<&str> = network.buses().iter().map(|b| b.name.as_str()).collect();
+                return fail(format!(
+                    "bus `{}` is not in network {} (it has {})",
+                    b.bus,
+                    network.name,
+                    has.join(", ")
+                ));
+            }
+            // Twice, its Frames would come back in from outside.
+            if shared.contains(&b.bus.as_str()) {
+                return fail(format!("bus `{}` is shared twice", b.bus));
+            }
+            // Under one name outside, the two buses would be one.
+            if names.contains(&b.outside_name()) {
+                return fail(format!("two buses are shared under the name `{}`", b.outside_name()));
+            }
+            shared.push(&b.bus);
+            names.push(b.outside_name());
+        }
+        for ecu in &c.ecus {
+            if network.ecu(ecu).is_none() {
+                let has: Vec<&str> = network.ecus().iter().map(|e| e.name.as_str()).collect();
+                return fail(format!(
+                    "ECU `{ecu}` is not in network {} (it has {})",
+                    network.name,
+                    has.join(", ")
+                ));
+            }
+            if under_test.contains(&ecu.as_str()) {
+                return fail(format!("ECU `{ecu}` is under test: it cannot be played outside too"));
+            }
+            if outside.contains(&ecu.as_str()) {
+                return fail(format!("ECU `{ecu}` is played outside twice"));
+            }
+            outside.push(ecu);
+        }
+    }
+    Ok(())
 }
 
 /// An object as Python's `json.dump(data, f, indent=2)` writes it, in this
@@ -323,7 +487,7 @@ fn python_json(items: &[(&str, Json)]) -> String {
     }
     /// The order the Python netsim inserts the keys of the objects it saves.
     fn ordered_keys(m: &serde_json::Map<String, Json>) -> Vec<&str> {
-        let order = ["file", "value", "manifest", "attach"];
+        let order = ["file", "value", "manifest", "attach", "kind", "bus", "name", "buses", "ecus"];
         let mut keys: Vec<&str> = m.keys().map(String::as_str).collect();
         keys.sort_by_key(|k| order.iter().position(|o| o == k).unwrap_or(order.len()));
         keys

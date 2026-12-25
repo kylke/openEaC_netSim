@@ -1,5 +1,5 @@
 ---
-status: accepted; amends 0004 (a third crate, `libloading` on the allowed list); not built yet
+status: accepted; amends 0004 (a third crate, `libloading` on the allowed list); the core is built, SIL Kit is not yet
 ---
 
 # Outside tools join a Simulation's buses through outside connections, SIL Kit first

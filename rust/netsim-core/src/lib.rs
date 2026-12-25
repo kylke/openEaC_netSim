@@ -10,11 +10,13 @@
 //! - [`manifest`]: ECU Manifests; [`simulation`]: Simulation files.
 //! - [`paths`]: paths as the Python netsim handles them.
 //!
+//! - [`connection`]: outside connections, which share a Simulation's buses (adr/0006).
 //! - [`ecu`]: running an ECU Application; [`rest_of_bus`]: playing the other ECUs.
 //! - [`simulation`]: the Simulation, every front end's one core; [`trace`]: its entries.
 
 pub mod channel;
 pub mod codec;
+pub mod connection;
 pub mod ecu;
 mod eval;
 pub mod manifest;

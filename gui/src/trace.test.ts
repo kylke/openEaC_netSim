@@ -66,9 +66,11 @@ describe("filters", () => {
     const rx = entry();
     const tx = entry({ dir: "tx", ecu: null, name: "BcmCommand", id: 0x200 });
     const bad = entry({ problem: "unknown", name: null });
-    const all = [rx, tx, bad];
+    const ext = entry({ dir: "ext", ecu: null, time_us: null });
+    const all = [rx, tx, ext, bad];
     expect(filtered(all, NO_FILTER)).toBe(all); // no copy without a filter
     expect(filtered(all, { ...NO_FILTER, dir: "tx" })).toEqual([tx]);
+    expect(filtered(all, { ...NO_FILTER, dir: "ext" })).toEqual([ext]);
     expect(filtered(all, { ...NO_FILTER, problemsOnly: true })).toEqual([bad]);
   });
 });
@@ -79,9 +81,10 @@ describe("cells", () => {
     expect(idText(entry({ id: 0x1abcdef, extended: true }))).toBe("0x01abcdef");
   });
 
-  it("times: ECU time for rx, host time for tx", () => {
+  it("times: ECU time for rx, host time for tx and ext", () => {
     expect(timeText(entry())).toEqual({ clock: "ecu", text: "0.100000" });
     expect(timeText(entry({ dir: "tx", time_us: null, host_us: 50000 }))).toEqual({ clock: "host", text: "0.050000" });
+    expect(timeText(entry({ dir: "ext", time_us: null, host_us: 60000 }))).toEqual({ clock: "host", text: "0.060000" });
     expect(timeText(entry({ time_us: null, host_us: 7000 }))).toEqual({ clock: "host", text: "0.007000" }); // never called ECU time
   });
 

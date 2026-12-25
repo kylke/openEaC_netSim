@@ -13,6 +13,7 @@ What a Simulation is made of is a **setup**, which a Simulation file saves ([spe
 | ECUs under test | An ordered list. Each is the absolute path of its ECU Manifest, and `attach` (connect to the ECU already running instead of starting it; default false). |
 | network file, value | The network to play. None: the network the ECU Manifests name. |
 | Rest of Bus | Whether netsim plays the other ECUs (default true). False only traces. |
+| outside connections | A list (default empty). Each has a kind, the buses it shares (each with its name outside), the ECUs played outside, and the settings of its kind ([Outside connections](#outside-connections)). |
 
 The command line makes a setup from its options (`rest-of-bus` with the Rest of Bus, `trace` without it, `run` from a file). The GUI edits one ([The GUI server](gui-server.md#the-workspace)).
 
@@ -26,6 +27,8 @@ Making a Simulation reads and checks everything, in this order, and stops at the
 4. The network loads ([Networks and Signals](networks.md)). A missing file, or a Starlark error, is reported with the file.
 5. No ECU and no ECU Application is under test twice ("ECU `Door` is under test twice").
 6. Each manifest's ECU is in the network, and so is each of its buses (naming what the network has).
+7. Each outside connection shares at least one bus; its buses and ECUs are in the network; no bus is shared twice, and no two buses of a connection have the same name outside; no ECU is played outside twice, or both outside and under test. Errors start with `connections[<i>]: `.
+8. netsim has each connection's kind, and that kind accepts its settings. (`check()`, which the GUI uses to show a setup's problems, stops before this one.)
 
 The new Simulation is `stopped`. An ECU under test whose manifest has no command is always attached to.
 
@@ -55,6 +58,8 @@ With the state, an ECU under test reports:
 
 ## Starting
 
+First, each outside connection is opened, in the setup's order. If one cannot be, a note says why, those already open are closed, no ECU is started, the Simulation is `stopped` again, and `start()` fails.
+
 `start()` returns once every ECU under test has been started, attached to, or has failed. Each one is handled **in the setup's order**, one after the other:
 
 ### An ECU started from its command
@@ -80,8 +85,8 @@ Once its channels work, it is attached to the router of each of its buses, its `
 
 After all ECUs under test, when the setup plays the Rest of Bus:
 
-- A bus is **played** only when at least one ECU under test runs on it. For each other bus, note "bus Chassis has no ECU under test running: its Frames are not played".
-- The Rest of Bus plays every ECU of the network except those under test **that run**. So an ECU under test that could not start is played like any other ECU, on the played buses. When one of its buses is played, its `frames_sent_by` becomes `rest_of_bus`, with the note "not running: the Rest of Bus plays ECU Door".
+- A bus is **played** only when at least one ECU under test runs on it, or an outside connection shares it. For each other bus, note "bus Chassis has no ECU under test running: its Frames are not played".
+- The Rest of Bus plays every ECU of the network except those under test **that run** and those played outside. So an ECU under test that could not start is played like any other ECU, on the played buses. When one of its buses is played, its `frames_sent_by` becomes `rest_of_bus`, with the note "not running: the Rest of Bus plays ECU Door".
 - The Rest of Bus starts: [The Rest of Bus](rest-of-bus.md).
 
 Then the watcher starts, and the Simulation is `running`.
@@ -90,13 +95,25 @@ A `stop()` (or `abort()`) during `start()` makes it give up: no further ECU is s
 
 ## The router of each bus
 
-Each bus of the network has a router. It holds one **writer** per ECU under test running on that bus. A writer sends to its ECU on a thread of its own, from a queue of at most **1000** Frames:
+Each bus of the network has a router. It holds one **writer** per ECU under test running on that bus, and one for the outside connection that shares it. A writer sends to its ECU on a thread of its own, from a queue of at most **1000** Frames:
 
-- **A Frame an ECU under test sends** (on the channel's reader thread) goes to the writers of the **other** ECUs under test on that bus, then into the Trace as `rx`, with the sending ECU.
-- **A Frame of the Rest of Bus** goes to the writers of **every** ECU under test on its bus, and once into the Trace as `tx`. It is sent only when at least one ECU under test is on that bus. The router's send never blocks and never raises.
+- **A Frame an ECU under test sends** (on the channel's reader thread) goes to the **other** writers of that bus, then into the Trace as `rx`, with the sending ECU.
+- **A Frame of the Rest of Bus** goes to **every** writer of its bus, and once into the Trace as `tx`. It is sent only when the bus has a writer. The router's send never blocks and never raises.
 - **When a queue is full**, later Frames for that ECU are dropped and counted (its info's `dropped`), with one note: "door: Bus Channel Body: not reading: Frames to it are dropped". Once its queue has emptied again: "door: Bus Channel Body: reading again: 1234 Frames dropped over 3.2 s" (the Frames dropped since the first note, and the time since it). When it stops or ends before: "door: Bus Channel Body: stopped while not reading: …", the same count and time. An ECU that stops reading (paused in a debugger), or that a busy host lets fall behind, thus delays only itself; the Trace still lists every Frame sent on the bus ([Lost Frames](#lost-frames)).
 - A write error ends that writer quietly: the watcher reports the ECU's end.
 - A writer writes all the Frames waiting for it (at most 64) in one go: under load, fewer system calls and wake-ups, with the same order and the same Frames.
+
+## Outside connections
+
+An outside connection shares some buses of the Simulation with programs or hardware outside it ([ADR 0006](../../adr/0006-outside-tools-join-buses-through-outside-connections.md)). The core knows only what every **kind** of connection does: open, send a Frame, receive one, tell a note, close. Each kind is a crate of its own, and the front end gives the Simulation those it has. This netsim has none yet.
+
+- **To the outside:** everything on a shared bus, from the ECUs under test and the Rest of Bus, through its writer. As for an ECU under test, up to 1000 Frames wait for it, and later ones are dropped, with the notes "silkit: bus Body: not reading: Frames to it are dropped" and "… reading again: …". When a Frame cannot be sent, the first time is noted ("silkit: bus Body: cannot send: …").
+- **From the outside:** a Frame goes to every ECU under test on its bus, then into the Trace as `ext`. It is never sent back outside. One that contradicts the network is delivered all the same, and [flagged in the Trace](trace.md#problems).
+- **What a Bus Channel cannot carry** is dropped: a CAN FD frame (or any with more than 8 bytes), a remote frame, an id out of range. The first of each on a bus is noted ("silkit: bus Body: dropped a CAN FD frame, which a Bus Channel cannot carry (later ones are only counted)"), and their number when the connection closes ("silkit: bus Body: 12 dropped: a CAN FD frame, …").
+- **ECUs played outside** are never played by the Rest of Bus. When their tool is missing or stops, they are silent.
+- When it opens, notes say what it shares: "silkit: sharing bus Body as CAN1", "silkit: played outside: Bcm".
+
+Outside connections do not keep a Simulation running: it ends with its last ECU under test, as without them.
 
 ## Lost Frames
 
@@ -105,6 +122,7 @@ The Rest of Bus and the routers follow the host time, and every ECU under test r
 | Where | What is lost | What says it |
 |---|---|---|
 | netsim → an ECU under test that does not read | Frames to it, once 1000 wait ([The router of each bus](#the-router-of-each-bus)) | its notes, and `dropped` in its info |
+| netsim → an outside connection that does not take them | Frames to it, once 1000 wait | its notes |
 | an ECU under test → netsim | when netsim does not read fast enough, the ECU's own queue fills and its `Can_Write` returns `CAN_BUSY` ([Flow control](../../spec/bus-channel.md#7-flow-control)): inside the ECU | nothing: netsim does not see it |
 
 netsim judges no timing, neither the Rest of Bus's nor an ECU under test's ([ADR 0005](../../adr/0005-netsim-judges-no-timing.md)). A Rest of Bus that falls more than a period behind skips the sends it missed ([The Rest of Bus](rest-of-bus.md#the-schedule-of-a-periodic-frame)), and says nothing of it.
@@ -129,7 +147,8 @@ The Simulation has **ended** once no ECU under test runs any more (each is stopp
 1. The Simulation is `stopping`.
 2. The Rest of Bus stops, then the watcher.
 3. Each ECU under test `starting` or `running` is released and becomes `stopped`, reason "stopped". Each that was played by the Rest of Bus has its `frames_sent_by` cleared (and an `ecu` event says so).
-4. The Simulation is `stopped`, and it has ended.
+4. The outside connections are closed.
+5. The Simulation is `stopped`, and it has ended.
 
 Stopping a started ECU sends its command `SIGTERM`, then `SIGKILL` if it has not exited after 10 s, then removes the files at its channels' socket paths. `stop()` on a stopped Simulation does nothing. `abort()` takes no lock and emits nothing, so it is safe in a signal handler; `stop()` must follow it.
 
@@ -141,7 +160,7 @@ A subscriber (`subscribe(capacity)`, then `unsubscribe(id)`) gets each event thr
 |---|---|---|
 | `simulation` | `state` | The Simulation changes state. |
 | `ecu` | the ECU under test's info (below) | One changes state, or who sends its Frames changes; and at most once a second while Frames dropped to it are counted. |
-| `trace` | `entry`: a [Trace entry](trace.md) | Each Frame: `rx` from an ECU under test, `tx` from the Rest of Bus. |
+| `trace` | `entry`: a [Trace entry](trace.md) | Each Frame: `rx` from an ECU under test, `tx` from the Rest of Bus, `ext` from outside. |
 | `console` | `application`, `line` | Each line of a started ECU under test's console. |
 | `note` | `application` (or `null`), `text` | What a person running it should know. The text starts with `<application>: ` when it is about one ECU under test. |
 | `lagged` | `count` | This subscriber lost `count` events: it fell behind. Only that subscriber gets it. |
@@ -161,7 +180,7 @@ The Trace's host clock starts when `start()` is called: `host_us` of every entry
 | connect timeout | 30 s (option) | How long to wait for each socket to accept. |
 | start wait | 1 s | How long an attached channel may stay silent at start; then how long its hello request may wait. |
 | hello wait (started ECU) | 5 s per channel | How long a started ECU's hello may take. |
-| writer queue | 1000 Frames | Frames kept for an ECU under test that does not read. |
+| writer queue | 1000 Frames | Frames kept for an ECU under test, or an outside connection, that does not read. |
 | watcher period | 50 ms | How often ended ECUs are looked at. |
 | drop count period | 1 s | How often `ecu` events for changed drop counts go out. |
 | exit grace | 0.5 s | How long a closed channel waits for its command to exit, to report `exited`. |
