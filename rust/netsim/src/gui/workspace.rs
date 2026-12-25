@@ -14,7 +14,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use netsim_core::connection::ConnectionKind;
+use netsim_core::connection::{ConnectionKind, SetupConnection};
 use netsim_core::manifest;
 use netsim_core::network::{Conversion, Network};
 use netsim_core::paths::{abspath, strerror};
@@ -338,6 +338,7 @@ impl Workspace {
                 "network": {"file": path(&setup.network_file), "value": setup.network_value},
                 "rest_of_bus": setup.rest_of_bus,
                 "ecus": ecus,
+                "connections": setup.connections.iter().map(connection_json).collect::<Vec<_>>(),
             },
             "problem": state.preview.as_ref().err(),
             "network": network,
@@ -541,6 +542,15 @@ impl Workspace {
             let _ = runner.join();
         }
     }
+}
+
+/// An outside connection, as the browser shows it (it cannot edit one).
+fn connection_json(c: &SetupConnection) -> Value {
+    json!({
+        "kind": c.kind,
+        "buses": c.buses.iter().map(|b| json!({"bus": b.bus, "name": b.outside_name()})).collect::<Vec<_>>(),
+        "ecus": c.ecus,
+    })
 }
 
 /// A network, as the browser shows it.

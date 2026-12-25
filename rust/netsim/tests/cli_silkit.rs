@@ -70,6 +70,28 @@ fn the_options_are_saved_and_a_missing_library_stops_the_run() {
     failed_to_load(&run);
 }
 
+/// --manifest may be left out when a bus is shared; the network must then be given.
+#[test]
+fn no_ecu_under_test() {
+    let Some(openeac) = needs_openeac() else { return };
+    let run = |options: &[&str]| {
+        let mut netsim = Command::new(env!("CARGO_BIN_EXE_netsim"));
+        netsim.args(["rest-of-bus", "--silkit-library", "/nowhere/libSilKit.so"]);
+        let o = netsim.args(options).output().unwrap();
+        (o.status.code(), String::from_utf8_lossy(&o.stderr).into_owned())
+    };
+    let door = door_star(&openeac);
+    let (status, err) = run(&["--silkit-bus", "Body", "--network", door.to_str().unwrap()]);
+    assert_eq!(status, Some(1), "{err}"); // as far as the library
+    assert!(err.contains("cannot load the SIL Kit library"), "{err}");
+    let (status, err) = run(&["--silkit-bus", "Body"]);
+    assert_eq!(status, Some(2), "{err}");
+    assert!(err.contains("no network"), "{err}");
+    let (status, err) = run(&["--network", door.to_str().unwrap()]);
+    assert_eq!(status, Some(2), "{err}");
+    assert!(err.contains("--manifest"), "{err}");
+}
+
 #[test]
 fn usage_errors() {
     let Some(openeac) = needs_openeac() else { return };

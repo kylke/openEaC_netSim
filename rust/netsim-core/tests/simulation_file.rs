@@ -275,6 +275,26 @@ fn connections_round_trip_with_their_kinds_settings() {
     assert_eq!(SimulationSetup::load(&again).unwrap(), setup);
 }
 
+/// Without an ECU under test: `ecus` may then be empty or left out, and a
+/// writer writes it.
+#[test]
+fn a_file_with_connections_needs_no_ecu() {
+    let tmp = TempDir::new();
+    let connections = json!([{"kind": "silkit", "buses": [{"bus": "Body"}]}]);
+    let without = json!({"format": "netsim-simulation/1", "connections": connections});
+    let empty = json!({"format": "netsim-simulation/1", "ecus": [], "connections": connections});
+    let setup = SimulationSetup::load(&tmp.write("a.sim.json", &without.to_string())).unwrap();
+    assert!(setup.ecus.is_empty());
+    assert_eq!(SimulationSetup::load(&tmp.write("b.sim.json", &empty.to_string())).unwrap(), setup);
+    let path = tmp.join("c.sim.json");
+    setup.save(&path).unwrap();
+    let saved: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(saved["ecus"], json!([]));
+    let bad = json!({"format": "netsim-simulation/1", "ecus": {}, "connections": connections});
+    let error = SimulationSetup::load(&tmp.write("d.sim.json", &bad.to_string())).unwrap_err();
+    assert!(error.to_string().contains("ecus must be a non-empty list"), "{error}");
+}
+
 #[test]
 fn refused_connections() {
     let cases = [

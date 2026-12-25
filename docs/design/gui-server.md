@@ -35,7 +35,7 @@ The setup can only change while no Simulation runs ("stop the Simulation first")
 
 ### Running
 
-- **start**: refused while a Simulation runs ("the Simulation is already running"), or when the setup has a problem (that problem). Otherwise it makes a new Simulation from the setup, clears the history, emits a `reset`, and runs the Simulation on a thread of its own, then returns at once. That thread starts the Simulation, waits until it ends (no ECU under test runs any more) or is asked to stop, then stops it, and emits a `state`.
+- **start**: refused while a Simulation runs ("the Simulation is already running"), or when the setup has a problem (that problem). Otherwise it makes a new Simulation from the setup, clears the history, emits a `reset`, and runs the Simulation on a thread of its own, then returns at once. That thread starts the Simulation, waits until it ends (none of its ECUs under test, if it has some, runs any more) or is asked to stop, then stops it, and emits a `state`.
 - **stop**: asks that thread to stop and aborts a `start()` in progress; returns at once. Nothing happens when no Simulation runs.
 - The Workspace is **running** from start until its Simulation has stopped.
 - **close** (when `netsim gui` exits): stop, then wait for that thread.
@@ -50,7 +50,8 @@ The setup can only change while no Simulation runs ("stop the Simulation first")
            "rest_of_bus": bool,
            "ecus": [{"index", "manifest", "attach",
                      "application", "ecu", "buses", "command": [args] | null,   (when the manifest loads)
-                     "problem": text | null}]},
+                     "problem": text | null}],
+           "connections": [{"kind", "buses": [{"bus", "name"}], "ecus"}]},    name: the bus's name outside
  "problem": text | null,
  "network": {"name", "contributors", "buses", "ecus",
              "frames": [{"bus", "id", "name", "sender", "length"}],   sorted by bus, then id

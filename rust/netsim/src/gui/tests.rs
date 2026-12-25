@@ -434,7 +434,10 @@ fn adding_an_ecu_under_test_shows_its_network() {
     let manifest = door_manifest(&tmp, &openeac, "door.sock");
     let state = gui.ok("GET", "/api/state", None);
     assert_eq!(state["setup"]["ecus"], json!([]));
-    assert_eq!(state["problem"], "a Simulation needs at least one ECU under test");
+    assert_eq!(
+        state["problem"],
+        "a Simulation needs at least one ECU under test, or an outside connection"
+    );
     let state = gui.ok("POST", "/api/ecus", Some(json!({"manifest": manifest})));
     let ecu = &state["setup"]["ecus"][0];
     assert_eq!(
@@ -595,6 +598,31 @@ fn a_reconnecting_browser_gets_only_what_it_missed() {
     side.send(&frame_bytes(0x120, &[0; 8], 99));
     let again = gui.events(seen);
     again.wait(|s| s.traces().iter().map(|e| e["entry"]["time_us"].clone()).collect::<Vec<_>>() == [json!(99)]);
+}
+
+/// The page shows the outside connections of a file, and saving keeps them. A
+/// Simulation may have nothing else (adr/0006).
+#[test]
+fn a_file_with_only_an_outside_connection_opens_and_is_saved_whole() {
+    let Some(openeac) = needs_openeac() else { return };
+    let (gui, tmp) = (Gui::new(), TempDir::new());
+    let file = json!({
+        "format": "netsim-simulation/1",
+        "network": {"file": body_star(&openeac)},
+        "connections": [{"kind": "silkit", "buses": [{"bus": "Body", "name": "CAN1"}], "ecus": ["Bcm"], "name": "lab"}],
+    });
+    let path = tmp.write("shared.sim.json", &file.to_string());
+    let state = gui.ok("POST", "/api/open", Some(json!({"path": path})));
+    assert_eq!(state["problem"], json!(null));
+    assert_eq!(
+        state["setup"]["connections"],
+        json!([{"kind": "silkit", "buses": [{"bus": "Body", "name": "CAN1"}], "ecus": ["Bcm"]}])
+    );
+    let again = tmp.join("again.sim.json");
+    gui.ok("POST", "/api/save", Some(json!({"path": again})));
+    let saved: Value = serde_json::from_str(&std::fs::read_to_string(&again).unwrap()).unwrap();
+    assert_eq!(saved["connections"], file["connections"]);
+    assert_eq!(saved["ecus"], json!([]));
 }
 
 #[test]
