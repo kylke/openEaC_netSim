@@ -1,5 +1,5 @@
 ---
-status: accepted; amends 0004 (a third crate, `libloading` on the allowed list); the core is built, SIL Kit is not yet
+status: accepted; amends 0004 (a third crate, `libloading` on the allowed list)
 ---
 
 # Outside tools join a Simulation's buses through outside connections, SIL Kit first
@@ -12,7 +12,7 @@ A Simulation's buses are closed: only ECUs under test and the Rest of Bus are on
 - **The core knows outside connections, not SIL Kit.** An **outside connection** is a small interface of `netsim-core`: it receives Frames, sends Frames and reports problems. SIL Kit is its first kind, in a crate of its own, so `netsim-core`, which openEaC's Black-box Tests build, holds no SIL Kit code. A real CAN bus would be another kind.
 - **The SIL Kit library is loaded only when a Simulation uses it**, from a SIL Kit the user installed. netsim calls its C API, whose binary interface SIL Kit promises to keep, and not its experimental functions. Release binaries neither contain nor need it. This adds `libloading` to ADR 0004's allowed list. The user starts SIL Kit's registry.
 - **The user says what is shared.** Only the buses listed are shared, each under its own name unless another is given. The ECUs that outside tools play are listed too, and the Rest of Bus leaves them out. If their tool is missing or stops, they stay silent, as an ECU under test that ends does. netsim does not wait for them at the start.
-- **It is set up in the Simulation file and on the command line.** The Simulation file gets a list of connections, each with a `kind`. The GUI shows outside Frames and keeps the connections of a file it saves, but does not edit them yet.
+- **It is set up in the Simulation file and on the command line.** The Simulation file gets a list of connections, each with a `kind`. The library's path is only an option: it is a matter of the machine, and a Simulation file is shared. The GUI shows outside Frames and keeps the connections of a file it saves, but does not edit them yet.
 - **Outside Frames are Frames on the bus like any other.** They go to every ECU under test on it, and into the Trace with a third direction, `ext`: they have host time only, and no sender, since SIL Kit does not say which program sent a Frame. One that contradicts the network (an unknown id, a wrong length, a Frame of an ECU not played outside) is delivered and flagged. One that a Bus Channel cannot carry (CAN FD, a remote frame) is dropped, with a note and a count.
 - **A missing library or registry stops the Simulation from starting.** After that, tools may join and leave: netsim notes it, and the Simulation runs on.
 - **Host time first.** netsim does not take part in SIL Kit's virtual time for now: nothing can step the emulators yet. Whether it will is open (#36, after the prototype #35), and would need ADR 0005 to be looked at again.

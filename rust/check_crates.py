@@ -31,7 +31,7 @@ from pathlib import Path
 
 LOCK = Path(__file__).resolve().parent / "Cargo.lock"
 # adr/0004's allowed list; criterion only for benchmarks.
-ALLOWED = {"starlark", "serde", "serde_json", "crossbeam-channel", "clap", "axum", "tokio", "futures-core", "regex"}
+ALLOWED = {"starlark", "serde", "serde_json", "crossbeam-channel", "clap", "axum", "tokio", "futures-core", "regex", "libloading"}
 ALLOWED_DEV = ALLOWED | {"criterion"}
 BLACKBOX = LOCK.parent.parent / "examples" / "openeac-blackbox"
 API = "https://crates.io/api/v1/crates/{name}/{version}"

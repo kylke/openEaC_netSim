@@ -105,7 +105,7 @@ Each bus of the network has a router. It holds one **writer** per ECU under test
 
 ## Outside connections
 
-An outside connection shares some buses of the Simulation with programs or hardware outside it ([ADR 0006](../../adr/0006-outside-tools-join-buses-through-outside-connections.md)). The core knows only what every **kind** of connection does: open, send a Frame, receive one, tell a note, close. Each kind is a crate of its own, and the front end gives the Simulation those it has. This netsim has none yet.
+An outside connection shares some buses of the Simulation with programs or hardware outside it ([ADR 0006](../../adr/0006-outside-tools-join-buses-through-outside-connections.md)). The core knows only what every **kind** of connection does: open, send a Frame, receive one, tell a note, close. Each kind is a crate of its own, and the front end gives the Simulation those it has: `silkit`, which [The SIL Kit connection](sil-kit.md) describes.
 
 - **To the outside:** everything on a shared bus, from the ECUs under test and the Rest of Bus, through its writer. As for an ECU under test, up to 1000 Frames wait for it, and later ones are dropped, with the notes "silkit: bus Body: not reading: Frames to it are dropped" and "… reading again: …". When a Frame cannot be sent, the first time is noted ("silkit: bus Body: cannot send: …").
 - **From the outside:** a Frame goes to every ECU under test on its bus, then into the Trace as `ext`. It is never sent back outside. One that contradicts the network is delivered all the same, and [flagged in the Trace](trace.md#problems).

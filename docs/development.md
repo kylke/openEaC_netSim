@@ -5,7 +5,7 @@
 ## The repository
 
 ```
-rust/               netsim (adr/0004): a Cargo workspace; netsim-core/ is the library, netsim/ the netsim command and its GUI server
+rust/               netsim (adr/0004): a Cargo workspace; netsim-core/ is the library, netsim-silkit/ its connection to SIL Kit, netsim/ the netsim command and its GUI server
 gui/                the GUI's front end: React + TypeScript + Vite (dist/static/: its build, embedded in netsim)
 bench/              load scenarios and the performance gate (Python's standard library only)
 spec/               file formats and protocols: bus-channel.md (openEaC's copy), ecu-manifest.md, simulation-file.md
@@ -45,6 +45,7 @@ Clone openEaC next to this repository (`../openEaC`) to run the tests that need 
 | `netsim-core/tests/ecu.rs` | The ECU runner's console (`wait_console`, `drain_console`), on a stand-in process. |
 | `netsim-core/tests/simulation.rs`, `simulation_ends.rs` | The Simulation: routers, ECU states, events, falling behind; how it and its ECUs end. |
 | `netsim-core/tests/connections.rs` | Outside connections, with a fake kind: both directions, ECUs played outside, what is flagged or dropped, opening and closing. |
+| `netsim-silkit/tests/silkit.rs` | The `silkit` connection against the real SIL Kit: an outside tool in C (`tests/peer/peer.c`, written against SIL Kit's headers), its registry, and what goes wrong. |
 | `netsim/tests/cli.rs` | The `netsim` command, run as a process against fake ECU sides. |
 | `netsim/tests/outputs.rs` | What `netsim` prints, whole: `show`, the Trace of edge cases, error messages (below). |
 | `netsim/src/gui/tests.rs` | The GUI's server through HTTP: who may call, editing, running, events, history. |
@@ -64,6 +65,7 @@ Clone openEaC next to this repository (`../openEaC`) to run the tests that need 
 |---|---|---|
 | openEaC (its `network.star`, example networks, spec, `generator/Cargo.lock`) | `OPENEAC_DIR`; by default `../..` when this is openEaC's `tools/netsim` submodule, otherwise `../openEaC` | those tests pass with a note on stderr (Rust has no skip), unless `NETSIM_REQUIRE_OPENEAC=1`, which makes a missing openEaC an error |
 | the Door ECU, built in openEaC (`testbed/build/mps2-an386/apps/door/`), podman, and openEaC's dev container image | openEaC's `tools/dev` | the end-to-end tests do nothing; they never build the image (it is large) |
+| SIL Kit (its library, registry and headers) and a C compiler (`cc`) | `NETSIM_SILKIT_DIR`: the `SilKit/` folder of an unpacked [release](https://github.com/vectorgrp/sil-kit/releases) | those tests pass with a note, unless `NETSIM_REQUIRE_SILKIT=1` |
 | the built front end (`gui/dist/static/`) | | its test does nothing, unless `NETSIM_REQUIRE_GUI=1` |
 
 ## Performance
@@ -99,7 +101,7 @@ Timing depends on the machine, so the baseline records which machine it came fro
 `.github/workflows/tests.yml` runs on every pull request and every push to `main`, with openEaC checked out next to netsim from its public repository (without its Upstream submodules). The tests that need openEaC must run (`NETSIM_REQUIRE_OPENEAC`). The end-to-end tests do nothing: nothing builds the Door there.
 
 - **gui**: installs the front end's locked dependencies (`npm ci --ignore-scripts`, Node 24), runs its tests, and builds it (type checks first).
-- **rust**: the workspace on its oldest Rust (`rust-version`, 1.95) and on stable. It runs `cargo fmt --check`, clippy with warnings as errors, the tests, and checks that the benchmarks build. It also formats, lints and builds `examples/openeac-blackbox/`. On stable, it builds the front end first (so that netsim embeds it, and `the_built_front_end_is_served` must pass), and runs `compare.py floor`.
+- **rust**: the workspace on its oldest Rust (`rust-version`, 1.95) and on stable. It runs `cargo fmt --check`, clippy with warnings as errors, the tests (those of `netsim-silkit` against SIL Kit 5.0.9, downloaded and checked against its checksum), and checks that the benchmarks build. It also formats, lints and builds `examples/openeac-blackbox/`. On stable, it builds the front end first (so that netsim embeds it, and `the_built_front_end_is_served` must pass), and runs `compare.py floor`.
 - **crates**: the crate policy: `cargo-deny` (licenses, advisories, sources, `rust/deny.toml`) and `rust/check_crates.py` (the allowed list, exact versions, ages).
 
 `.github/workflows/release.yml` builds `netsim` for Linux x86_64 and aarch64 (cross-compiled, then run under QEMU's user mode), the front end embedded, on pull requests that change it. For a tag `vX.Y.Z` that matches the workspace's version, it publishes them as a GitHub release.
@@ -109,6 +111,7 @@ Actions are pinned to commit hashes, of releases at least two weeks old when the
 ## The Rust workspace
 
 - `netsim-core` is [the library API](design/library-api.md). It depends on `starlark` (at openEaC's version: `tests/network.rs` checks it), `serde_json` and `regex`; its benchmarks use `criterion`.
+- `netsim-silkit` is the `silkit` kind of outside connection ([The SIL Kit connection](design/sil-kit.md)). It never links SIL Kit: `src/api.rs` declares what it calls and finds it in the user's library. A function added there is declared as SIL Kit's `silkit/capi/*.h` does, and is not an experimental one.
 - `netsim` builds the command `netsim`. Its `build.rs` embeds the GUI's front end from `gui/dist/static/` when `npm run build` wrote it there; without it, `netsim gui` serves the page that says how to build it, so `cargo build` never needs Node (build the front end, then `cargo build` again, to embed it). The GUI's server and Workspace live in this binary (`netsim/src/gui/`), never in `netsim-core`.
 - **Adding a crate:** it must be on [ADR 0004](../adr/0004-netsim-is-a-rust-workspace-its-core-is-the-api.md)'s allowed list, pinned with `=x.y.z`, and at least two weeks old. After `cargo update` or a new crate, run `python3 check_crates.py --fix`. It moves every crate in `Cargo.lock` that is younger than two weeks back to its newest compatible version that is old enough. A version that fixes a RustSec advisory or replaces a yanked one may be younger: list it in `EXCEPTIONS`, with the advisory or the yanked version, until it is two weeks old (the check then says to remove it). It checks `examples/openeac-blackbox/` too: its lock may hold only crates of `rust/Cargo.lock`, at the same versions.
 

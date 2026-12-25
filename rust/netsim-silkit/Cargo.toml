@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: Apache-2.0
+[package]
+name = "netsim-silkit"
+description = "The Network Simulator's outside connection to SIL Kit (adr/0006)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+netsim-core = { path = "../netsim-core" }
+# Loads the user's libSilKit.so when a Simulation uses it: netsim never links it.
+libloading = "=0.9.1"
+
+[dev-dependencies]
+serde_json = "=1.0.157"

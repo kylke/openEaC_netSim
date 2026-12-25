@@ -46,6 +46,13 @@ Each object of `connections` shares some buses of the network with programs or h
 | `ecus` | list of strings | no | The ECUs of the network played outside. The Rest of Bus leaves them out, even when nothing outside plays them. |
 | any other | | | A setting of its kind, which its kind checks. |
 
+The settings of kind `silkit` (SIL Kit, `docs/design/sil-kit.md`):
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `registry` | non-empty string | no | The URI of SIL Kit's registry (default `silkit://localhost:8500`). |
+| `name` | non-empty string | no | The name netsim joins under (default `netsim`), which no other program on that registry may have. |
+
 A bus is shared by one connection at most, and a connection gives each of its buses a different name outside. An ECU is played outside once at most, and not while it is under test.
 
 ## Writing
