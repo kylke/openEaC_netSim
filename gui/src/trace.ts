@@ -46,7 +46,7 @@ export class TraceStore {
 
 export interface Filter {
   text: string; // Frame name, id (0x120 or 120), Signal name, ECU, problem; words must all match
-  dir: "all" | "rx" | "tx";
+  dir: "all" | "rx" | "tx" | "ext";
   problemsOnly: boolean;
 }
 
@@ -115,7 +115,7 @@ export function formatG(value: number, precision: number): string {
   return sign + whole + (fraction ? "." + fraction : "");
 }
 
-/** ECU time for rx (the one to judge its periods in), host time for tx and
+/** ECU time for rx (the one to judge its periods in), host time for tx, ext and
  * for an rx Frame without ECU time: labelled as such. */
 export function timeText(e: Entry): { clock: "ecu" | "host"; text: string } {
   const ecu = e.dir === "rx" && e.time_us !== null;

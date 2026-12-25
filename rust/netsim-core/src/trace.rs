@@ -2,7 +2,7 @@
 //! The Trace (`docs/design/trace.md`): each Frame seen on a Bus Channel,
 //! decoded into its Signals. Frames an ECU under test sends ("rx") carry their
 //! ECU time (time_us); Frames sent to it ("tx") carry none, so they show the
-//! host time since the Trace started.
+//! host time since the Trace started. So do Frames from outside tools ("ext").
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -20,6 +20,8 @@ pub enum Dir {
     Rx,
     /// The Rest of Bus.
     Tx,
+    /// An outside connection: which program sent it is not known.
+    Ext,
 }
 
 impl Dir {
@@ -27,6 +29,7 @@ impl Dir {
         match self {
             Dir::Rx => "rx",
             Dir::Tx => "tx",
+            Dir::Ext => "ext",
         }
     }
 }
@@ -64,6 +67,27 @@ impl Entry {
     /// The entry of a Frame. `ecu`: for rx, the ECU under test that sent it;
     /// a network sender other than it is a problem.
     pub fn new(network: &Arc<Network>, dir: Dir, bus: Arc<str>, frame: Frame, ecu: Option<Arc<str>>, start: Instant) -> Entry {
+        let ecu = if dir == Dir::Rx { ecu } else { None };
+        let sender = ecu.clone();
+        Entry::judged(network, dir, bus, frame, ecu, start, |s| sender.as_ref().is_none_or(|e| s == &**e))
+    }
+
+    /// The entry of a Frame from an outside connection. `ecus`: those played
+    /// outside; any other network sender is a problem.
+    pub fn outside(network: &Arc<Network>, bus: Arc<str>, frame: Frame, ecus: &[String], start: Instant) -> Entry {
+        Entry::judged(network, Dir::Ext, bus, frame, None, start, |s| ecus.iter().any(|e| e == s))
+    }
+
+    /// `may_send`: whether that ECU of the network may have sent it.
+    fn judged(
+        network: &Arc<Network>,
+        dir: Dir,
+        bus: Arc<str>,
+        frame: Frame,
+        ecu: Option<Arc<str>>,
+        start: Instant,
+        may_send: impl Fn(&str) -> bool,
+    ) -> Entry {
         let index = if frame.extended {
             None
         } else {
@@ -78,16 +102,12 @@ impl Entry {
                 if frame.data().len() != f.length as usize {
                     problem = Some(format!("length {}, expected {}", frame.data().len(), f.length));
                 }
-                if dir == Dir::Rx {
-                    if let Some(ecu) = &ecu {
-                        if f.sender != **ecu {
-                            let sent = format!("sent by {} in the network", f.sender);
-                            problem = Some(match problem {
-                                Some(p) => format!("{p}; {sent}"),
-                                None => sent,
-                            });
-                        }
-                    }
+                if !may_send(&f.sender) {
+                    let sent = format!("sent by {} in the network", f.sender);
+                    problem = Some(match problem {
+                        Some(p) => format!("{p}; {sent}"),
+                        None => sent,
+                    });
                 }
                 raws = f.pdu.signals.iter().map(|s| decode_signal(s, frame.data())).collect();
             }
@@ -95,7 +115,7 @@ impl Entry {
         Entry {
             dir,
             bus,
-            ecu: if dir == Dir::Rx { ecu } else { None },
+            ecu,
             host_us: micros(start, frame.host_time),
             frame,
             network_frame: index,
@@ -119,7 +139,7 @@ impl Entry {
     pub fn text(&self) -> String {
         let mut line = match self.dir {
             Dir::Rx => format!("ecu {:>10} us", self.frame.time_us),
-            Dir::Tx => format!("host {:>9} us", self.host_us),
+            Dir::Tx | Dir::Ext => format!("host {:>9} us", self.host_us),
         };
         let id = if self.frame.extended {
             format!("0x{:08x}", self.frame.can_id)

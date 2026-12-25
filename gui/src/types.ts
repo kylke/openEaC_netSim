@@ -2,7 +2,7 @@
 // What netsim's GUI server sends (rust/netsim/src/gui/workspace.rs; docs/design/simulation.md#events).
 
 export interface Entry {
-  dir: "rx" | "tx";
+  dir: "rx" | "tx" | "ext";
   bus: string;
   ecu: string | null; // the ECU under test that sent an rx Frame
   id: number;

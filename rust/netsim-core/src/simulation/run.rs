@@ -7,9 +7,10 @@
 //! goes to every ECU under test on its bus, and once to the Trace. Each ECU
 //! under test on a bus has a writer thread of its own, which writes what
 //! waits for it in one go, so that an ECU that stops reading delays only
-//! itself.
+//! itself. An outside connection (adr/0006) has a writer on each bus it shares
+//! too, and what it receives is routed as what an ECU under test sends.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -20,6 +21,7 @@ use std::time::{Duration, Instant};
 
 use super::SimulationError;
 use crate::channel::{BusChannel, ConnectOptions, Frame, Start, MAX_LENGTH};
+use crate::connection::{ConnectionEvents, ConnectionKind, OutsideConnection, OutsideFrame, SetupConnection};
 use crate::ecu::{Ecu, EcuError};
 use crate::manifest::EcuManifest;
 use crate::network::Network;
@@ -267,6 +269,25 @@ impl EcuUnderTest {
 
 type WriteItem = (u32, [u8; MAX_LENGTH], u8, bool);
 
+/// An outside connection of the Simulation.
+struct Connection {
+    kind: Arc<dyn ConnectionKind>,
+    setup: SetupConnection,
+    /// While the Simulation runs.
+    open: Mutex<Option<Arc<dyn OutsideConnection>>>,
+    /// What arrived and no Bus Channel can carry: (bus, what) -> how many.
+    refused: Mutex<BTreeMap<(String, &'static str), u64>>,
+}
+
+/// Who a writer sends to, and where a Frame came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Node {
+    /// An ECU under test, by its index.
+    Ecu(usize),
+    /// An outside connection, by its index.
+    Outside(usize),
+}
+
 /// What an ECU under test that does not read on a bus lost: counted always,
 /// and per episode (from the first Frame dropped until its queue empties).
 struct Drops {
@@ -287,19 +308,38 @@ impl Drops {
     }
 }
 
-/// Sends to one ECU under test, on a thread of its own: up to WRITE_QUEUE
+/// Sends a batch; an error ends the writer.
+type SendBatch = Box<dyn FnMut(&[WriteItem]) -> io::Result<()> + Send>;
+
+/// Sends to one node of a bus, on a thread of its own: up to WRITE_QUEUE
 /// Frames wait for it, later ones are dropped and counted, and notes say so.
 struct Writer {
     sender: SyncSender<WriteItem>,
     drops: Arc<Drops>,
     closed: Arc<AtomicBool>,
+    label: Label,
+}
+
+/// How a writer's notes begin.
+#[derive(Clone)]
+struct Label {
     sim: Weak<Inner>,
-    ecu: usize,
-    bus: Arc<str>,
+    /// The ECU under test they are about, if one.
+    ecu: Option<usize>,
+    /// Such as "Bus Channel Body".
+    what: String,
+}
+
+impl Label {
+    fn note(&self, text: &str) {
+        if let Some(sim) = self.sim.upgrade() {
+            sim.note(self.ecu, &format!("{}: {text}", self.what));
+        }
+    }
 }
 
 impl Writer {
-    fn new(sim: Weak<Inner>, ecu: usize, bus: Arc<str>, channel: BusChannel, dropped: Arc<AtomicU64>) -> Writer {
+    fn new(label: Label, send: SendBatch, dropped: Arc<AtomicU64>) -> Writer {
         let (sender, receiver) = mpsc::sync_channel::<WriteItem>(WRITE_QUEUE);
         let drops = Arc::new(Drops {
             count: dropped,
@@ -307,17 +347,15 @@ impl Writer {
             episode: Mutex::new(None),
         });
         let closed = Arc::new(AtomicBool::new(false));
-        let (d, c, s, b) = (drops.clone(), closed.clone(), sim.clone(), bus.clone());
+        let (d, c, l) = (drops.clone(), closed.clone(), label.clone());
         let _ = std::thread::Builder::new()
             .name("writer".into())
-            .spawn(move || write_loop(receiver, channel, d, c, s, ecu, b));
+            .spawn(move || write_loop(receiver, send, d, c, l));
         Writer {
             sender,
             drops,
             closed,
-            sim,
-            ecu,
-            bus,
+            label,
         }
     }
 
@@ -337,12 +375,7 @@ impl Writer {
                 starts
             };
             if started {
-                if let Some(sim) = self.sim.upgrade() {
-                    sim.note(
-                        Some(self.ecu),
-                        &format!("Bus Channel {}: not reading: Frames to it are dropped", self.bus),
-                    );
-                }
+                self.label.note("not reading: Frames to it are dropped");
             }
         }
     }
@@ -351,25 +384,12 @@ impl Writer {
     fn close(&self) {
         self.closed.store(true, Ordering::Relaxed);
         if let Some(lost) = self.drops.end_episode() {
-            if let Some(sim) = self.sim.upgrade() {
-                sim.note(
-                    Some(self.ecu),
-                    &format!("Bus Channel {}: stopped while not reading: {lost}", self.bus),
-                );
-            }
+            self.label.note(&format!("stopped while not reading: {lost}"));
         }
     }
 }
 
-fn write_loop(
-    receiver: Receiver<WriteItem>,
-    channel: BusChannel,
-    drops: Arc<Drops>,
-    closed: Arc<AtomicBool>,
-    sim: Weak<Inner>,
-    ecu: usize,
-    bus: Arc<str>,
-) {
+fn write_loop(receiver: Receiver<WriteItem>, mut send: SendBatch, drops: Arc<Drops>, closed: Arc<AtomicBool>, label: Label) {
     let mut batch: Vec<WriteItem> = Vec::with_capacity(WRITE_BATCH);
     while let Ok(first) = receiver.recv() {
         if closed.load(Ordering::Relaxed) {
@@ -388,22 +408,23 @@ fn write_loop(
                 Err(TryRecvError::Disconnected) => break,
             }
         }
-        if channel.send_batch(&batch).is_err() {
+        if send(&batch).is_err() {
             return; // that ECU ended: the Simulation reports it
         }
         if empty && drops.dropping.load(Ordering::Relaxed) && !closed.load(Ordering::Relaxed) {
-            if let (Some(lost), Some(sim)) = (drops.end_episode(), sim.upgrade()) {
-                sim.note(Some(ecu), &format!("Bus Channel {bus}: reading again: {lost}"));
+            if let Some(lost) = drops.end_episode() {
+                label.note(&format!("reading again: {lost}"));
             }
         }
     }
 }
 
-/// The router of one bus: a writer for each ECU under test on it.
+/// The router of one bus: a writer for each ECU under test on it, and for the
+/// outside connection that shares it.
 struct Router {
     name: Arc<str>,
     sim: Weak<Inner>,
-    writers: Mutex<Vec<(usize, Writer)>>,
+    writers: Mutex<Vec<(Node, Writer)>>,
 }
 
 impl Router {
@@ -412,23 +433,52 @@ impl Router {
     }
 
     fn attach(&self, ecu: usize, channel: BusChannel, dropped: Arc<AtomicU64>) {
-        let writer = Writer::new(self.sim.clone(), ecu, self.name.clone(), channel, dropped);
-        lock(&self.writers).push((ecu, writer));
+        let label = Label {
+            sim: self.sim.clone(),
+            ecu: Some(ecu),
+            what: format!("Bus Channel {}", self.name),
+        };
+        let writer = Writer::new(label, Box::new(move |batch| channel.send_batch(batch).map(|_| ())), dropped);
+        lock(&self.writers).push((Node::Ecu(ecu), writer));
     }
 
-    fn detach(&self, ecu: usize) {
+    /// A Frame the connection cannot send is lost, with a note for the first.
+    fn attach_outside(&self, i: usize, kind: &str, connection: Arc<dyn OutsideConnection>) {
+        let label = Label {
+            sim: self.sim.clone(),
+            ecu: None,
+            what: format!("{kind}: bus {}", self.name),
+        };
+        let (bus, failing, mut noted) = (self.name.clone(), label.clone(), false);
+        let send = move |batch: &[WriteItem]| {
+            for (can_id, data, len, extended) in batch {
+                if let Err(error) = connection.send(&bus, *can_id, &data[..*len as usize], *extended) {
+                    if !noted {
+                        failing.note(&format!("cannot send: {error}"));
+                        noted = true;
+                    }
+                }
+            }
+            Ok(())
+        };
+        let writer = Writer::new(label, Box::new(send), Arc::new(AtomicU64::new(0)));
+        lock(&self.writers).push((Node::Outside(i), writer));
+    }
+
+    fn detach(&self, node: Node) {
         let mut writers = lock(&self.writers);
-        if let Some(i) = writers.iter().position(|(e, _)| *e == ecu) {
+        if let Some(i) = writers.iter().position(|(n, _)| *n == node) {
             let (_, writer) = writers.remove(i);
             writer.close();
         }
     }
 
-    /// A Frame an ECU under test sent: to the other ECUs under test on the bus.
-    fn forward(&self, source: usize, frame: &Frame) {
+    /// A Frame an ECU under test sent, or that came from outside: to the
+    /// others on the bus.
+    fn forward(&self, source: Node, frame: &Frame) {
         let item = item(frame.can_id, frame.data(), frame.extended);
-        for (ecu, writer) in lock(&self.writers).iter() {
-            if *ecu != source {
+        for (node, writer) in lock(&self.writers).iter() {
+            if *node != source {
                 writer.put(item);
             }
         }
@@ -442,8 +492,8 @@ fn item(can_id: u32, data: &[u8], extended: bool) -> WriteItem {
     (can_id, bytes, n as u8, extended)
 }
 
-/// A Frame of the Rest of Bus: to every ECU under test on the bus, and once to
-/// the Trace. Never blocks on a slow ECU, never fails.
+/// A Frame of the Rest of Bus: to every ECU under test on the bus and outside,
+/// and once to the Trace. Never blocks on a slow ECU, never fails.
 impl FrameSink for Router {
     fn send(&self, can_id: u32, data: &[u8]) -> io::Result<()> {
         {
@@ -468,6 +518,7 @@ struct Inner {
     rest_of_bus: bool,
     connect_timeout: Duration,
     ecus: Vec<EcuUnderTest>,
+    connections: Vec<Connection>,
     /// In the network's order.
     routers: Vec<Arc<Router>>,
     state: Mutex<SimState>,
@@ -578,9 +629,106 @@ impl Inner {
 
     fn received(&self, i: usize, bus: &Arc<str>, frame: &Frame) {
         if let Some(router) = self.router(bus) {
-            router.forward(i, frame);
+            router.forward(Node::Ecu(i), frame);
         }
         self.traced(Dir::Rx, bus, *frame, Some(self.ecus[i].ecu.clone()));
+    }
+
+    // Outside connections
+
+    /// Opens each one, and attaches it to the routers of its buses. On an
+    /// error, those already open are closed.
+    fn open_connections(self: &Arc<Self>) -> Result<(), String> {
+        for (i, c) in self.connections.iter().enumerate() {
+            let kind = c.kind.name();
+            lock(&c.refused).clear();
+            let (on_frame, on_note) = (Arc::downgrade(self), Arc::downgrade(self));
+            let label = kind.to_string();
+            let events = ConnectionEvents::new(
+                move |bus, frame| {
+                    if let Some(sim) = on_frame.upgrade() {
+                        sim.received_outside(i, bus, frame);
+                    }
+                },
+                move |text| {
+                    if let Some(sim) = on_note.upgrade() {
+                        sim.note(None, &format!("{label}: {text}"));
+                    }
+                },
+            );
+            let open: Arc<dyn OutsideConnection> = match c.kind.open(&c.setup, events) {
+                Ok(open) => Arc::from(open),
+                Err(error) => {
+                    self.close_connections();
+                    return Err(format!("{kind}: {error}"));
+                }
+            };
+            *lock(&c.open) = Some(open.clone());
+            for shared in &c.setup.buses {
+                if let Some(router) = self.router(&shared.bus) {
+                    router.attach_outside(i, kind, open.clone());
+                }
+                let name = shared.outside_name();
+                let renamed = if name == shared.bus { String::new() } else { format!(" as {name}") };
+                self.note(None, &format!("{kind}: sharing bus {}{renamed}", shared.bus));
+            }
+            if !c.setup.ecus.is_empty() {
+                self.note(None, &format!("{kind}: played outside: {}", c.setup.ecus.join(", ")));
+            }
+        }
+        Ok(())
+    }
+
+    fn close_connections(&self) {
+        for (i, c) in self.connections.iter().enumerate() {
+            // the lock is not held while it closes: a Frame may be on its way in
+            let Some(open) = lock(&c.open).take() else { continue };
+            for router in &self.routers {
+                router.detach(Node::Outside(i));
+            }
+            open.close();
+            for ((bus, what), n) in lock(&c.refused).iter() {
+                self.note(None, &format!("{}: bus {bus}: {n} dropped: {what}", c.kind.name()));
+            }
+        }
+    }
+
+    /// A Frame from outside: to every ECU under test on the bus, and to the
+    /// Trace. One that a Bus Channel cannot carry is dropped and counted.
+    fn received_outside(&self, i: usize, bus: &str, frame: &OutsideFrame) {
+        let c = &self.connections[i];
+        let Some(router) = self.router(bus) else { return };
+        let highest = if frame.extended { 0x1fff_ffff } else { 0x7ff };
+        let refused = if frame.fd || frame.data.len() > MAX_LENGTH {
+            Some("a CAN FD frame, which a Bus Channel cannot carry")
+        } else if frame.remote {
+            Some("a remote frame, which a Bus Channel cannot carry")
+        } else if frame.can_id > highest {
+            Some("a Frame whose id is out of range")
+        } else {
+            None
+        };
+        if let Some(what) = refused {
+            let n = {
+                let mut counts = lock(&c.refused);
+                let n = counts.entry((bus.to_string(), what)).or_insert(0);
+                *n += 1;
+                *n
+            };
+            if n == 1 {
+                self.note(
+                    None,
+                    &format!("{}: bus {bus}: dropped {what} (later ones are only counted)", c.kind.name()),
+                );
+            }
+            return;
+        }
+        if let Some(frame) = Frame::new(frame.can_id, frame.data, 0, frame.extended, Instant::now()) {
+            router.forward(Node::Outside(i), &frame);
+            let start = *lock(&self.trace_start);
+            let entry = Entry::outside(&self.network, router.name.clone(), frame, &c.setup.ecus, start);
+            self.emit(Event::Trace(entry));
+        }
     }
 
     fn console(&self, i: usize, line: &str) {
@@ -752,7 +900,7 @@ impl Inner {
         };
         for (bus, _) in &channels {
             if let Some(router) = self.router(bus) {
-                router.detach(i);
+                router.detach(Node::Ecu(i));
             }
         }
         if let Some(process) = process {
@@ -897,6 +1045,18 @@ impl Simulation {
     /// A stopped Simulation of these ECU Manifests (each with whether to attach
     /// to it). An ECU whose manifest has no command is always attached to.
     pub fn new(network: Network, ecus: Vec<(EcuManifest, bool)>, rest_of_bus: bool, connect_timeout: Duration) -> Simulation {
+        Simulation::with_connections(network, ecus, rest_of_bus, connect_timeout, Vec::new())
+    }
+
+    /// As `new`, with outside connections, each with its kind. They are not
+    /// checked here: `SimulationSetup::create_with` does it.
+    pub fn with_connections(
+        network: Network,
+        ecus: Vec<(EcuManifest, bool)>,
+        rest_of_bus: bool,
+        connect_timeout: Duration,
+        connections: Vec<(Arc<dyn ConnectionKind>, SetupConnection)>,
+    ) -> Simulation {
         let network = Arc::new(network);
         let inner = Arc::new_cyclic(|weak: &Weak<Inner>| Inner {
             routers: network
@@ -920,6 +1080,15 @@ impl Simulation {
                     dropped: m.channels.iter().map(|_| Arc::new(AtomicU64::new(0))).collect(),
                     manifest: m,
                     run: Mutex::new(EcuRun::default()),
+                })
+                .collect(),
+            connections: connections
+                .into_iter()
+                .map(|(kind, setup)| Connection {
+                    kind,
+                    setup,
+                    open: Mutex::new(None),
+                    refused: Mutex::new(BTreeMap::new()),
                 })
                 .collect(),
             network,
@@ -1009,9 +1178,11 @@ impl Simulation {
         self.inner.unsubscribe(|s| s.id == id);
     }
 
-    /// Starts (or attaches to) each ECU under test in turn, then the Rest of
-    /// Bus. Returns once all are started; an ECU that cannot start is failed,
-    /// and the others run on. Fails when not stopped.
+    /// Opens each outside connection, starts (or attaches to) each ECU under
+    /// test in turn, then the Rest of Bus. Returns once all are started; an ECU
+    /// that cannot start is failed, and the others run on. Fails when not
+    /// stopped, and when an outside connection cannot be opened: a note then
+    /// says why, and the Simulation is stopped again.
     pub fn start(&self) -> Result<(), SimulationError> {
         let sim = &self.inner;
         let _running = lock(&sim.run_lock);
@@ -1030,6 +1201,12 @@ impl Simulation {
             *lock(&sim.ecus[i].run) = EcuRun::default();
             sim.set_ecu(i, EcuState::Stopped, None, None);
         }
+        if let Err(error) = sim.open_connections() {
+            sim.note(None, &error);
+            sim.set_ended(true);
+            sim.set_state(SimState::Stopped);
+            return Err(SimulationError::Setup(error));
+        }
         for i in 0..sim.ecus.len() {
             if sim.stopping() {
                 break;
@@ -1038,11 +1215,13 @@ impl Simulation {
         }
         if sim.rest_of_bus && !sim.stopping() {
             // An ECU under test that could not start is played by the Rest of Bus, as any other.
-            let under_test: Vec<String> = sim
+            // One played outside is not, whether a tool plays it or not.
+            let not_played: Vec<String> = sim
                 .ecus
                 .iter()
                 .filter(|e| e.state() == EcuState::Running)
                 .map(|e| e.ecu.to_string())
+                .chain(sim.connections.iter().flat_map(|c| c.setup.ecus.iter().cloned()))
                 .collect();
             let played: Vec<&Arc<Router>> = sim.routers.iter().filter(|r| r.connected()).collect();
             for (i, e) in sim.ecus.iter().enumerate() {
@@ -1062,7 +1241,7 @@ impl Simulation {
                 }
             }
             let sinks = played.iter().map(|r| (r.name.to_string(), (*r).clone() as Arc<dyn FrameSink>));
-            match RestOfBus::new(sim.network.clone(), under_test, sinks).start() {
+            match RestOfBus::new(sim.network.clone(), not_played, sinks).start() {
                 Ok(rest) => *lock(&sim.rest) = Some(rest),
                 Err(e) => sim.note(None, &format!("cannot start the Rest of Bus: {}", strerror(&e))),
             }
@@ -1097,8 +1276,8 @@ impl Simulation {
         self.inner.abort();
     }
 
-    /// Stops the Rest of Bus and every ECU under test; also aborts a start()
-    /// running on another thread.
+    /// Stops the Rest of Bus and every ECU under test, and closes the outside
+    /// connections; also aborts a start() running on another thread.
     pub fn stop(&self) {
         let sim = &self.inner;
         sim.abort();
@@ -1127,6 +1306,7 @@ impl Simulation {
                 sim.emit_ecu(i);
             }
         }
+        sim.close_connections();
         sim.set_ended(true);
         sim.set_state(SimState::Stopped);
     }

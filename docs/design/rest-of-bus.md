@@ -6,7 +6,7 @@ The Rest of Bus plays the ECUs of the network that are not under test: it sends 
 
 ## Which Frames
 
-Every Frame whose sender is not an ECU under test, on a bus it was given. The others are never sent.
+Every Frame whose sender is not an ECU under test, on a bus it was given. In a Simulation, the ECUs played outside are left out the same way ([Outside connections](simulation.md#outside-connections)). The others are never sent.
 
 ## Values
 
