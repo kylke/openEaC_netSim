@@ -153,7 +153,7 @@ impl Gui {
     }
 
     fn with(files: Files, tmp: TempDir) -> Gui {
-        let workspace = Workspace::new(SimulationSetup::new(Vec::new()), None, Duration::from_secs(5));
+        let workspace = Workspace::new(SimulationSetup::new(Vec::new()), None, Duration::from_secs(5), Vec::new());
         let running = listen(workspace.clone(), 0, Some("secret".into()), files).unwrap();
         Gui {
             port: running.port,
@@ -609,7 +609,7 @@ fn start_with_a_problem_says_it() {
 
 #[test]
 fn listeners_get_events_in_seq_order_from_several_threads() {
-    let workspace = Workspace::new(SimulationSetup::new(Vec::new()), None, Duration::from_secs(5));
+    let workspace = Workspace::new(SimulationSetup::new(Vec::new()), None, Duration::from_secs(5), Vec::new());
     let listener = workspace.subscribe();
     let barrier = Arc::new(std::sync::Barrier::new(8));
     let threads: Vec<_> = (0..8)
@@ -666,7 +666,7 @@ fn stop_right_after_start_stops_the_simulation() {
         "--test-threads=1",
     ];
     common::change_json(Path::new(&manifest), json!({ "command": command }));
-    let workspace = Workspace::new(SimulationSetup::new(Vec::new()), None, Duration::from_secs(10));
+    let workspace = Workspace::new(SimulationSetup::new(Vec::new()), None, Duration::from_secs(10), Vec::new());
     workspace.add_ecu(&manifest, false).unwrap();
     workspace.start().unwrap();
     // a second click does not make a second Simulation
@@ -810,7 +810,7 @@ fn a_browser_back_from_another_netsim_is_reset_first() {
 /// some it missed are gone.
 #[test]
 fn a_reconnecting_browser_gets_the_console_lines_it_missed() {
-    let workspace = Workspace::new(SimulationSetup::new(Vec::new()), None, Duration::from_secs(5));
+    let workspace = Workspace::new(SimulationSetup::new(Vec::new()), None, Duration::from_secs(5), Vec::new());
     let console = |i: usize| {
         workspace.forward(&Event::Console {
             application: "door".into(),

@@ -14,6 +14,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+use netsim_core::connection::ConnectionKind;
 use netsim_core::manifest;
 use netsim_core::network::{Conversion, Network};
 use netsim_core::paths::{abspath, strerror};
@@ -138,6 +139,8 @@ pub struct Workspace {
     state: Mutex<State>,
     log: Mutex<Log>,
     connect_timeout: Duration,
+    /// The kinds of outside connections its Simulations may use.
+    kinds: Vec<Arc<dyn ConnectionKind>>,
     stop_requested: Arc<AtomicBool>,
 }
 
@@ -150,7 +153,12 @@ fn preview(setup: &SimulationSetup) -> Result<Arc<Network>, String> {
 }
 
 impl Workspace {
-    pub fn new(setup: SimulationSetup, file: Option<&Path>, connect_timeout: Duration) -> Arc<Workspace> {
+    pub fn new(
+        setup: SimulationSetup,
+        file: Option<&Path>,
+        connect_timeout: Duration,
+        kinds: Vec<Arc<dyn ConnectionKind>>,
+    ) -> Arc<Workspace> {
         Arc::new(Workspace {
             state: Mutex::new(State {
                 preview: preview(&setup),
@@ -162,6 +170,7 @@ impl Workspace {
             }),
             log: Mutex::new(Log::default()),
             connect_timeout,
+            kinds,
             stop_requested: Arc::new(AtomicBool::new(false)),
         })
     }
@@ -461,7 +470,7 @@ impl Workspace {
         let simulation = Arc::new(
             state
                 .setup
-                .create(self.connect_timeout)
+                .create_with(self.connect_timeout, &self.kinds)
                 .map_err(|e| WorkspaceError(e.to_string()))?,
         );
         // The previous run's thread is past its Simulation (active is false),
@@ -565,7 +574,7 @@ mod history_tests {
     use super::*;
 
     fn workspace() -> Arc<Workspace> {
-        Workspace::new(SimulationSetup::new(Vec::new()), None, Duration::from_secs(1))
+        Workspace::new(SimulationSetup::new(Vec::new()), None, Duration::from_secs(1), Vec::new())
     }
 
     fn kept(ws: &Workspace, kind: Kind) -> Vec<u64> {
@@ -633,7 +642,7 @@ mod history_tests {
         let text = format!(r#"{{"format": "netsim-ecu/1", "application": "door", "ecu": "Door", "channels": [{channel}]}}"#);
         std::fs::write(&manifest, text).unwrap();
         let setup = SimulationSetup::new(vec![netsim_core::simulation::SetupEcu::new(&manifest, true)]).with_network(door, None);
-        let ws = Workspace::new(setup, None, Duration::from_millis(100));
+        let ws = Workspace::new(setup, None, Duration::from_millis(100), Vec::new());
         ws.emit(Kind::Trace, None, "{\"type\": \"trace\"}");
         ws.emit(Kind::Note, None, "{\"type\": \"note\", \"application\": null, \"text\": \"n\"}");
         ws.emit(
