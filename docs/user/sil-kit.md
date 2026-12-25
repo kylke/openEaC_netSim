@@ -36,6 +36,17 @@ What outside tools send is in the Trace as `ext`. `--save` keeps the options (bu
 
 **Name every ECU that a tool plays.** Otherwise the Rest of Bus plays it as well, and both send its Frames. The Trace flags the tool's: `[sent by Bcm in the network]`. The other way round, an ECU you name and no tool plays is silent.
 
+## Without an ECU under test
+
+netsim can also play a network for outside tools alone: leave `--manifest` out, and give the network. It runs until you stop it.
+
+```
+netsim rest-of-bus --network ../openEaC/testbed/networks/oem/body.star \
+    --silkit-bus Body=CAN1 --silkit-ecu Bcm --silkit-library ~/SilKit/lib/libSilKit.so
+```
+
+`netsim trace` with the same options only listens, and prints what the tools send.
+
 ## Limits
 
 - **Host time only.** SIL Kit gives no Frame its sender's time, so an outside tool cannot judge an ECU under test's periods: judge them in the Trace, in ECU time. Runs are not repeatable.

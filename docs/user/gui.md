@@ -38,7 +38,7 @@ Only this machine can use the GUI, and only someone who has the token: it lets i
 - The Simulation's state: `stopped`, `starting`, `running` or `stopping`. A red `disconnected` badge shows while the page has lost netsim; it reconnects by itself.
 - The Simulation file it was opened from or saved to, or "unsaved Simulation".
 - **Open…**: open a Simulation file (`*.sim.json`). Disabled while a Simulation runs.
-- **Save**: save to that file. Without one, it asks where, as **Save as…** does. Both are disabled while there is no ECU under test.
+- **Save**: save to that file. Without one, it asks where, as **Save as…** does. Both are disabled while there is neither an ECU under test nor an outside connection.
 - **Start**: start a Simulation of what the left side shows. It is disabled when that cannot make a Simulation; hovering over it says why. While a Simulation runs, it becomes **Stop**.
 
 An error from netsim (a manifest that does not load, a file that cannot be written) shows in a red bar below, until you dismiss it.
@@ -63,6 +63,7 @@ Nothing here can change while a Simulation runs.
 - **remove**: take it out of the Simulation.
 - **Add ECU under test…**: pick its ECU Manifest (`*.ecu.json`). The same manifest cannot be added twice.
 - **Network**: the network played, by default the one the manifests name ("from the ECU Manifests"). **Change…** picks a network file (`*.star`) and, when it defines several, the value to play. **use the manifests'** goes back to the default.
+- **Outside connections**: shown when the Simulation file has some: the buses each shares, and the ECUs played outside ([Sharing buses through SIL Kit](sil-kit.md)). They cannot be edited here; saving keeps them.
 - **play the Rest of Bus**: when unticked, netsim only traces the ECUs under test.
 - Below, in red: why this cannot make a Simulation yet (no network, two manifests naming different networks, an ECU not in the network…).
 

@@ -21,7 +21,7 @@ The command line makes a setup from its options (`rest-of-bus` with the Rest of 
 
 Making a Simulation reads and checks everything, in this order, and stops at the first error:
 
-1. There is at least one ECU under test ("a Simulation needs at least one ECU under test").
+1. There is at least one ECU under test, or one outside connection ("a Simulation needs at least one ECU under test, or an outside connection").
 2. Each ECU Manifest loads ([spec](../../spec/ecu-manifest.md)).
 3. The network: the setup's, or else the one the manifests name. Manifests that name none are ignored. If none names one: "no network: give one, or ECU Manifests that name one". If they name different ones (file or value): "the ECU Manifests name different networks (door.star DOOR, body.star BODY): give the Simulation's".
 4. The network loads ([Networks and Signals](networks.md)). A missing file, or a Starlark error, is reported with the file.
@@ -113,7 +113,7 @@ An outside connection shares some buses of the Simulation with programs or hardw
 - **ECUs played outside** are never played by the Rest of Bus. When their tool is missing or stops, they are silent.
 - When it opens, notes say what it shares: "silkit: sharing bus Body as CAN1", "silkit: played outside: Bcm".
 
-Outside connections do not keep a Simulation running: it ends with its last ECU under test, as without them.
+Outside connections do not keep a Simulation with ECUs under test running: it ends with the last of them, as without connections. A Simulation without any ECU under test, which only a connection allows, plays the Rest of Bus for the outside and runs until it is stopped. Its network must be given, since no ECU Manifest names one.
 
 ## Lost Frames
 
@@ -138,7 +138,7 @@ The **watcher** looks at each running ECU under test every 50 ms:
 
 An ECU under test that ends is released: detached from its routers, its command stopped (if still running), its channels closed. Its `frames_sent_by` becomes `null` and `ended_mid_run` true: **the Rest of Bus does not take it over**, since it was built at start. When other ECUs under test still run, the note says so: "door: exited with status 0: its Frames are no longer sent (the Rest of Bus does not take over an ECU under test that ends)" (the part in parentheses only when the Rest of Bus is played). When it was the last one, the note is only the reason.
 
-The Simulation has **ended** once no ECU under test runs any more (each is stopped, closed, exited or failed). `wait(timeout)` returns true then. The command line and the GUI both stop the Simulation once it has ended.
+The Simulation has **ended** once no ECU under test runs any more (each is stopped, closed, exited or failed); one that has none ends only when stopped. `wait(timeout)` returns true then. The command line and the GUI both stop the Simulation once it has ended.
 
 ## Stopping
 

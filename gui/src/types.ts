@@ -16,6 +16,13 @@ export interface Entry {
   problem: string | null;
 }
 
+/** An outside connection of the setup: shown, not edited. */
+export interface SetupConnection {
+  kind: string;
+  buses: { bus: string; name: string }[]; // name: the bus's name outside
+  ecus: string[]; // played outside
+}
+
 export type EcuState = "stopped" | "starting" | "running" | "closed" | "exited" | "failed";
 
 export interface RunningEcu {
@@ -58,6 +65,7 @@ export interface State {
     network: { file: string | null; value: string | null };
     rest_of_bus: boolean;
     ecus: SetupEcu[];
+    connections: SetupConnection[];
   };
   problem: string | null;
   network: NetworkInfo | null;

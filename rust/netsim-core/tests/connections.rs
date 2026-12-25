@@ -336,6 +336,33 @@ fn an_outside_that_does_not_take_frames_delays_only_itself() {
     simulation.stop();
 }
 
+/// The Rest of Bus and the outside alone (adr/0006): nothing ends it but stop().
+#[test]
+fn a_simulation_without_an_ecu_under_test_runs_until_stopped() {
+    let Some(openeac) = needs_openeac() else { return };
+    let fake = Fake::default();
+    let mut setup = SimulationSetup::new(Vec::new());
+    let error = setup.check().err().unwrap().to_string();
+    assert_eq!(error, "a Simulation needs at least one ECU under test, or an outside connection");
+    setup.connections = vec![shares(&[("Body", None)], &["Bcm"])];
+    let error = setup.check().err().unwrap().to_string();
+    assert_eq!(error, "no network: give one, or ECU Manifests that name one");
+    let simulation = setup
+        .with_network(door_star(&openeac), None)
+        .create_with(SECOND, &fake.kinds())
+        .unwrap();
+    let mut events = Events::new(&simulation);
+    simulation.start().unwrap();
+    assert_eq!(simulation.state(), SimState::Running);
+    until(|| fake.sent().iter().filter(|f| f.1 == 0x120).count() >= 2); // the Door is played
+    assert!(fake.sent().iter().all(|f| f.1 != 0x200)); // the Bcm is not
+    fake.receive("Body", can(0x200, &[1, 0, 0, 0]));
+    until(|| events.outside().len() == 1);
+    assert!(!simulation.wait(Duration::from_millis(200)));
+    simulation.stop();
+    assert!(simulation.wait(Duration::ZERO));
+}
+
 /// It opens again when the Simulation starts again.
 #[test]
 fn a_simulation_started_again_connects_again() {
