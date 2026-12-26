@@ -259,7 +259,8 @@ fn an_outside_tool_plays_the_bcm() {
     assert!(!events.notes().iter().any(|n| n.contains("cannot send")), "{:?}", events.notes());
 }
 
-/// Without an ECU under test, netsim plays the network to the outside tools.
+/// Without an ECU under test, netsim plays the network to the outside tools,
+/// and again, under the same name, when the Simulation is started again.
 #[test]
 fn the_rest_of_bus_alone_for_an_outside_tool() {
     let (Some(silkit), Some(openeac)) = (needs_silkit(), needs_openeac()) else {
@@ -272,12 +273,16 @@ fn the_rest_of_bus_alone_for_an_outside_tool() {
     };
     let kinds: [Arc<dyn ConnectionKind>; 1] = [Arc::new(SilKit::new(Some(&library(&silkit))))];
     let simulation = setup.create_with(SECOND, &kinds).unwrap();
-    simulation.start().unwrap();
     let bcm = Peer::new(&silkit, &uri, "Bcm", "CAN1");
-    until("the Bcm receives the Door's Frames", || {
-        bcm.received().iter().filter(|f| f.starts_with("120 ")).count() >= 2
-    });
-    simulation.stop();
+    for _ in 0..3 {
+        let before = bcm.received().len();
+        simulation.start().unwrap();
+        until("the Bcm receives the Door's Frames", || {
+            let received = bcm.received();
+            received[before..].iter().filter(|f| f.starts_with("120 ")).count() >= 2
+        });
+        simulation.stop();
+    }
 }
 
 /// A tool that is killed is noted, one may take its place, and the registry is
