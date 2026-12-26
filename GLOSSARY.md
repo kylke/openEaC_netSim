@@ -91,7 +91,7 @@ The other ECUs of a network, simulated by the Bus Side of a Bus Channel.
 _Avoid_: residual bus, restbus, peer
 
 **Trace**:
-The Frames seen on the buses of a Simulation in order, both those the ECUs under test send and those the Rest of Bus sends, each decoded into its Signals.
+The Frames seen on the buses of a Simulation in order, those the ECUs under test send, those the Rest of Bus sends and those that come from an outside connection, each decoded into its Signals.
 _Avoid_: log, dump, capture
 
 **ECU Manifest**:
@@ -99,11 +99,11 @@ The file that tells the Network Simulator how to run one ECU Application and att
 _Avoid_: ECU description, run description, config
 
 **Simulation**:
-One run of the Network Simulator: a network, the ECUs under test added to it from their ECU Manifests, the Rest of Bus played around them, and their Trace.
+One run of the Network Simulator: a network, the ECUs under test added to it from their ECU Manifests, the Rest of Bus played around them, the outside connections that share its buses, and their Trace.
 _Avoid_: session, scenario (openEaC's Scenario is something else), project
 
 **Simulation file**:
-The file that saves what a Simulation is made of (its network, its ECUs under test by their ECU Manifests, whether the Rest of Bus is played), so that it can be run again.
+The file that saves what a Simulation is made of (its network, its ECUs under test by their ECU Manifests, its outside connections, whether the Rest of Bus is played), so that it can be run again.
 _Avoid_: project file, session file, config
 
 **Note**:

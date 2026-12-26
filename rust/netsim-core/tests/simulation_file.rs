@@ -247,7 +247,7 @@ fn a_writer_leaves_out_only_the_network_and_its_value() {
 fn connections_round_trip_with_their_kinds_settings() {
     let tmp = TempDir::new();
     let connections = json!([
-        {"kind": "silkit", "buses": [{"bus": "Body", "name": "CAN1"}, {"bus": "Chassis"}], "ecus": ["Bcm"], "registry": "silkit://localhost:8500"},
+        {"kind": "silkit", "buses": [{"bus": "Body", "name": "CAN1"}, {"bus": "Chassis"}], "ecus": ["Bcm"], "name": "lab", "registry": "silkit://localhost:8500"},
         {"kind": "other", "buses": [{"bus": "Rear"}]},
     ]);
     let file = json!({
@@ -271,6 +271,7 @@ fn connections_round_trip_with_their_kinds_settings() {
     assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), file);
     let at = |key: &str| text.find(key).unwrap_or_else(|| panic!("{key} in {text}"));
     assert!(at("\"ecus\"") < at("\"connections\"") && at("\"connections\"") < at("\"rest_of_bus\""));
+    assert!(at("[\n        \"Bcm\"") < at("\"lab\"")); // the kind's settings come last
     assert!(at("\"kind\"") < at("\"buses\"") && at("\"bus\"") < at("\"name\"") && at("\"buses\"") < at("\"registry\""));
     assert_eq!(SimulationSetup::load(&again).unwrap(), setup);
 }
