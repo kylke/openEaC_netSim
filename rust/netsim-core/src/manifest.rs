@@ -13,7 +13,10 @@ use crate::paths::{abspath, normpath, strerror};
 pub const FORMAT: &str = "netsim-ecu/1";
 /// The kinds of Bus Channel netsim knows.
 pub const KINDS: [&str; 1] = ["can"];
-const KEYS: [&str; 6] = ["format", "application", "ecu", "network", "command", "channels"];
+const KEYS: [&str; 7] = ["format", "application", "ecu", "network", "command", "channels", "step"];
+const STEP_KEYS: [&str; 3] = ["command", "in", "out"];
+/// A hello of the step protocol tells of the controllers 0 to 31.
+const STEP_CONTROLLERS: u64 = 32;
 const NETWORK_KEYS: [&str; 2] = ["file", "value"];
 const CHANNEL_KEYS: [&str; 4] = ["bus", "kind", "controller", "socket"];
 
@@ -40,6 +43,17 @@ pub struct ManifestChannel {
     pub controller: Option<u64>,
 }
 
+/// How to run the ECU in simulation time (`spec/step-protocol.md`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ManifestStep {
+    /// `None`: it can only be attached to. Its program, as the manifest's `command`.
+    pub command: Option<Vec<String>>,
+    /// The pipe the ECU reads. Absolute.
+    pub input: PathBuf,
+    /// The pipe the ECU writes. Absolute.
+    pub output: PathBuf,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EcuManifest {
     /// Absolute.
@@ -53,6 +67,8 @@ pub struct EcuManifest {
     /// Absolute.
     pub network_file: Option<PathBuf>,
     pub network_value: Option<String>,
+    /// `None`: it runs in host time only.
+    pub step: Option<ManifestStep>,
 }
 
 impl EcuManifest {
@@ -72,6 +88,15 @@ impl EcuManifest {
             )));
         };
         Ok(crate::ecu::Ecu::new(command.clone(), self.channels.iter().map(|c| (c.bus.clone(), c.socket.clone()))).cwd(self.directory()))
+    }
+
+    /// How to run it in simulation time, as `ecu_process`; `None` without a
+    /// command for it. Its Frames go through its pipes, not its Bus Channels.
+    pub fn step_process(&self) -> Option<crate::ecu::Builder> {
+        let step = self.step.as_ref()?;
+        let no_channels: [(String, PathBuf); 0] = [];
+        let builder = crate::ecu::Ecu::new(step.command.clone()?, no_channels);
+        Some(builder.cwd(self.directory()).stands_at(&step.input))
     }
 
     /// Refuses an ECU or a bus that is not in the network.
@@ -176,21 +201,21 @@ pub fn load(path: &Path) -> Result<EcuManifest, ManifestError> {
         }
     }
 
-    let mut command = None;
-    if let Some(value) = data.get("command") {
+    let command = |value: Option<&Json>, place: &str| -> Result<Option<Vec<String>>, ManifestError> {
+        let Some(value) = value else { return Ok(None) };
         let words: Option<Vec<String>> = value
             .as_array()
             .filter(|a| !a.is_empty())
             .and_then(|a| a.iter().map(|w| w.as_str().filter(|s| !s.is_empty()).map(str::to_string)).collect());
         let Some(mut words) = words else {
-            return Err(fail("command must be a non-empty list of strings".into()));
+            return Err(fail(format!("{place} must be a non-empty list of strings")));
         };
         // The program is found from the manifest's folder when it is a path, on PATH otherwise.
         if words[0].contains('/') {
             words[0] = here(&words[0]).display().to_string();
         }
-        command = Some(words);
-    }
+        Ok(Some(words))
+    };
 
     let channels = match data.get("channels") {
         Some(Json::Array(c)) if !c.is_empty() => c,
@@ -233,13 +258,41 @@ pub fn load(path: &Path) -> Result<EcuManifest, ManifestError> {
         });
     }
 
+    let mut step = None;
+    if let Some(value) = data.get("step") {
+        let Json::Object(value) = value else {
+            return Err(fail("step must be an object".into()));
+        };
+        if let Some(text) = unknown_keys(value, &STEP_KEYS, "step ") {
+            return Err(fail(text));
+        }
+        // Its Frames say which controller they are for, not which bus.
+        for (i, c) in result.iter().enumerate() {
+            match c.controller {
+                Some(id) if id < STEP_CONTROLLERS => {
+                    if result[..i].iter().any(|other| other.controller == Some(id)) {
+                        return Err(fail(format!("step: controller {id} has two channels")));
+                    }
+                }
+                Some(id) => return Err(fail(format!("step: channels[{i}].controller {id} is not between 0 and 31"))),
+                None => return Err(fail(format!("step: channels[{i}] needs its controller"))),
+            }
+        }
+        step = Some(ManifestStep {
+            command: command(value.get("command"), "step.command")?,
+            input: here(&string(value.get("in"), "step.in")?),
+            output: here(&string(value.get("out"), "step.out")?),
+        });
+    }
+
     Ok(EcuManifest {
         application: string(data.get("application"), "application")?,
         ecu: string(data.get("ecu"), "ecu")?,
         channels: result,
-        command,
+        command: command(data.get("command"), "command")?,
         network_file,
         network_value,
+        step,
         path,
     })
 }

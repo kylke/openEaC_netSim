@@ -10,7 +10,7 @@ use std::process::{Child, Command, Output, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use common::{body_star, change_json, door_star, frame_bytes, hello, needs_openeac, write_manifest, EcuSide, TempDir};
+use common::{body_star, change_json, door_star, frame_bytes, hello, needs_openeac, write_manifest, Act, EcuSide, StepEcu, TempDir};
 
 fn netsim(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_netsim")).args(args).output().unwrap()
@@ -679,4 +679,54 @@ fn the_library_never_imports_the_gui() {
     for gui_crate in ["axum", "tokio", "hyper", "futures"] {
         assert!(!dependencies.contains(gui_crate), "netsim-core depends on {gui_crate}");
     }
+}
+
+/// Two runs in simulation time print the same, whatever the computer does.
+#[test]
+fn simulation_time_prints_the_same_trace_twice() {
+    let Some(openeac) = needs_openeac() else { return };
+    let run = || {
+        let tmp = TempDir::new();
+        let door = StepEcu::new(tmp.path(), "door", |s| {
+            let sends = s.until_ns / 1_000_000 % 100 == 10;
+            let us = (s.until_ns / 1000) as u32 - 300;
+            Act::Done(if sends {
+                vec![(0, 0x120, vec![2, 1, 0x23, 0x15, 0, 0, 0, 0], us)]
+            } else {
+                vec![]
+            })
+        });
+        let manifest = door.manifest(tmp.path(), "door", "Door");
+        let network = door_star(&openeac);
+        let args = [
+            "rest-of-bus",
+            "--manifest",
+            manifest.to_str().unwrap(),
+            "--network",
+            network.to_str().unwrap(),
+        ];
+        let time = ["--simulation-time", "--step-size", "0.5", "--duration", "0.12"];
+        let o = netsim(&[&args[..], &time[..]].concat());
+        assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
+        assert!(stderr(&o).contains("netsim: ran 0.120 s of simulation time in "), "{}", stderr(&o));
+        assert_eq!(door.steps().len(), 240);
+        stdout(&o)
+    };
+    let out = run();
+    let lines: Vec<&str> = out.lines().map(|l| &l[..17]).collect();
+    // 0.5 ms Steps: two of them end in the 10th and the 110th ms
+    let times = [500, 9_700, 10_200, 50_500, 100_500, 109_700, 110_200];
+    assert_eq!(lines, times.map(|t| format!("sim {t:>10} us")), "{out}");
+    assert_eq!(run(), out);
+}
+
+#[test]
+fn simulation_time_options_need_simulation_time() {
+    for option in [&["--duration", "1"][..], &["--step-size", "1"], &["--real-time"]] {
+        let o = netsim(&[&["rest-of-bus", "--manifest", "door.ecu.json"][..], option].concat());
+        assert_eq!(o.status.code(), Some(2));
+        assert!(stderr(&o).contains("--simulation-time"), "{}", stderr(&o));
+    }
+    let o = netsim(&["rest-of-bus", "--manifest", "m", "--simulation-time", "--step-size", "0.0001"]);
+    assert!(stderr(&o).contains("give a whole number of microseconds"), "{}", stderr(&o));
 }

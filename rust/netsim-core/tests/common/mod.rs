@@ -246,3 +246,146 @@ impl Drop for EcuSide {
         let _ = std::fs::remove_file(&self.path);
     }
 }
+
+// --- A fake ECU in simulation time: a thread that plays the emulator ---------
+
+/// A record of the step protocol on the wire.
+pub fn step_wire(record: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    cobs_encode(record, &mut out);
+    out
+}
+
+/// A Step the clock side let the ECU run: from and until (ns of its clock),
+/// and the Frames it got: (controller, can_id, data).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FakeStep {
+    pub from_ns: u64,
+    pub until_ns: u64,
+    pub got: Vec<(u8, u32, Vec<u8>)>,
+}
+
+/// What a fake ECU does in a Step.
+pub enum Act {
+    /// Sends these Frames, (controller, can_id, data, time_us), and is done.
+    Done(Vec<(u8, u32, Vec<u8>, u32)>),
+    /// Sends them, then its CAN driver initializes again.
+    Restart(Vec<(u8, u32, Vec<u8>, u32)>),
+    /// Sends them, then its emulator ends.
+    End(Vec<(u8, u32, Vec<u8>, u32)>),
+}
+
+/// An ECU that runs one Step at a time, as `<app>-run --step` starts one: it
+/// stands at `door.step.in` and answers a hello request. It ends its Steps
+/// 10 µs late, as a real one does.
+pub struct StepEcu {
+    pub input: PathBuf,
+    pub output: PathBuf,
+    steps: Arc<Mutex<Vec<FakeStep>>>,
+}
+
+impl StepEcu {
+    /// Version 1, with these controllers, standing at `at_ns` of its clock.
+    pub fn new(folder: &Path, name: &str, act: impl FnMut(&FakeStep) -> Act + Send + 'static) -> StepEcu {
+        StepEcu::with_hello(folder, name, 1, 0x1, 2_000, act)
+    }
+
+    pub fn with_hello(
+        folder: &Path,
+        name: &str,
+        version: u8,
+        controllers: u32,
+        at_ns: u64,
+        mut act: impl FnMut(&FakeStep) -> Act + Send + 'static,
+    ) -> StepEcu {
+        let (input, output) = (folder.join(format!("{name}.step.in")), folder.join(format!("{name}.step.out")));
+        let made = std::process::Command::new("mkfifo").args([&input, &output]).status().unwrap();
+        assert!(made.success());
+        let open = |p: &Path| std::fs::OpenOptions::new().read(true).write(true).open(p).unwrap();
+        let (mut from, mut to) = (open(&input), open(&output));
+        let steps = Arc::new(Mutex::new(Vec::new()));
+        let seen = steps.clone();
+        std::thread::spawn(move || {
+            let (mut now, mut got, mut buffer, mut chunk) = (at_ns, Vec::new(), Vec::new(), [0u8; 4096]);
+            loop {
+                let n = from.read(&mut chunk).unwrap();
+                buffer.extend_from_slice(&chunk[..n]);
+                while let Some(zero) = buffer.iter().position(|b| *b == 0) {
+                    let run: Vec<u8> = buffer.drain(..=zero).collect();
+                    let mut record = Vec::new();
+                    cobs_decode(&run[..zero], &mut record).unwrap();
+                    match record[0] {
+                        0x01 => match parse_record(&record[2..], std::time::Instant::now()) {
+                            Some(Record::Frame(f)) => got.push((record[1], f.can_id, f.data().to_vec())),
+                            other => panic!("{other:?}"),
+                        },
+                        0x02 => {
+                            let mut hello = vec![0x00, version];
+                            hello.extend(controllers.to_le_bytes());
+                            hello.extend(now.to_le_bytes());
+                            hello.extend(&record[1..5]);
+                            to.write_all(&[0]).unwrap();
+                            to.write_all(&step_wire(&hello)).unwrap();
+                        }
+                        0x03 => {
+                            let step = FakeStep {
+                                from_ns: now,
+                                until_ns: u64::from_le_bytes(record[1..9].try_into().unwrap()),
+                                got: std::mem::take(&mut got),
+                            };
+                            seen.lock().unwrap().push(step.clone());
+                            let (frames, ends, restarts) = match act(&step) {
+                                Act::Done(frames) => (frames, false, false),
+                                Act::Restart(frames) => (frames, false, true),
+                                Act::End(frames) => (frames, true, false),
+                            };
+                            for (controller, can_id, data, time_us) in frames {
+                                let mut record = vec![0x01, controller];
+                                frame_record(can_id, &data, false, time_us, &mut record);
+                                to.write_all(&step_wire(&record)).unwrap();
+                            }
+                            if ends {
+                                return; // both pipes close
+                            }
+                            if restarts {
+                                now = 2_000;
+                                let mut hello = vec![0x00, version];
+                                hello.extend(controllers.to_le_bytes());
+                                hello.extend(now.to_le_bytes());
+                                hello.extend([0; 4]);
+                                to.write_all(&[0]).unwrap();
+                                to.write_all(&step_wire(&hello)).unwrap();
+                                continue;
+                            }
+                            now = now.max(step.until_ns + 10_000);
+                            let mut done = vec![0x04];
+                            done.extend(now.to_le_bytes());
+                            to.write_all(&step_wire(&done)).unwrap();
+                        }
+                        other => panic!("record type {other}"),
+                    }
+                }
+            }
+        });
+        StepEcu { input, output, steps }
+    }
+
+    /// The Steps it ran so far.
+    pub fn steps(&self) -> Vec<FakeStep> {
+        self.steps.lock().unwrap().clone()
+    }
+
+    /// Its ECU Manifest, on bus Body, without a command: it already runs.
+    pub fn manifest(&self, folder: &Path, application: &str, ecu: &str) -> PathBuf {
+        let path = write_manifest(folder, &[("Body", "unused.sock")], ecu, None, &format!("{application}.ecu.json"));
+        change_json(
+            &path,
+            serde_json::json!({
+                "application": application,
+                "channels": [{"bus": "Body", "kind": "can", "controller": 0, "socket": "unused.sock"}],
+                "step": {"in": self.input, "out": self.output},
+            }),
+        );
+        path
+    }
+}

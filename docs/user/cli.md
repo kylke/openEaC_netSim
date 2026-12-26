@@ -8,9 +8,10 @@ netsim rest-of-bus [--manifest FILE ...] [--attach] [--save FILE]
                    [--network FILE [--value NAME]] [--connect-timeout S] [--format text|jsonl] [--quiet]
                    [--silkit-bus BUS[=NAME] ... [--silkit-ecu ECU ...] [--silkit-registry URI] [--silkit-name NAME]]
                    [--silkit-library FILE]
+                   [--simulation-time [--duration S] [--step-size MS] [--real-time]]
 netsim trace       (the same options as rest-of-bus)
 netsim run         SIMULATION [--network FILE [--value NAME]] [--connect-timeout S] [--format text|jsonl] [--quiet]
-                   [--silkit-library FILE]
+                   [--silkit-library FILE] [--simulation-time [--duration S] [--step-size MS] [--real-time]]
 netsim gui         [SIMULATION] [--manifest FILE ...] [--network FILE [--value NAME]]
                    [--port N] [--no-browser] [--connect-timeout S] [--silkit-library FILE]
 ```
@@ -36,6 +37,25 @@ netsim gui         [SIMULATION] [--manifest FILE ...] [--network FILE [--value N
 `--silkit-ecu`, `--silkit-registry` and `--silkit-name` need a `--silkit-bus`. `--save` saves all of these but the library.
 
 When no network is given, the Simulation plays the one the ECU Manifests name. They must all name the same file and value, and at least one must name one.
+
+### Simulation time
+
+`rest-of-bus`, `trace` and `run` take these too:
+
+| Option | Meaning |
+|---|---|
+| `--simulation-time` | Run in simulation time instead of host time: one clock for every ECU under test, the Rest of Bus and the Trace, which waits until each ECU has finished its Step. Two runs then print the same Trace, and no Frame is lost on a slow computer. It runs as fast as the computer can. |
+| `--duration S` | Stop after this much simulation time, in seconds. |
+| `--step-size MS` | The size of a Step, in milliseconds (default 1). A Frame from one ECU reaches the others in the next Step. |
+| `--real-time` | At most as fast as real time. |
+
+The other three need `--simulation-time`. Each ECU Manifest needs a [`step`](../../spec/ecu-manifest.md#simulation-time); netsim names one that has none, and runs nothing. Buses cannot be shared through SIL Kit in simulation time yet. A Simulation file does not save these options.
+
+```
+netsim rest-of-bus --manifest door.ecu.json --simulation-time --duration 10 --format jsonl > a.jsonl
+```
+
+At the end, a note says how fast it was: `netsim: ran 10.000 s of simulation time in 2.2 s (4.5 times real time)`. [Simulation time](../design/simulation-time.md) says exactly what happens.
 
 ## `netsim show`
 
@@ -100,7 +120,7 @@ host     50000 us  tx Body 0x200 BcmCommand  LockRequest=0 VehicleSpeed=0 km/h
 ecu    1000001 us  rx Body 0x555  ab  [unknown]
 ```
 
-`rx` lines carry the ECU time (`time_us`) of the Frame, `tx` and `ext` lines (Frames from an [outside connection](../design/simulation.md#outside-connections)) the host time since the Simulation started. Physical values are shown with their unit or their value name. A problem (an unknown id, a wrong length, a Frame the network gives to another sender) is shown in brackets. `--format jsonl` prints one JSON object per Frame instead. [The Trace](../design/trace.md) defines both forms field by field.
+`rx` lines carry the ECU time (`time_us`) of the Frame, `tx` and `ext` lines (Frames from an [outside connection](../design/simulation.md#outside-connections)) the host time since the Simulation started. In simulation time, every line starts with `sim` and its simulation time. Physical values are shown with their unit or their value name. A problem (an unknown id, a wrong length, a Frame the network gives to another sender) is shown in brackets. `--format jsonl` prints one JSON object per Frame instead. [The Trace](../design/trace.md) defines both forms field by field.
 
 Printing never slows the bus. When whatever reads stdout falls behind by more than about 65,000 events (some 2 s of four full 1 Mbit/s buses), the later ones are not printed until it catches up, and a note says how many were lost: `netsim: the output could not keep up: 1234 events were not printed`.
 

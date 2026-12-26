@@ -2,7 +2,7 @@
 
 # The Simulation
 
-A **Simulation** is one run of netsim: a network, its ECUs under test (added from their ECU Manifests), the Rest of Bus played around them, and their Trace. It is the one core every front end drives. This page defines it completely.
+A **Simulation** is one run of netsim: a network, its ECUs under test (added from their ECU Manifests), the Rest of Bus played around them, and their Trace. It is the one core every front end drives. This page defines it completely, in **host time**; [Simulation time](simulation-time.md) says what differs when it runs in simulation time instead.
 
 ## The setup
 
@@ -14,6 +14,8 @@ What a Simulation is made of is a **setup**, which a Simulation file saves ([spe
 | network file, value | The network to play. None: the network the ECU Manifests name. |
 | Rest of Bus | Whether netsim plays the other ECUs (default true). False only traces. |
 | outside connections | A list (default empty). Each has a kind, the buses it shares (each with its name outside), the ECUs played outside, and the settings of its kind ([Outside connections](#outside-connections)). |
+
+Whether it runs in simulation time is not part of the setup: a Simulation file does not say it.
 
 The command line makes a setup from its options (`rest-of-bus` with the Rest of Bus, `trace` without it, `run` from a file). The GUI edits one ([The GUI server](gui-server.md#the-workspace)).
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! netsim: the Bus Side of the Bus Channels of emulated ECUs (adr/0004).
 //!
-//! Exit status: 0 when stopped, or when every ECU under test closed a Bus
+//! Exit status: 0 when stopped (or at the end of --duration), or when every ECU under test closed a Bus
 //! Channel or exited; 1 when an ECU under test cannot be started, or a Bus
 //! Channel or an outside connection cannot be reached; 2 on a usage, manifest, Simulation file or
 //! network error; 3 when an ECU speaks a Bus Channel protocol version this
@@ -14,13 +14,13 @@ use std::io::{BufWriter, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use netsim_core::connection::{ConnectionKind, SetupConnection, SharedBus};
 use netsim_core::network;
 use netsim_core::show::{show_json, show_text};
-use netsim_core::simulation::{EcuState, Event, Failure, SetupEcu, SimulationSetup};
+use netsim_core::simulation::{EcuState, Event, Failure, Pace, SetupEcu, SimulationSetup, SimulationTime};
 use netsim_silkit::SilKit;
 
 /// Events kept for the output: about 2 s of four full 1 Mbit/s buses.
@@ -127,8 +127,48 @@ impl SilKitArgs {
     }
 }
 
+/// Running in simulation time (adr/0007).
+#[derive(Args)]
+struct TimeArgs {
+    /// run in simulation time: one clock for every ECU under test and the Rest of Bus, as fast as the computer can. Needs ECU Manifests with a `step`
+    #[arg(long)]
+    simulation_time: bool,
+    /// the size of a Step, in milliseconds (default 1)
+    #[arg(long, value_name = "MS", requires = "simulation_time", value_parser = |text: &str| micros(text, 1e3))]
+    step_size: Option<Duration>,
+    /// at most as fast as real time
+    #[arg(long, requires = "simulation_time")]
+    real_time: bool,
+    /// stop after this much simulation time, in seconds
+    #[arg(long, value_name = "S", requires = "simulation_time", value_parser = |text: &str| micros(text, 1e6))]
+    duration: Option<Duration>,
+}
+
+/// A number of units, each `unit` microseconds: a whole number of microseconds, at least 1.
+fn micros(text: &str, unit: f64) -> Result<Duration, String> {
+    let us = text.parse::<f64>().map_err(|e| e.to_string())? * unit;
+    let whole = us.round();
+    if !(1.0..=1e15).contains(&whole) || (us - whole).abs() > 1e-3 {
+        return Err("give a whole number of microseconds, at least 1".into());
+    }
+    Ok(Duration::from_micros(whole as u64))
+}
+
+impl TimeArgs {
+    fn simulation_time(&self) -> Option<SimulationTime> {
+        let default = SimulationTime::default();
+        self.simulation_time.then_some(SimulationTime {
+            step: self.step_size.unwrap_or(default.step),
+            pace: if self.real_time { Pace::RealTime } else { Pace::Fastest },
+            duration: self.duration,
+        })
+    }
+}
+
 #[derive(Args)]
 struct RunningArgs {
+    #[command(flatten)]
+    time: TimeArgs,
     #[command(flatten)]
     library: LibraryArgs,
     /// how long to wait for each socket (default 30 s)
@@ -297,7 +337,11 @@ fn print_events(events: std::sync::mpsc::Receiver<Arc<Event>>, format: TraceForm
 fn simulate(setup: Result<SimulationSetup, String>, running: &RunningArgs, save: Option<&PathBuf>) -> Result<u8, String> {
     let setup = setup?;
     let timeout = Duration::try_from_secs_f64(running.connect_timeout).map_err(|_| "--connect-timeout must be a number of seconds")?;
-    let simulation = Arc::new(setup.create_with(timeout, &running.library.kinds()).map_err(|e| e.to_string())?);
+    let simulation = match running.time.simulation_time() {
+        Some(time) => setup.create_in_simulation_time(timeout, time),
+        None => setup.create_with(timeout, &running.library.kinds()),
+    };
+    let simulation = Arc::new(simulation.map_err(|e| e.to_string())?);
     if let Some(path) = save {
         // once it is known to make a Simulation
         setup
@@ -328,13 +372,22 @@ fn simulate(setup: Result<SimulationSetup, String>, running: &RunningArgs, save:
     };
     // It fails when an outside connection cannot be opened: a note says why.
     let started = simulation.start().is_ok();
+    let since = Instant::now();
     while !signals::stop_requested() && !simulation.wait(Duration::from_millis(50)) {}
+    let took = since.elapsed().as_secs_f64();
     simulation.stop();
     simulation.unsubscribe(subscription.id);
+    let ran = simulation.simulation_time().map(|t| t.as_secs_f64());
     let ecus = simulation.ecus();
     drop(simulation); // the aborter sees it is the last one
     let _ = aborter.join();
     let _ = printer.join();
+    if let Some(ran) = ran.filter(|_| started) {
+        note(&format!(
+            "ran {ran:.3} s of simulation time in {took:.1} s ({:.1} times real time)",
+            ran / took
+        ));
+    }
     let failed = |f: Failure| ecus.iter().any(|e| e.state == EcuState::Failed && e.failure == Some(f));
     Ok(if failed(Failure::Protocol) {
         EXIT_PROTOCOL
