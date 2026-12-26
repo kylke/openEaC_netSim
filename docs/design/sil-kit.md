@@ -13,7 +13,7 @@ SIL Kit's own log is turned off: by default it goes to stdout, where the Trace g
 ## Opening
 
 1. Load the library.
-2. Join the registry (`registry`) under a name (`name`). SIL Kit decides how long it tries: at once an error when nothing listens there. A name already taken is an error too. Joining cannot be interrupted: with a registry that accepts and never answers, it fails after 5 s, and a `stop()` waits for that.
+2. Join the registry (`registry`) under a name (`name`). SIL Kit decides how long it tries: at once an error when nothing listens there. A name already taken is an error too. A registry may take a moment to notice that netsim left: within 1 s of leaving one (a Simulation started again at once), an error is retried every 20 ms. Joining cannot be interrupted: with a registry that accepts and never answers, it fails after 5 s, and a `stop()` waits for that.
 3. Note "SIL Kit 5.0.9: joined silkit://localhost:8500 as netsim".
 4. For each shared bus, in order: a CAN controller (`CAN0`, `CAN1`, …) on the SIL Kit network of the bus's name outside, with a handler for the Frames others send, then started.
 5. Ask to be told of the programs that join and leave: each is a note, "Bcm joined SIL Kit", "Bcm left SIL Kit". These are all the programs of that registry, on netsim's buses or not.
