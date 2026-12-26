@@ -490,7 +490,7 @@ fn python_json(items: &[(&str, Json)]) -> String {
     }
     /// The order the Python netsim inserts the keys of the objects it saves.
     fn ordered_keys(m: &serde_json::Map<String, Json>) -> Vec<&str> {
-        let order = ["file", "value", "manifest", "attach", "kind", "bus", "name", "buses", "ecus"];
+        let order = ["file", "value", "manifest", "attach", "kind", "bus", "buses", "ecus", "name"];
         let mut keys: Vec<&str> = m.keys().map(String::as_str).collect();
         keys.sort_by_key(|k| order.iter().position(|o| o == k).unwrap_or(order.len()));
         keys
