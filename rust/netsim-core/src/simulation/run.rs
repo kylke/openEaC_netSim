@@ -969,10 +969,13 @@ impl Inner {
                     }
                 }
             }
-            if self
-                .ecus
-                .iter()
-                .all(|e| matches!(e.state(), s if s.ended() || s == EcuState::Stopped))
+            // Without an ECU under test, it runs until stopped.
+            let had_ecus = !self.ecus.is_empty();
+            if had_ecus
+                && self
+                    .ecus
+                    .iter()
+                    .all(|e| matches!(e.state(), s if s.ended() || s == EcuState::Stopped))
             {
                 self.set_ended(true);
             }
@@ -1279,7 +1282,7 @@ impl Simulation {
     }
 
     /// Waits until no ECU under test runs any more (each one closed, exited
-    /// or failed); true when so.
+    /// or failed); true when so. A Simulation that has none runs until stopped.
     pub fn wait(&self, timeout: Duration) -> bool {
         let ended = lock(&self.inner.ended);
         let (ended, _) = self

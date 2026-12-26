@@ -4,7 +4,7 @@
 
 ```
 netsim show        --network FILE [--value NAME] [--format text|json]
-netsim rest-of-bus --manifest FILE [--manifest FILE ...] [--attach] [--save FILE]
+netsim rest-of-bus [--manifest FILE ...] [--attach] [--save FILE]
                    [--network FILE [--value NAME]] [--connect-timeout S] [--format text|jsonl] [--quiet]
                    [--silkit-bus BUS[=NAME] ... [--silkit-ecu ECU ...] [--silkit-registry URI] [--silkit-name NAME]]
                    [--silkit-library FILE]
@@ -23,7 +23,7 @@ netsim gui         [SIMULATION] [--manifest FILE ...] [--network FILE [--value N
 |---|---|
 | `--network FILE` | The network: a Starlark file, normally the OEM's Network Description, or a Network Extension of it. It `load()`s openEaC's `network.star` itself. For a Simulation, it replaces the network the ECU Manifests (or the Simulation file) name. |
 | `--value NAME` | The network value the file defines (such as `BODY`). It can be left out when the file defines only one. Given without `--network`, it is a usage error. |
-| `--manifest FILE` | The ECU Manifest of an ECU under test ([spec](../../spec/ecu-manifest.md)). Repeat it for several; they start in the order given. |
+| `--manifest FILE` | The ECU Manifest of an ECU under test ([spec](../../spec/ecu-manifest.md)). Repeat it for several; they start in the order given. At least one is needed, unless a bus is shared (`--silkit-bus`). |
 | `--attach` | Connect to every ECU under test already running (started by hand, or under a debugger) instead of starting it with its manifest's command. A manifest without a command is always attached to. |
 | `--connect-timeout S` | How long to wait for each Bus Channel's socket to accept a connection, in seconds (default 30). |
 | `--format text\|jsonl` | How the Trace is printed (default `text`). See [Output](#output). |
@@ -48,7 +48,7 @@ The exact layout is in [Networks and Signals](../design/networks.md#netsim-show)
 
 ## `netsim rest-of-bus`
 
-Runs a Simulation: it starts (or attaches to) each ECU under test, plays every other ECU of the network around them, and prints the Trace. It stops on Ctrl-C or `SIGTERM`, or once no ECU under test runs any more (each one closed a Bus Channel, exited or failed).
+Runs a Simulation: it starts (or attaches to) each ECU under test, plays every other ECU of the network around them, and prints the Trace. It stops on Ctrl-C or `SIGTERM`, or once no ECU under test runs any more (each one closed a Bus Channel, exited or failed). Without an ECU under test (only with `--silkit-bus`, and `--network`), it runs until stopped.
 
 - Periodic and mixed Frames of the Rest of Bus go out every period, on the host clock. On-change Frames go out once at start. All carry their Signals' initial values: nothing changes a Signal from the command line.
 - A Frame an ECU under test sends also goes to the other ECUs under test on its bus.

@@ -144,8 +144,8 @@ struct RunningArgs {
 
 #[derive(Args)]
 struct EcuArgs {
-    /// the ECU Manifest of an ECU under test (spec/ecu-manifest.md); repeat for several. Their network is used when --network is not given
-    #[arg(long, required = true, value_name = "FILE")]
+    /// the ECU Manifest of an ECU under test (spec/ecu-manifest.md); repeat for several. Their network is used when --network is not given. Needed unless a bus is shared (--silkit-bus)
+    #[arg(long, required_unless_present = "silkit_bus", value_name = "FILE")]
     manifest: Vec<PathBuf>,
     /// connect to the ECUs already running instead of starting them with their manifests' commands
     #[arg(long)]
@@ -292,8 +292,8 @@ fn print_events(events: std::sync::mpsc::Receiver<Arc<Event>>, format: TraceForm
     let _ = out.flush();
 }
 
-/// Runs the Simulation until stopped (Ctrl-C, SIGTERM), or until no ECU
-/// under test runs any more. The exit status says how its ECUs ended.
+/// Runs the Simulation until stopped (Ctrl-C, SIGTERM), or until none of its
+/// ECUs under test, if it has some, runs any more. The exit status says how its ECUs ended.
 fn simulate(setup: Result<SimulationSetup, String>, running: &RunningArgs, save: Option<&PathBuf>) -> Result<u8, String> {
     let setup = setup?;
     let timeout = Duration::try_from_secs_f64(running.connect_timeout).map_err(|_| "--connect-timeout must be a number of seconds")?;

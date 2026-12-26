@@ -58,6 +58,7 @@ export function App() {
       onPick: (p) => run(() => api.save(p)),
     });
   const running = state.running;
+  const empty = state.setup.ecus.length + state.setup.connections.length === 0;
 
   return (
     <div className="app">
@@ -75,10 +76,10 @@ export function App() {
         <button disabled={running} onClick={() => setPicker({ title: "Open a Simulation file", kinds: ["simulation"], onPick: (p) => run(() => api.open(p)) })}>
           Open…
         </button>
-        <button onClick={() => (state.file ? run(() => api.save()) : saveAs())} disabled={state.setup.ecus.length === 0}>
+        <button onClick={() => (state.file ? run(() => api.save()) : saveAs())} disabled={empty}>
           Save
         </button>
-        <button onClick={saveAs} disabled={state.setup.ecus.length === 0}>
+        <button onClick={saveAs} disabled={empty}>
           Save as…
         </button>
         {running ? (

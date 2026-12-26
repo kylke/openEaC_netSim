@@ -108,6 +108,23 @@ export function EcuList({ state, run, pick }: Props) {
         </div>
       </section>
 
+      {state.setup.connections.length > 0 && (
+        <section>
+          <h2>Outside connections</h2>
+          {state.setup.connections.map((c, i) => (
+            <p key={i}>
+              <strong>{c.kind}</strong> shares {c.buses.map((b) => (b.name === b.bus ? b.bus : `${b.bus} as ${b.name}`)).join(", ")}
+              {c.ecus.length > 0 && (
+                <>
+                  <br />
+                  <span className="muted small">played outside: {c.ecus.join(", ")}</span>
+                </>
+              )}
+            </p>
+          ))}
+        </section>
+      )}
+
       <section>
         <label>
           <input type="checkbox" checked={state.setup.rest_of_bus} disabled={running} onChange={(ev) => run(() => api.setRestOfBus(ev.target.checked))} /> play the
@@ -116,7 +133,7 @@ export function EcuList({ state, run, pick }: Props) {
         <p className="muted small">Off: only the Trace of the ECUs under test.</p>
       </section>
 
-      {state.problem && state.setup.ecus.length > 0 && (
+      {state.problem && state.setup.ecus.length + state.setup.connections.length > 0 && (
         <section className="problem small" role="status">
           {state.problem}
         </section>

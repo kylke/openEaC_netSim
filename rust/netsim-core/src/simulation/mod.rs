@@ -136,9 +136,19 @@ impl SimulationSetup {
                 Some(_) => return Err(fail("network.value must be a non-empty string".into())),
             }
         }
+        let connections = match data.get("connections") {
+            None => Vec::new(),
+            Some(Json::Array(c)) => c
+                .iter()
+                .enumerate()
+                .map(|(i, c)| read_connection(c).map_err(|text| fail(format!("connections[{i}]{text}"))))
+                .collect::<Result<_, _>>()?,
+            Some(_) => return Err(fail("connections must be a list".into())),
+        };
         let ecus = match data.get("ecus") {
-            Some(Json::Array(e)) if !e.is_empty() => e,
-            _ => return Err(fail("ecus must be a non-empty list".into())),
+            Some(Json::Array(e)) if !e.is_empty() || !connections.is_empty() => e.as_slice(),
+            None if !connections.is_empty() => &[],
+            _ => return Err(fail("ecus must be a non-empty list (without connections)".into())),
         };
         let mut result = Vec::new();
         for (i, e) in ecus.iter().enumerate() {
@@ -159,15 +169,6 @@ impl SimulationSetup {
                 attach,
             });
         }
-        let connections = match data.get("connections") {
-            None => Vec::new(),
-            Some(Json::Array(c)) => c
-                .iter()
-                .enumerate()
-                .map(|(i, c)| read_connection(c).map_err(|text| fail(format!("connections[{i}]{text}"))))
-                .collect::<Result<_, _>>()?,
-            Some(_) => return Err(fail("connections must be a list".into())),
-        };
         let rest_of_bus = match data.get("rest_of_bus") {
             None => true,
             Some(Json::Bool(b)) => *b,
@@ -256,8 +257,10 @@ impl SimulationSetup {
 
     /// Loads the manifests and the network and checks them against each other.
     pub fn check(&self) -> Result<CheckedSetup, SimulationError> {
-        if self.ecus.is_empty() {
-            return Err(SimulationError::Setup("a Simulation needs at least one ECU under test".into()));
+        if self.ecus.is_empty() && self.connections.is_empty() {
+            return Err(SimulationError::Setup(
+                "a Simulation needs at least one ECU under test, or an outside connection".into(),
+            ));
         }
         let manifests = self
             .ecus

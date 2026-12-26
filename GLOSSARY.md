@@ -99,7 +99,7 @@ The file that tells the Network Simulator how to run one ECU Application and att
 _Avoid_: ECU description, run description, config
 
 **Simulation**:
-One run of the Network Simulator: a network, the ECUs under test added to it from their ECU Manifests, the Rest of Bus played around them, the outside connections that share its buses, and their Trace.
+One run of the Network Simulator: a network, the ECUs under test added to it from their ECU Manifests (none is needed when an outside connection shares a bus), the Rest of Bus played around them, the outside connections that share its buses, and their Trace.
 _Avoid_: session, scenario (openEaC's Scenario is something else), project
 
 **Simulation file**:

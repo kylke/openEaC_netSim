@@ -19,7 +19,7 @@ A Simulation file saves what a Simulation is made of: its network, its ECUs unde
 |---|---|---|---|
 | `format` | string | yes | `"netsim-simulation/1"`. A reader refuses a format it does not know. |
 | `network` | object | no | The network the Simulation plays: `file` (a non-empty string: the path of a `.star` file) and `value` (a non-empty string, optional: the network value it defines, needed when it defines more than one). Without it, the network the ECU Manifests name: those that name one must all name the same file and value, and at least one must. |
-| `ecus` | non-empty list of objects | yes | The ECUs under test, in the order they are started. Each: `manifest` (a non-empty string: the path of its ECU Manifest), and `attach` (a boolean, default `false`): connect to the ECU already running instead of starting it with its manifest's command. |
+| `ecus` | non-empty list of objects | yes, without `connections` | The ECUs under test, in the order they are started. With `connections`, it may be empty or left out (`network` is then required, since no ECU Manifest names one). Each: `manifest` (a non-empty string: the path of its ECU Manifest), and `attach` (a boolean, default `false`): connect to the ECU already running instead of starting it with its manifest's command. |
 | `connections` | list of objects | no | The outside connections ([below](#outside-connections)). Default: none. |
 | `rest_of_bus` | boolean | no | Whether netsim plays the other ECUs of the network (default `true`); `false` only traces. |
 
