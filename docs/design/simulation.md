@@ -91,7 +91,7 @@ After all ECUs under test, when the setup plays the Rest of Bus:
 
 Then the watcher starts, and the Simulation is `running`.
 
-A `stop()` (or `abort()`) during `start()` makes it give up: no further ECU is started, a connection being retried stops, and a command still starting is sent `SIGTERM`.
+A `stop()` (or `abort()`) during `start()` makes it give up: no further ECU is started, a connection being retried stops, and a command still starting is sent `SIGTERM`. An outside connection being opened is not interrupted: `stop()` waits for it, and no other is opened.
 
 ## The router of each bus
 
@@ -110,7 +110,7 @@ An outside connection shares some buses of the Simulation with programs or hardw
 - **To the outside:** everything on a shared bus, from the ECUs under test and the Rest of Bus, through its writer. As for an ECU under test, up to 1000 Frames wait for it, and later ones are dropped, with the notes "silkit: bus Body: not reading: Frames to it are dropped" and "… reading again: …". When a Frame cannot be sent, the first time is noted ("silkit: bus Body: cannot send: …").
 - **From the outside:** a Frame goes to every ECU under test on its bus, then into the Trace as `ext`. It is never sent back outside. One that contradicts the network is delivered all the same, and [flagged in the Trace](trace.md#problems).
 - **What a Bus Channel cannot carry** is dropped: a CAN FD frame (or any with more than 8 bytes), a remote frame, an id out of range. The first of each on a bus is noted ("silkit: bus Body: dropped a CAN FD frame, which a Bus Channel cannot carry (later ones are only counted)"), and their number when the connection closes ("silkit: bus Body: 12 dropped: a CAN FD frame, …").
-- **ECUs played outside** are never played by the Rest of Bus. When their tool is missing or stops, they are silent.
+- **ECUs played outside** are never played by the Rest of Bus. When their tool is missing or stops, they are silent. They are silent on the buses their connection does not share too; for each of these that is played and that they send on, a note says so ("silkit: Bcm is not played on bus Chassis, which silkit does not share").
 - When it opens, notes say what it shares: "silkit: sharing bus Body as CAN1", "silkit: played outside: Bcm".
 
 Outside connections do not keep a Simulation running: it ends with its last ECU under test, as without them.

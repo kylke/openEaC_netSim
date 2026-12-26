@@ -391,30 +391,34 @@ impl Writer {
 
 fn write_loop(receiver: Receiver<WriteItem>, mut send: SendBatch, drops: Arc<Drops>, closed: Arc<AtomicBool>, label: Label) {
     let mut batch: Vec<WriteItem> = Vec::with_capacity(WRITE_BATCH);
-    while let Ok(first) = receiver.recv() {
+    loop {
+        let first = match receiver.try_recv() {
+            Ok(item) => item,
+            Err(TryRecvError::Disconnected) => return,
+            Err(TryRecvError::Empty) => {
+                // All was sent: it keeps up again.
+                if drops.dropping.load(Ordering::Relaxed) && !closed.load(Ordering::Relaxed) {
+                    if let Some(lost) = drops.end_episode() {
+                        label.note(&format!("reading again: {lost}"));
+                    }
+                }
+                match receiver.recv() {
+                    Ok(item) => item,
+                    Err(_) => return,
+                }
+            }
+        };
         if closed.load(Ordering::Relaxed) {
             return;
         }
         batch.clear();
         batch.push(first);
-        let mut empty = false;
         while batch.len() < WRITE_BATCH {
-            match receiver.try_recv() {
-                Ok(item) => batch.push(item),
-                Err(TryRecvError::Empty) => {
-                    empty = true;
-                    break;
-                }
-                Err(TryRecvError::Disconnected) => break,
-            }
+            let Ok(item) = receiver.try_recv() else { break };
+            batch.push(item);
         }
         if send(&batch).is_err() {
             return; // that ECU ended: the Simulation reports it
-        }
-        if empty && drops.dropping.load(Ordering::Relaxed) && !closed.load(Ordering::Relaxed) {
-            if let Some(lost) = drops.end_episode() {
-                label.note(&format!("reading again: {lost}"));
-            }
         }
     }
 }
@@ -637,9 +641,12 @@ impl Inner {
     // Outside connections
 
     /// Opens each one, and attaches it to the routers of its buses. On an
-    /// error, those already open are closed.
+    /// error, those already open are closed. A stop() keeps the next from opening.
     fn open_connections(self: &Arc<Self>) -> Result<(), String> {
         for (i, c) in self.connections.iter().enumerate() {
+            if self.stopping() {
+                break;
+            }
             let kind = c.kind.name();
             lock(&c.refused).clear();
             let (on_frame, on_note) = (Arc::downgrade(self), Arc::downgrade(self));
@@ -1240,6 +1247,20 @@ impl Simulation {
                     );
                 }
             }
+            for c in &sim.connections {
+                let kind = c.kind.name();
+                for ecu in &c.setup.ecus {
+                    for router in &played {
+                        let sends = sim.network.sent_by(ecu).any(|f| *f.bus == *router.name);
+                        if sends && !c.setup.buses.iter().any(|b| *b.bus == *router.name) {
+                            sim.note(
+                                None,
+                                &format!("{kind}: {ecu} is not played on bus {}, which {kind} does not share", router.name),
+                            );
+                        }
+                    }
+                }
+            }
             let sinks = played.iter().map(|r| (r.name.to_string(), (*r).clone() as Arc<dyn FrameSink>));
             match RestOfBus::new(sim.network.clone(), not_played, sinks).start() {
                 Ok(rest) => *lock(&sim.rest) = Some(rest),
@@ -1315,5 +1336,54 @@ impl Simulation {
 impl Drop for Simulation {
     fn drop(&mut self) {
         self.stop();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The queue may empty with a batch that is full: the episode of drops
+    /// ends then too, without waiting for a later Frame.
+    #[test]
+    fn drops_end_when_the_last_batch_is_full() {
+        let (calls, called) = mpsc::channel();
+        let (go, gone) = mpsc::channel::<()>();
+        let send: SendBatch = Box::new(move |batch| {
+            let _ = calls.send(batch.len());
+            let _ = gone.recv();
+            Ok(())
+        });
+        let label = Label {
+            sim: Weak::new(),
+            ecu: None,
+            what: "test".into(),
+        };
+        let writer = Writer::new(label, send, Arc::new(AtomicU64::new(0)));
+        let item: WriteItem = (0x100, [0; MAX_LENGTH], 0, false);
+        writer.put(item);
+        assert_eq!(called.recv().unwrap(), 1);
+        for _ in 0..WRITE_QUEUE + 1 {
+            writer.put(item); // the last is dropped
+        }
+        assert!(writer.drops.dropping.load(Ordering::Relaxed));
+        let mut left = WRITE_QUEUE;
+        while left > 0 {
+            go.send(()).unwrap();
+            let batch = called.recv().unwrap(); // it is sending this one
+            left -= batch;
+            if left > 0 && left < WRITE_BATCH {
+                for _ in left..WRITE_BATCH {
+                    writer.put(item); // so that the last batch is a full one
+                }
+                left = WRITE_BATCH;
+            }
+        }
+        go.send(()).unwrap();
+        let limit = Instant::now() + Duration::from_secs(5);
+        while writer.drops.dropping.load(Ordering::Relaxed) {
+            assert!(Instant::now() < limit, "the episode has not ended");
+            std::thread::sleep(Duration::from_millis(1));
+        }
     }
 }

@@ -30,9 +30,10 @@ struct State {
 #[derive(Default, Clone)]
 struct Fake {
     state: Arc<Mutex<State>>,
-    /// What `open` fails with.
+    /// What `open` fails with, once `room` are open.
     refuses: Option<String>,
-    /// `send` waits while it is true.
+    room: usize,
+    /// `send` and `open` wait while it is true.
     stuck: Arc<(Mutex<bool>, Condvar)>,
 }
 
@@ -49,10 +50,11 @@ impl ConnectionKind for Fake {
     }
 
     fn open(&self, _setup: &SetupConnection, events: ConnectionEvents) -> Result<Box<dyn OutsideConnection>, String> {
-        if let Some(error) = &self.refuses {
+        self.wait();
+        let mut state = self.state.lock().unwrap();
+        if let Some(error) = self.refuses.as_ref().filter(|_| state.opened >= self.room) {
             return Err(error.clone());
         }
-        let mut state = self.state.lock().unwrap();
         state.events = Some(events);
         state.opened += 1;
         Ok(Box::new(self.clone()))
@@ -61,8 +63,7 @@ impl ConnectionKind for Fake {
 
 impl OutsideConnection for Fake {
     fn send(&self, bus: &str, can_id: u32, data: &[u8], extended: bool) -> Result<(), String> {
-        let (stuck, changed) = &*self.stuck;
-        drop(changed.wait_while(stuck.lock().unwrap(), |s| *s).unwrap());
+        self.wait();
         self.state
             .lock()
             .unwrap()
@@ -77,6 +78,16 @@ impl OutsideConnection for Fake {
 }
 
 impl Fake {
+    fn wait(&self) {
+        let (stuck, changed) = &*self.stuck;
+        drop(changed.wait_while(stuck.lock().unwrap(), |s| *s).unwrap());
+    }
+
+    fn stick(&self, stuck: bool) {
+        *self.stuck.0.lock().unwrap() = stuck;
+        self.stuck.1.notify_all();
+    }
+
     fn sent(&self) -> Vec<Sent> {
         self.state.lock().unwrap().sent.clone()
     }
@@ -308,6 +319,91 @@ fn a_connection_that_cannot_open_stops_the_simulation_from_starting() {
     assert!(!side.connected(Duration::ZERO)); // no ECU under test was started
 }
 
+/// The Door on the first of three buses.
+fn three_buses(tmp: &TempDir, openeac: &Path, connections: Vec<SetupConnection>) -> (EcuSide, SimulationSetup) {
+    let network = tmp.write(
+        "three.star",
+        &format!(
+            r#"load("{}", "bus", "frame", "network", "signal")
+THREE = network(
+    language = 1,
+    contributor = "oem",
+    buses = [bus(name = b, bitrate = 500000) for b in ["Body", "Chassis", "Rear"]],
+    ecus = ["Door", "Bcm"],
+    frames = [
+        frame(name = b + "Speed", bus = b, id = 0x100, sender = "Bcm", length = 1, send = "periodic", period_ms = 10, signals = [
+            signal(name = "Speed" + b, start_bit = 0, bits = 8, receivers = ["Door"]),
+        ])
+        for b in ["Body", "Chassis", "Rear"]
+    ],
+)
+"#,
+            network_star(openeac).display()
+        ),
+    );
+    let (side, setup) = door(tmp, openeac, connections);
+    (side, setup.with_network(network, None))
+}
+
+/// An ECU played outside is silent on the buses its connection does not share:
+/// a note says so for each that is played.
+#[test]
+fn an_ecu_played_outside_is_silent_on_a_bus_not_shared() {
+    let Some(openeac) = needs_openeac() else { return };
+    let tmp = TempDir::new();
+    let fake = Fake::default();
+    let (side, setup) = three_buses(&tmp, &openeac, vec![shares(&[("Chassis", None)], &["Bcm"])]);
+    let simulation = Arc::new(setup.create_with(5 * SECOND, &fake.kinds()).unwrap());
+    let mut events = Events::new(&simulation);
+    start(&simulation, &[&side]);
+    let notes = events.notes();
+    let silent: Vec<_> = notes.iter().filter(|n| n.contains("is not played on")).collect();
+    assert_eq!(silent, ["fake: Bcm is not played on bus Body, which fake does not share"]);
+    simulation.stop();
+}
+
+/// The second of two cannot open: the first is closed again.
+#[test]
+fn the_connections_already_open_are_closed_when_one_cannot_open() {
+    let Some(openeac) = needs_openeac() else { return };
+    let tmp = TempDir::new();
+    let fake = Fake {
+        refuses: Some("nobody there".into()),
+        room: 1,
+        ..Fake::default()
+    };
+    let both = vec![shares(&[("Body", None)], &[]), shares(&[("Chassis", None)], &[])];
+    let (_side, setup) = three_buses(&tmp, &openeac, both);
+    let simulation = setup.create_with(5 * SECOND, &fake.kinds()).unwrap();
+    assert_eq!(simulation.start().unwrap_err().to_string(), "fake: nobody there");
+    let state = fake.state.lock().unwrap();
+    assert_eq!((state.opened, state.closed), (1, 1));
+}
+
+/// Stopped while the first of two opens: the second is not opened, and no ECU
+/// under test is started.
+#[test]
+fn a_stop_while_a_connection_opens_opens_no_other() {
+    let Some(openeac) = needs_openeac() else { return };
+    let tmp = TempDir::new();
+    let fake = Fake::default();
+    fake.stick(true);
+    let both = vec![shares(&[("Body", None)], &[]), shares(&[("Chassis", None)], &[])];
+    let (side, setup) = three_buses(&tmp, &openeac, both);
+    let simulation = Arc::new(setup.create_with(5 * SECOND, &fake.kinds()).unwrap());
+    let starting = simulation.clone();
+    let start = std::thread::spawn(move || starting.start().unwrap());
+    until(|| simulation.state() == SimState::Starting);
+    simulation.abort();
+    fake.stick(false);
+    start.join().unwrap();
+    simulation.stop();
+    let state = fake.state.lock().unwrap();
+    assert!(state.opened <= 1, "{}", state.opened); // none, when stopped before it
+    assert_eq!(state.opened, state.closed);
+    assert!(!side.connected(Duration::ZERO));
+}
+
 /// A tool that does not keep up delays nobody, and its lost Frames are said.
 #[test]
 fn an_outside_that_does_not_take_frames_delays_only_itself() {
@@ -318,7 +414,7 @@ fn an_outside_that_does_not_take_frames_delays_only_itself() {
     let simulation = Arc::new(setup.create_with(5 * SECOND, &fake.kinds()).unwrap());
     let mut events = Events::new(&simulation);
     start(&simulation, &[&side]);
-    *fake.stuck.0.lock().unwrap() = true;
+    fake.stick(true);
     for i in 0..1200 {
         side.send(&frame_bytes(0x120, &[0; 8], i));
     }
@@ -330,8 +426,7 @@ fn an_outside_that_does_not_take_frames_delays_only_itself() {
     });
     fake.receive("Body", can(0x200, &[0; 4])); // the other way still works
     until(|| !side.frames().is_empty());
-    *fake.stuck.0.lock().unwrap() = false;
-    fake.stuck.1.notify_all();
+    fake.stick(false);
     until(|| events.notes().iter().any(|n| n.starts_with("fake: bus Body: reading again: ")));
     simulation.stop();
 }
@@ -358,29 +453,8 @@ fn a_simulation_started_again_connects_again() {
 fn a_shared_bus_is_played_without_an_ecu_under_test_on_it() {
     let Some(openeac) = needs_openeac() else { return };
     let tmp = TempDir::new();
-    let network = tmp.write(
-        "two.star",
-        &format!(
-            r#"load("{}", "bus", "frame", "network", "signal")
-TWO = network(
-    language = 1,
-    contributor = "oem",
-    buses = [bus(name = b, bitrate = 500000) for b in ["Body", "Chassis", "Rear"]],
-    ecus = ["Door", "Bcm"],
-    frames = [
-        frame(name = b + "Speed", bus = b, id = 0x100, sender = "Bcm", length = 1, send = "periodic", period_ms = 10, signals = [
-            signal(name = "Speed" + b, start_bit = 0, bits = 8, receivers = ["Door"]),
-        ])
-        for b in ["Body", "Chassis", "Rear"]
-    ],
-)
-"#,
-            network_star(&openeac).display()
-        ),
-    );
     let fake = Fake::default();
-    let (side, setup) = door(&tmp, &openeac, vec![shares(&[("Chassis", None)], &[])]);
-    let setup = setup.with_network(network, None);
+    let (side, setup) = three_buses(&tmp, &openeac, vec![shares(&[("Chassis", None)], &[])]);
     let simulation = Arc::new(setup.create_with(5 * SECOND, &fake.kinds()).unwrap());
     let mut events = Events::new(&simulation);
     start(&simulation, &[&side]);
