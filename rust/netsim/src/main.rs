@@ -2,8 +2,8 @@
 //! netsim: the Bus Side of the Bus Channels of emulated ECUs (adr/0004).
 //!
 //! Exit status: 0 when stopped, or when every ECU under test closed a Bus
-//! Channel or exited; 1 when an ECU under test cannot be started or a Bus
-//! Channel cannot be reached; 2 on a usage, manifest, Simulation file or
+//! Channel or exited; 1 when an ECU under test cannot be started, or a Bus
+//! Channel or an outside connection cannot be reached; 2 on a usage, manifest, Simulation file or
 //! network error; 3 when an ECU speaks a Bus Channel protocol version this
 //! tool does not know.
 
@@ -252,7 +252,8 @@ fn simulate(setup: Result<SimulationSetup, String>, running: &RunningArgs, save:
             }
         })
     };
-    let _ = simulation.start();
+    // It fails when an outside connection cannot be opened: a note says why.
+    let started = simulation.start().is_ok();
     while !signals::stop_requested() && !simulation.wait(Duration::from_millis(50)) {}
     simulation.stop();
     simulation.unsubscribe(subscription.id);
@@ -263,7 +264,7 @@ fn simulate(setup: Result<SimulationSetup, String>, running: &RunningArgs, save:
     let failed = |f: Failure| ecus.iter().any(|e| e.state == EcuState::Failed && e.failure == Some(f));
     Ok(if failed(Failure::Protocol) {
         EXIT_PROTOCOL
-    } else if failed(Failure::Start) {
+    } else if !started || failed(Failure::Start) {
         EXIT_CHANNEL
     } else {
         EXIT_OK

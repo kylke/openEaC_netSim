@@ -21,7 +21,7 @@ Only this machine can use the GUI, and only someone who has the token: it lets i
 ```
 ┌ netsim · network DOOR · oem, door-supplier  [running]        door.sim.json  Open… Save Save as… [Stop] ┐
 ├──────────────────────┬──────────────────────────────────────────────────────────────────────────────────┤
-│ ECUs under test      │ Filter: ________  [rx and tx ▾] ☐ problems only   1,234 Frames  Pause Follow …    │
+│ ECUs under test      │ Filter: ________  [all directions ▾] ☐ problems only  1,234 Frames  Pause Follow… │
 │  door   plays Door   │ time (s)   dir bus  ECU  id    Frame       Signals                               │
 │  [running]  on Body  │ 0.110006   rx  Body Door 0x120 DoorStatus  DoorOpen=closed DoorLocked=1 …        │
 │  ☐ attach  remove    │ 0.150123   tx  Body      0x200 BcmCommand  LockRequest=0 VehicleSpeed=0 km/h     │
@@ -80,8 +80,8 @@ A table with one row per Frame, newest at the bottom. It only draws the rows on 
 
 | Column | Content |
 |---|---|
-| time (s) | For `rx`, the ECU time of the Frame; for `tx`, the host time since the Simulation started. In seconds, to the microsecond. Hover over it to see which clock it is. |
-| dir | `rx`: sent by an ECU under test. `tx`: sent by the Rest of Bus. |
+| time (s) | For `rx`, the ECU time of the Frame; for `tx` and `ext`, the host time since the Simulation started. In seconds, to the microsecond. Hover over it to see which clock it is. |
+| dir | `rx`: sent by an ECU under test. `tx`: sent by the Rest of Bus. `ext`: received from an outside connection. |
 | bus | The bus. |
 | ECU | The ECU under test that sent an `rx` Frame. |
 | id | The CAN id, in hexadecimal. |
@@ -89,7 +89,7 @@ A table with one row per Frame, newest at the bottom. It only draws the rows on 
 | Signals | Each Signal's physical value with its unit or value name; the raw data for an unknown Frame. A problem follows in brackets. |
 
 - **Filter**: words that must all appear in a row's Frame name, id (`0x120` or `120`), bus, ECU, Signal names or problem, ignoring case.
-- **rx and tx / rx / tx**: show only one direction.
+- **all directions / rx / tx / ext**: show only one direction.
 - **problems only**: only rows with a problem.
 - The count of Frames shown, and of all held when a filter hides some.
 - **Pause** freezes the table on what it shows. **Resume** goes back to the live Trace, which kept filling meanwhile.

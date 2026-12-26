@@ -59,9 +59,10 @@ export function TraceView({ trace, units }: Props) {
           spellCheck={false}
         />
         <select value={filter.dir} onChange={(e) => setFilter({ ...filter, dir: e.target.value as Filter["dir"] })} aria-label="direction">
-          <option value="all">rx and tx</option>
+          <option value="all">all directions</option>
           <option value="rx">rx: from ECUs under test</option>
           <option value="tx">tx: from the Rest of Bus</option>
+          <option value="ext">ext: from outside tools</option>
         </select>
         <label className="small">
           <input type="checkbox" checked={filter.problemsOnly} onChange={(e) => setFilter({ ...filter, problemsOnly: e.target.checked })} /> problems only

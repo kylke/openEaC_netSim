@@ -51,7 +51,7 @@ The Trace is kept outside React, in a store that React reads through `useSyncExt
 
 A row is shown when all of these hold:
 
-- the direction is the one chosen (`rx`, `tx`, or both);
+- the direction is the one chosen (`rx`, `tx`, `ext`, or all);
 - with "problems only", it has a problem;
 - every word of the filter text (split at spaces, ignoring case) appears in the text made of: its Frame name, its id as `0x…` and as plain hexadecimal, its bus, its ECU, its problem, and the names of its Signals.
 

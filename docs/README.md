@@ -48,7 +48,7 @@ The [ADRs](../adr/) say why netsim is built as it is:
 - [0003](../adr/0003-the-gui-is-a-web-front-end-served-by-netsim.md): the GUI is a web front end that netsim serves on 127.0.0.1.
 - [0004](../adr/0004-netsim-is-a-rust-workspace-its-core-is-the-api.md): netsim is a Rust workspace, whose core is the API.
 - [0005](../adr/0005-netsim-judges-no-timing.md): netsim judges no timing, neither its own nor an ECU's.
-- [0006](../adr/0006-outside-tools-join-buses-through-outside-connections.md): outside tools join a Simulation's buses through outside connections, SIL Kit first (not built yet).
+- [0006](../adr/0006-outside-tools-join-buses-through-outside-connections.md): outside tools join a Simulation's buses through outside connections, SIL Kit first (the core is built, SIL Kit is not yet).
 
 ## Working on netsim
 

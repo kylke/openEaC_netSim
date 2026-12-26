@@ -91,7 +91,7 @@ host     50000 us  tx Body 0x200 BcmCommand  LockRequest=0 VehicleSpeed=0 km/h
 ecu    1000001 us  rx Body 0x555  ab  [unknown]
 ```
 
-`rx` lines carry the ECU time (`time_us`) of the Frame, `tx` lines the host time since the Simulation started. Physical values are shown with their unit or their value name. A problem (an unknown id, a wrong length, a Frame the network gives to another sender) is shown in brackets. `--format jsonl` prints one JSON object per Frame instead. [The Trace](../design/trace.md) defines both forms field by field.
+`rx` lines carry the ECU time (`time_us`) of the Frame, `tx` and `ext` lines (Frames from an [outside connection](../design/simulation.md#outside-connections)) the host time since the Simulation started. Physical values are shown with their unit or their value name. A problem (an unknown id, a wrong length, a Frame the network gives to another sender) is shown in brackets. `--format jsonl` prints one JSON object per Frame instead. [The Trace](../design/trace.md) defines both forms field by field.
 
 Printing never slows the bus. When whatever reads stdout falls behind by more than about 65,000 events (some 2 s of four full 1 Mbit/s buses), the later ones are not printed until it catches up, and a note says how many were lost: `netsim: the output could not keep up: 1234 events were not printed`.
 
@@ -102,7 +102,7 @@ The first notes say which network is played (`netsim: network DOOR: oem, door-su
 | Status | When |
 |---|---|
 | 0 | Stopped (Ctrl-C, `SIGTERM`), or every ECU under test ended by closing a Bus Channel or exiting. |
-| 1 | An ECU under test could not be started, or its Bus Channel could not be reached (the others may have run). |
+| 1 | An ECU under test could not be started, or its Bus Channel could not be reached (the others may have run); or an outside connection could not be opened (nothing ran). |
 | 2 | A usage error, or an ECU Manifest, Simulation file or network that is wrong or does not load (with the file and line). |
 | 3 | An ECU under test spoke a Bus Channel protocol version netsim does not know, or broke the protocol. |
 
