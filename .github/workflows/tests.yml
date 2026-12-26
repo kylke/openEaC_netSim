@@ -93,6 +93,16 @@ jobs:
         working-directory: netsim/rust
         run: cargo fmt --check
 
+      # The real SIL Kit, for netsim-silkit's tests (adr/0006): Vector's release,
+      # at a fixed version and checksum.
+      - name: Get SIL Kit
+        run: |
+          name=SilKit-5.0.9-ubuntu-22.04-x86_64-gcc
+          curl -fsSL -o silkit.zip "https://github.com/vectorgrp/sil-kit/releases/download/v5.0.9/$name.zip"
+          echo "aaaa84c3d82cb93e06ab77c0c55d5a0e1fd1bd21c3ea34eb76d200f82b70ea42  silkit.zip" | sha256sum -c
+          unzip -q silkit.zip
+          echo "NETSIM_SILKIT_DIR=$PWD/$name/SilKit" >> "$GITHUB_ENV"
+
       - name: Clippy
         working-directory: netsim/rust
         run: cargo clippy --locked --all-targets -- -D warnings
@@ -102,6 +112,7 @@ jobs:
         env:
           OPENEAC_DIR: ${{ github.workspace }}/openEaC
           NETSIM_REQUIRE_OPENEAC: "1"
+          NETSIM_REQUIRE_SILKIT: "1"
           NETSIM_REQUIRE_GUI: ${{ matrix.rust == 'stable' && '1' || '' }}
         run: cargo test --locked
 

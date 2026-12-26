@@ -747,7 +747,7 @@ mod request_tests {
     #[test]
     fn an_ecu_route_needs_a_numeric_index() {
         use netsim_core::simulation::SimulationSetup;
-        let ws = Workspace::new(SimulationSetup::new(Vec::new()), None, Duration::from_secs(1));
+        let ws = Workspace::new(SimulationSetup::new(Vec::new()), None, Duration::from_secs(1), Vec::new());
         let server = Server::new(ws, 7420, "t".into(), Files::Folder(PathBuf::from("/nowhere")));
         let (parts, ()) = axum::http::Request::builder().body(()).unwrap().into_parts();
         for (method, path) in [

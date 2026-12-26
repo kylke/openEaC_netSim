@@ -6,10 +6,13 @@
 netsim show        --network FILE [--value NAME] [--format text|json]
 netsim rest-of-bus --manifest FILE [--manifest FILE ...] [--attach] [--save FILE]
                    [--network FILE [--value NAME]] [--connect-timeout S] [--format text|jsonl] [--quiet]
+                   [--silkit-bus BUS[=NAME] ... [--silkit-ecu ECU ...] [--silkit-registry URI] [--silkit-name NAME]]
+                   [--silkit-library FILE]
 netsim trace       (the same options as rest-of-bus)
 netsim run         SIMULATION [--network FILE [--value NAME]] [--connect-timeout S] [--format text|jsonl] [--quiet]
+                   [--silkit-library FILE]
 netsim gui         [SIMULATION] [--manifest FILE ...] [--network FILE [--value NAME]]
-                   [--port N] [--no-browser] [--connect-timeout S]
+                   [--port N] [--no-browser] [--connect-timeout S] [--silkit-library FILE]
 ```
 
 `netsim --help` and `netsim COMMAND --help` print the same, briefly.
@@ -25,6 +28,12 @@ netsim gui         [SIMULATION] [--manifest FILE ...] [--network FILE [--value N
 | `--connect-timeout S` | How long to wait for each Bus Channel's socket to accept a connection, in seconds (default 30). |
 | `--format text\|jsonl` | How the Trace is printed (default `text`). See [Output](#output). |
 | `--quiet` | Do not print the Trace (notes and consoles still go to stderr). |
+| `--silkit-bus BUS[=NAME]` | Share this bus with outside tools through [SIL Kit](sil-kit.md), under `NAME` when it is called otherwise there. Repeat it for several. |
+| `--silkit-ecu ECU` | An ECU that an outside tool plays: the Rest of Bus leaves it out. Repeat it for several. |
+| `--silkit-registry URI`, `--silkit-name NAME` | SIL Kit's registry (default `silkit://localhost:8500`), and the name netsim joins it under (default `netsim`). |
+| `--silkit-library FILE` | SIL Kit's `libSilKit.so` (default: the one in the system's library folders). It is loaded only when the Simulation shares a bus through SIL Kit. A Simulation file does not save it: it is a matter of the machine. |
+
+`--silkit-ecu`, `--silkit-registry` and `--silkit-name` need a `--silkit-bus`. `--save` saves all of these but the library.
 
 When no network is given, the Simulation plays the one the ECU Manifests name. They must all name the same file and value, and at least one must name one.
 
@@ -45,7 +54,7 @@ Runs a Simulation: it starts (or attaches to) each ECU under test, plays every o
 - A Frame an ECU under test sends also goes to the other ECUs under test on its bus.
 - An ECU under test that cannot start is played by the Rest of Bus instead, on the buses where another ECU under test runs. The others run on.
 - An ECU under test that ends while others run falls silent, as on a real bus where it died: the Rest of Bus does not take it over.
-- A bus where no ECU under test runs is not played: a note says so.
+- A bus where no ECU under test runs, and that is not shared through SIL Kit, is not played: a note says so.
 - An ECU under test that stops reading (paused in a debugger) delays only itself: once 1000 Frames wait for it, later ones to it are dropped, with a note, until it reads again; then a note says how many were dropped, and for how long (`netsim: door: Bus Channel Body: reading again: 1234 Frames dropped over 3.2 s`). The Trace still lists them: it shows what was sent on the bus.
 - netsim judges no timing. On a host too slow for all its ECUs, the Rest of Bus skips the periodic sends it missed rather than sending them in a burst, without a note: judge an ECU's periods in its ECU time, and its real timing on hardware.
 

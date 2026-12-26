@@ -105,9 +105,9 @@ Each bus of the network has a router. It holds one **writer** per ECU under test
 
 ## Outside connections
 
-An outside connection shares some buses of the Simulation with programs or hardware outside it ([ADR 0006](../../adr/0006-outside-tools-join-buses-through-outside-connections.md)). The core knows only what every **kind** of connection does: open, send a Frame, receive one, tell a note, close. Each kind is a crate of its own, and the front end gives the Simulation those it has. This netsim has none yet.
+An outside connection shares some buses of the Simulation with programs or hardware outside it ([ADR 0006](../../adr/0006-outside-tools-join-buses-through-outside-connections.md)). The core knows only what every **kind** of connection does: open, send a Frame, receive one, tell a note, close. Each kind is a crate of its own, and the front end gives the Simulation those it has: `silkit`, which [The SIL Kit connection](sil-kit.md) describes.
 
-- **To the outside:** everything on a shared bus, from the ECUs under test and the Rest of Bus, through its writer. As for an ECU under test, up to 1000 Frames wait for it, and later ones are dropped, with the notes "silkit: bus Body: not reading: Frames to it are dropped" and "… reading again: …". When a Frame cannot be sent, the first time is noted ("silkit: bus Body: cannot send: …").
+- **To the outside:** everything on a shared bus, from the ECUs under test and the Rest of Bus, through its writer. As for an ECU under test, up to 1000 Frames wait for it, and later ones are dropped, with the notes "silkit: bus Body: not reading: Frames to it are dropped" and "… reading again: …". This needs a kind whose sending waits for the outside: [SIL Kit's does not](sil-kit.md#frames). When a Frame cannot be sent, the first time is noted ("silkit: bus Body: cannot send: …").
 - **From the outside:** a Frame goes to every ECU under test on its bus, then into the Trace as `ext`. It is never sent back outside. One that contradicts the network is delivered all the same, and [flagged in the Trace](trace.md#problems).
 - **What a Bus Channel cannot carry** is dropped: a CAN FD frame (or any with more than 8 bytes), a remote frame, an id out of range. The first of each on a bus is noted ("silkit: bus Body: dropped a CAN FD frame, which a Bus Channel cannot carry (later ones are only counted)"), and their number when the connection closes ("silkit: bus Body: 12 dropped: a CAN FD frame, …").
 - **ECUs played outside** are never played by the Rest of Bus. When their tool is missing or stops, they are silent. They are silent on the buses their connection does not share too; for each of these that is played and that they send on, a note says so ("silkit: Bcm is not played on bus Chassis, which silkit does not share").
@@ -122,7 +122,7 @@ The Rest of Bus and the routers follow the host time, and every ECU under test r
 | Where | What is lost | What says it |
 |---|---|---|
 | netsim → an ECU under test that does not read | Frames to it, once 1000 wait ([The router of each bus](#the-router-of-each-bus)) | its notes, and `dropped` in its info |
-| netsim → an outside connection that does not take them | Frames to it, once 1000 wait | its notes |
+| netsim → an outside connection that does not take them | Frames to it, once 1000 wait (through SIL Kit, none: [it keeps them all](sil-kit.md#frames)) | its notes |
 | an ECU under test → netsim | when netsim does not read fast enough, the ECU's own queue fills and its `Can_Write` returns `CAN_BUSY` ([Flow control](../../spec/bus-channel.md#7-flow-control)): inside the ECU | nothing: netsim does not see it |
 
 netsim judges no timing, neither the Rest of Bus's nor an ECU under test's ([ADR 0005](../../adr/0005-netsim-judges-no-timing.md)). A Rest of Bus that falls more than a period behind skips the sends it missed ([The Rest of Bus](rest-of-bus.md#the-schedule-of-a-periodic-frame)), and says nothing of it.

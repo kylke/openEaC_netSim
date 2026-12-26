@@ -15,7 +15,7 @@ Or take a release binary (Linux x86_64 or aarch64), which holds the front end al
 ## Documentation
 
 - **[Getting started](docs/user/getting-started.md)**: install netsim and run a first Simulation.
-- Using it: [the command line](docs/user/cli.md), [the GUI](docs/user/gui.md), [writing an ECU Manifest](docs/user/ecu-manifests.md).
+- Using it: [the command line](docs/user/cli.md), [the GUI](docs/user/gui.md), [sharing buses through SIL Kit](docs/user/sil-kit.md), [writing an ECU Manifest](docs/user/ecu-manifests.md).
 - How it works: [the design pages](docs/README.md#how-netsim-works), from the architecture to the library API openEaC uses.
 - Formats: the [Bus Channel protocol](spec/bus-channel.md) (openEaC's), [ECU Manifests](spec/ecu-manifest.md), [Simulation files](spec/simulation-file.md).
 - Why it is built as it is: [the ADRs](adr/). Its words: [GLOSSARY.md](GLOSSARY.md).

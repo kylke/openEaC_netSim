@@ -17,9 +17,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
+use netsim_core::connection::{ConnectionKind, SetupConnection, SharedBus};
 use netsim_core::network;
 use netsim_core::show::{show_json, show_text};
 use netsim_core::simulation::{EcuState, Event, Failure, SetupEcu, SimulationSetup};
+use netsim_silkit::SilKit;
 
 /// Events kept for the output: about 2 s of four full 1 Mbit/s buses.
 const OUTPUT_BUFFER: usize = 65_536;
@@ -60,7 +62,75 @@ enum TraceFormat {
 }
 
 #[derive(Args)]
+struct LibraryArgs {
+    /// SIL Kit's libSilKit.so, for Simulations that share a bus through SIL Kit (default: the system's)
+    #[arg(long, value_name = "FILE")]
+    silkit_library: Option<PathBuf>,
+}
+
+impl LibraryArgs {
+    /// The kinds of outside connections netsim has (adr/0006).
+    fn kinds(&self) -> Vec<Arc<dyn ConnectionKind>> {
+        // absolute: a name without a folder would be looked up in the system's
+        let library = self.silkit_library.as_deref().map(netsim_core::paths::abspath);
+        vec![Arc::new(SilKit::new(library.as_deref()))]
+    }
+}
+
+/// An outside connection through SIL Kit (spec/simulation-file.md).
+#[derive(Args)]
+struct SilKitArgs {
+    /// share this bus through SIL Kit, as NAME when it is called otherwise there; repeat for several
+    #[arg(long, value_name = "BUS[=NAME]", value_parser = shared_bus)]
+    silkit_bus: Vec<SharedBus>,
+    /// an ECU that an outside tool plays: the Rest of Bus leaves it out; repeat for several
+    #[arg(long, value_name = "ECU", requires = "silkit_bus")]
+    silkit_ecu: Vec<String>,
+    /// SIL Kit's registry (default silkit://localhost:8500)
+    #[arg(long, value_name = "URI", requires = "silkit_bus")]
+    silkit_registry: Option<String>,
+    /// the name netsim joins SIL Kit under (default netsim)
+    #[arg(long, value_name = "NAME", requires = "silkit_bus")]
+    silkit_name: Option<String>,
+}
+
+/// BUS or BUS=NAME.
+fn shared_bus(text: &str) -> Result<SharedBus, String> {
+    let (bus, name) = match text.split_once('=') {
+        Some((bus, name)) => (bus, Some(name)),
+        None => (text, None),
+    };
+    if bus.is_empty() || name == Some("") {
+        return Err("give BUS, or BUS=NAME".into());
+    }
+    Ok(SharedBus {
+        bus: bus.to_string(),
+        name: name.map(str::to_string),
+    })
+}
+
+impl SilKitArgs {
+    fn connections(&self) -> Vec<SetupConnection> {
+        if self.silkit_bus.is_empty() {
+            return Vec::new();
+        }
+        let settings = [("registry", &self.silkit_registry), ("name", &self.silkit_name)];
+        vec![SetupConnection {
+            kind: netsim_silkit::KIND.to_string(),
+            buses: self.silkit_bus.clone(),
+            ecus: self.silkit_ecu.clone(),
+            settings: settings
+                .into_iter()
+                .filter_map(|(key, value)| Some((key.to_string(), value.clone()?.into())))
+                .collect(),
+        }]
+    }
+}
+
+#[derive(Args)]
 struct RunningArgs {
+    #[command(flatten)]
+    library: LibraryArgs,
     /// how long to wait for each socket (default 30 s)
     #[arg(long, value_name = "S", default_value_t = 30.0)]
     connect_timeout: f64,
@@ -92,6 +162,8 @@ struct SimulateArgs {
     #[command(flatten)]
     ecus: EcuArgs,
     #[command(flatten)]
+    silkit: SilKitArgs,
+    #[command(flatten)]
     running: RunningArgs,
 }
 
@@ -110,6 +182,8 @@ struct RunArgs {
 struct GuiArgs {
     #[command(flatten)]
     network: NetworkArgs,
+    #[command(flatten)]
+    library: LibraryArgs,
     /// a Simulation file to open
     #[arg(value_name = "SIMULATION")]
     file: Option<PathBuf>,
@@ -223,7 +297,7 @@ fn print_events(events: std::sync::mpsc::Receiver<Arc<Event>>, format: TraceForm
 fn simulate(setup: Result<SimulationSetup, String>, running: &RunningArgs, save: Option<&PathBuf>) -> Result<u8, String> {
     let setup = setup?;
     let timeout = Duration::try_from_secs_f64(running.connect_timeout).map_err(|_| "--connect-timeout must be a number of seconds")?;
-    let simulation = Arc::new(setup.create(timeout).map_err(|e| e.to_string())?);
+    let simulation = Arc::new(setup.create_with(timeout, &running.library.kinds()).map_err(|e| e.to_string())?);
     if let Some(path) = save {
         // once it is known to make a Simulation
         setup
@@ -281,17 +355,25 @@ fn run_gui(a: GuiArgs) -> Result<u8, String> {
     // the manifests come after the file's ECUs
     setup.ecus.extend(a.manifest.iter().map(|m| SetupEcu::new(m, false)));
     let timeout = Duration::try_from_secs_f64(a.connect_timeout).map_err(|_| "--connect-timeout must be a number of seconds")?;
-    let workspace = gui::workspace::Workspace::new(setup, a.file.as_deref(), timeout);
+    let workspace = gui::workspace::Workspace::new(setup, a.file.as_deref(), timeout, a.library.kinds());
     signals::catch(); // SIGTERM stops like Ctrl-C: the Simulation is stopped on the way out
     gui::server::serve(workspace, a.port, !a.no_browser, signals::stop_requested)?;
     Ok(EXIT_OK)
 }
 
-fn from_manifests(ecus: &EcuArgs, rest_of_bus: bool) -> SimulationSetup {
+fn from_options(a: &SimulateArgs, rest_of_bus: bool) -> SimulationSetup {
+    let ecus = a.ecus.manifest.iter().map(|m| SetupEcu::new(m, a.ecus.attach));
     SimulationSetup {
         rest_of_bus,
-        ..SimulationSetup::new(ecus.manifest.iter().map(|m| SetupEcu::new(m, ecus.attach)).collect())
+        connections: a.silkit.connections(),
+        ..SimulationSetup::new(ecus.collect())
     }
+}
+
+/// `rest-of-bus`, and `trace` without the Rest of Bus.
+fn simulate_options(a: SimulateArgs, rest_of_bus: bool) -> Result<u8, String> {
+    let from = from_options(&a, rest_of_bus);
+    simulate(setup(a.network, Ok(from)), &a.running, a.ecus.save.as_ref())
 }
 
 fn main() -> ExitCode {
@@ -304,16 +386,8 @@ fn main() -> ExitCode {
             return ExitCode::from(EXIT_USAGE);
         }
         Some(Command::Show { network, format }) => show(network, format),
-        Some(Command::RestOfBus(a)) => simulate(
-            setup(a.network, Ok(from_manifests(&a.ecus, true))),
-            &a.running,
-            a.ecus.save.as_ref(),
-        ),
-        Some(Command::Trace(a)) => simulate(
-            setup(a.network, Ok(from_manifests(&a.ecus, false))),
-            &a.running,
-            a.ecus.save.as_ref(),
-        ),
+        Some(Command::RestOfBus(a)) => simulate_options(a, true),
+        Some(Command::Trace(a)) => simulate_options(a, false),
         Some(Command::Run(a)) => simulate(
             setup(a.network, SimulationSetup::load(&a.file).map_err(|e| e.to_string())),
             &a.running,
