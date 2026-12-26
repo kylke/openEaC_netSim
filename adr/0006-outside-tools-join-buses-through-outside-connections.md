@@ -1,5 +1,5 @@
 ---
-status: accepted; amends 0004 (a third crate, `libloading` on the allowed list)
+status: accepted; amends 0004 (a third crate, `libloading` on the allowed list); its "Host time first" is amended by 0007
 ---
 
 # Outside tools join a Simulation's buses through outside connections, SIL Kit first

@@ -79,8 +79,16 @@ The ECU's own clock, carried by each Frame it sends (`time_us`); the only time i
 _Avoid_: timestamp, arrival time
 
 **Host time**:
-The host's monotonic clock, in which netsim schedules the Rest of Bus and stamps what it sends; it says nothing of an ECU's timing.
+The clock of the computer netsim runs on, in which netsim schedules the Rest of Bus and stamps what it sends; it says nothing of an ECU's timing.
 _Avoid_: real time, bus time
+
+**Simulation time**:
+The one clock shared by the ECUs under test, the Rest of Bus and the Trace, which moves on only when every ECU under test has finished its Step.
+_Avoid_: virtual time, bus time, lockstep
+
+**Step**:
+The stretch of Simulation time an ECU under test runs before it stops, hands over the Frames it sent and waits for the next one.
+_Avoid_: tick, cycle, slice
 
 **ECU under test**:
 An ECU that an ECU Application plays on its Bus Channels, and that the Bus Side therefore leaves out of the Rest of Bus; a Simulation may have several.
