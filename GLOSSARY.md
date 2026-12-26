@@ -62,6 +62,18 @@ _Avoid_: virtual bus, tunnel, CAN socket
 The program at the other end of a Bus Channel; this tool's role.
 _Avoid_: far end, peer
 
+**Outside connection**:
+A Simulation's link to programs or hardware outside it, through which they share some of its buses; the first kind is SIL Kit.
+_Avoid_: bridge, gateway, adapter
+
+**Outside tool**:
+A program that joins a bus of a Simulation through SIL Kit, and is neither the Network Simulator nor an ECU under test.
+_Avoid_: participant, peer, client
+
+**SIL Kit bus**:
+A bus of the network that a Simulation shares with outside tools through SIL Kit, which calls it a "network".
+_Avoid_: SIL Kit network, bridge
+
 **ECU time**:
 The ECU's own clock, carried by each Frame it sends (`time_us`); the only time in which its periods and timeouts are judged.
 _Avoid_: timestamp, arrival time

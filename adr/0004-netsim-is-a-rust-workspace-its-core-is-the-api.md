@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: accepted; amended by 0006 (a crate for SIL Kit, and `libloading`)
 ---
 
 # netsim is a Rust workspace, and its core is the API
