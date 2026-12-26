@@ -8,7 +8,8 @@ mod api;
 use std::collections::HashMap;
 use std::ffi::{c_void, CString};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::{Duration, Instant};
 
 use api::{c_string, Api, CanFrame, CanFrameEvent, ParticipantConnection, FLAG_EXTENDED, FLAG_FD, FLAG_REMOTE, FLAG_XL};
 use netsim_core::connection::{ConnectionEvents, ConnectionKind, OutsideConnection, OutsideFrame, SetupConnection};
@@ -19,10 +20,16 @@ pub const KIND: &str = "silkit";
 pub const DEFAULT_REGISTRY: &str = "silkit://localhost:8500";
 /// The name netsim joins under, unique on its registry.
 pub const DEFAULT_NAME: &str = "netsim";
+/// How long after leaving a registry it may still refuse netsim's name, not
+/// having noticed yet: joining is retried until then.
+const LEAVING: Duration = Duration::from_secs(1);
+const RETRY: Duration = Duration::from_millis(20);
 
 /// The kind of outside connection that joins SIL Kit's buses.
 pub struct SilKit {
     library: Option<PathBuf>,
+    /// When a connection of this kind last left its registry.
+    left: Arc<Mutex<Option<Instant>>>,
 }
 
 impl SilKit {
@@ -30,6 +37,7 @@ impl SilKit {
     pub fn new(library: Option<&Path>) -> SilKit {
         SilKit {
             library: library.map(Path::to_path_buf),
+            left: Arc::default(),
         }
     }
 }
@@ -69,7 +77,13 @@ impl ConnectionKind for SilKit {
     fn open(&self, setup: &SetupConnection, events: ConnectionEvents) -> Result<Box<dyn OutsideConnection>, String> {
         let (registry, name) = settings(setup)?;
         let api = Api::load(self.library.as_deref())?;
-        let participant = api.participant(&name, &registry)?;
+        let participant = loop {
+            let left = *self.left.lock().unwrap_or_else(|e| e.into_inner());
+            match api.participant(&name, &registry) {
+                Err(_) if left.is_some_and(|at| at.elapsed() < LEAVING) => std::thread::sleep(RETRY),
+                result => break result?,
+            }
+        };
         events.note(&format!(
             "SIL Kit {}: joined {} as {}",
             api.version,
@@ -81,6 +95,7 @@ impl ConnectionKind for SilKit {
             participant,
             controllers: HashMap::new(),
             contexts: Vec::new(),
+            left: self.left.clone(),
         };
         // Dropping `joined` on an error leaves the buses already joined.
         for (i, shared) in setup.buses.iter().enumerate() {
@@ -114,6 +129,8 @@ struct Joined {
     controllers: HashMap<String, *mut c_void>,
     /// What the handlers point to: freed only after the participant is destroyed.
     contexts: Vec<*mut Context>,
+    /// Told when it has left the registry.
+    left: Arc<Mutex<Option<Instant>>>,
 }
 
 // SAFETY: SIL Kit's handles may be used from any thread; the contexts are only
@@ -144,6 +161,7 @@ impl Drop for Joined {
                 }
             }
         }
+        *self.left.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
     }
 }
 
