@@ -132,7 +132,7 @@ Exactly 9 bytes.
 A receiver (either side) must drop, without other effect:
 
 - a run that does not decode, a record of an unknown type or of the wrong size, and a record that only the receiver's own side sends;
-- a frame whose frame record is not of type `0x01`, whose size is not `13 + length`, whose `length` is above 8, or that is a remote frame;
+- a frame that is not exactly `13 + length` bytes, whose `length` is above 8, whose frame record is not of type `0x01`, or that is a remote frame;
 - a frame for a controller the ECU does not have.
 
 The ECU side also drops the frames for a CAN controller that is not started: those before the first `run` come during `Can_Init`, so none of them is received.
@@ -140,7 +140,7 @@ The ECU side also drops the frames for a CAN controller that is not started: tho
 ## 6. Flow control
 
 - **Clock side → ECU side:** any number of frames may come before a `run`. The ECU's software takes time to receive each one, and other interrupts of the ECU may run between two of them. A Step with more frames than it can receive in that time ends late. Smaller Steps bring the frames closer to when a real bus would.
-- **ECU side → clock side:** `Can_Write` returns `CAN_BUSY` when the driver's queue is full, as a real controller with full mailboxes does. A frame counts as on the bus, and is confirmed (`CanIf_TxConfirmation`), once its record is written to the pipe, during the Step.
+- **ECU side → clock side:** `Can_Write` returns `CAN_BUSY` when the driver's queue is full, as a real controller with full mailboxes does. A frame counts as on the bus, and is confirmed (`CanIf_TxConfirmation`), once its record is written to the pipe, during the Step. Stopping the controller drops the frames not yet written to the pipe, unconfirmed.
 
 ## 7. Versions
 
@@ -167,11 +167,13 @@ A receiver must drop each of these (section 5):
 | Vector | Why | On the wire |
 |---|---|---|
 | bad COBS | the code `05` announces 4 more bytes, 2 follow | `05 01 02 00` |
+| last group one byte short | a BcmCommand (`data=01341201`) that lost its last byte: the code `05` announces 4 more bytes, 3 follow | `02 01 02 01 02 02 01 01 02 04 01 01 01 05 01 34 12 00` |
 | unknown type | type `0x7f` | `03 7f 01 00` |
 | hello request without its token | a hello request is exactly 5 bytes | `02 02 00` |
 | run of 8 bytes | a run is exactly 9 bytes | `05 03 40 42 0f 01 01 01 01 00` |
 | run of 10 bytes | a run is exactly 9 bytes | `05 03 40 42 0f 01 01 01 01 02 01 00` |
 | frame record alone | no `controller_id` | `02 01 02 02 01 01 02 04 01 01 01 05 01 02 03 04 00` |
 | frame record of another type | the frame record starts with `02` | `02 01 02 02 02 02 01 01 02 01 01 01 01 02 01 00` |
+| 9 data bytes | `length` above 8 | `02 01 04 01 20 01 01 01 02 09 01 01 01 0a 01 02 03 04 05 06 07 08 09 00` |
 | size and length disagree | `length=4`, 2 data bytes | `02 01 04 01 01 02 01 01 02 04 01 01 01 03 01 02 00` |
 | remote frame | `flags` bit 1 | `02 01 04 01 01 02 01 02 02 01 01 01 01 01 00` |

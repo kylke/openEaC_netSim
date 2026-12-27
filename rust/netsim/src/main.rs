@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! netsim: the Bus Side of emulated ECUs (adr/0004).
+//! netsim: plays the CAN buses of emulated ECUs (adr/0004).
 //!
 //! Exit status: 0 when stopped (or at the end of --duration), or when every
 //! ECU under test ended; 1 when an ECU under test cannot be started or
@@ -33,7 +33,7 @@ const EXIT_USAGE: u8 = 2;
 const EXIT_PROTOCOL: u8 = 3;
 
 #[derive(Parser)]
-#[command(name = "netsim", about = "The Bus Side of emulated ECUs: runs them on a simulated network.")]
+#[command(name = "netsim", about = "Plays the CAN buses of emulated ECUs: runs them on a simulated network.")]
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,

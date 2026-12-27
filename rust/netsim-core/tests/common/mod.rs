@@ -168,11 +168,13 @@ pub enum Act {
     Done(Vec<(u8, u32, Vec<u8>, u32)>),
     /// Sends them, then its CAN driver initializes again.
     Restart(Vec<(u8, u32, Vec<u8>, u32)>),
+    /// Its CAN driver initializes again, now with this protocol version.
+    RestartAs(u8),
     /// Sends them, then its emulator ends.
     End(Vec<(u8, u32, Vec<u8>, u32)>),
 }
 
-/// An ECU that runs one Step at a time, as `<app>-run --step` starts one: it
+/// An ECU that runs one Step at a time, as `<app>-run` starts one: it
 /// stands at `door.step.in` and answers a hello request. It ends its Steps
 /// 10 µs late, as a real one does.
 pub struct StepEcu {
@@ -190,7 +192,7 @@ impl StepEcu {
     pub fn with_hello(
         folder: &Path,
         name: &str,
-        version: u8,
+        mut version: u8,
         controllers: u32,
         at_ns: u64,
         mut act: impl FnMut(&FakeStep) -> Act + Send + 'static,
@@ -233,6 +235,10 @@ impl StepEcu {
                             let (frames, ends, restarts) = match act(&step) {
                                 Act::Done(frames) => (frames, false, false),
                                 Act::Restart(frames) => (frames, false, true),
+                                Act::RestartAs(other) => {
+                                    version = other;
+                                    (Vec::new(), false, true)
+                                }
                                 Act::End(frames) => (frames, true, false),
                             };
                             for (controller, can_id, data, time_us) in frames {

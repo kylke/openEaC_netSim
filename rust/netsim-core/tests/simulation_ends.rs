@@ -8,7 +8,7 @@ use std::sync::{mpsc, Arc};
 use std::time::Duration;
 
 use common::{door_star, needs_openeac, Act, FakeStep, StepEcu, TempDir};
-use netsim_core::simulation::{EcuState, Event, SetupEcu, SimState, Simulation, SimulationSetup, SimulationTime};
+use netsim_core::simulation::{EcuState, Event, Failure, SetupEcu, SimState, Simulation, SimulationSetup, SimulationTime};
 
 const SECOND: Duration = Duration::from_secs(1);
 
@@ -58,6 +58,33 @@ fn an_ecu_whose_command_exits_is_exited_with_its_status() {
     // the last ECU under test: the note is only the reason
     let noted = |e: Arc<Event>| matches!(&*e, Event::Note { text, .. } if text == "door: exited with status 7");
     assert!(events.try_iter().any(noted));
+    simulation.stop();
+}
+
+/// An ECU that starts again with a protocol version netsim does not know is
+/// failed, not merely closed.
+#[test]
+fn an_ecu_that_starts_again_with_an_unknown_version_is_failed() {
+    let tmp = TempDir::new();
+    let mut n = 0;
+    let act = move |_: &FakeStep| {
+        n += 1;
+        if n == 3 {
+            Act::RestartAs(9)
+        } else {
+            Act::Done(Vec::new())
+        }
+    };
+    let Some((simulation, _events)) = door(&tmp, "exec sleep 30", act) else {
+        return;
+    };
+    assert!(simulation.wait(10 * SECOND));
+    let ecu = &simulation.ecus()[0];
+    assert_eq!(
+        (ecu.state, ecu.failure, ecu.ended_mid_run),
+        (EcuState::Failed, Some(Failure::Protocol), true)
+    );
+    assert!(ecu.reason.as_deref().unwrap_or("").contains("protocol version 9"), "{ecu:?}");
     simulation.stop();
 }
 

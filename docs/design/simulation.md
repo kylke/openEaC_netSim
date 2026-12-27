@@ -30,8 +30,8 @@ Making a Simulation reads and checks everything, in this order, and stops at the
 5. No ECU and no ECU Application is under test twice ("ECU `Door` is under test twice").
 6. Each manifest's ECU is in the network, and so is each of its buses (naming what the network has).
 7. Each outside connection shares at least one bus; its buses and ECUs are in the network; no bus is shared twice, and no two buses of a connection have the same name outside; no ECU is played outside twice, or both outside and under test. Errors start with `connections[<i>]: `.
-8. There is at most one outside connection: the Simulation [follows its clock](simulation-time.md#with-an-outside-connection), and can follow only one.
-9. netsim has the connection's kind, and that kind accepts its settings. (`check()`, which the GUI uses to show a setup's problems, stops before this one.)
+8. netsim has each outside connection's kind, and that kind accepts its settings.
+9. There is at most one outside connection: the Simulation [follows its clock](simulation-time.md#with-an-outside-connection), and can follow only one. (`check()` stops before 8; the GUI, to show a setup's problems, goes on with `check_kinds()`: 8 and 9.)
 10. The size of a Step and the duration are [possible](simulation-time.md#its-times).
 
 The new Simulation is `stopped`. An ECU under test whose manifest has no command is always attached to.
@@ -61,7 +61,7 @@ With the state, an ECU under test reports:
 
 ## Starting
 
-First, each outside connection is opened, in the setup's order. If one cannot be, a note says why, those already open are closed, no ECU is started, the Simulation is `stopped` again, and `start()` fails.
+First, the outside connection is opened, if there is one. If it cannot be, a note says why, no ECU is started, the Simulation is `stopped` again, and `start()` fails.
 
 `start()` returns once every ECU under test has been started, attached to, or has failed. Each one is handled **in the setup's order**, one after the other:
 

@@ -141,6 +141,8 @@ class Gui:
         self.token = url.split("#token=", 1)[1]
         for reader in (self.proc.stderr.read, self.read_events):
             threading.Thread(target=reader, daemon=True).start()
+
+    def start(self, load):
         for m in load.manifests:
             self.call("POST", "/api/ecus", {"manifest": m})
         self.call("PUT", "/api/network", {"file": load.network})
@@ -184,6 +186,7 @@ def run_gui(netsim, load, seconds):
     """At least that much simulation time: (simulation time, the host's seconds, netsim's CPU seconds)."""
     gui = Gui(netsim, load)
     try:
+        gui.start(load)
         deadline = time.monotonic() + 60 + 20 * seconds
         first = None
         while time.monotonic() < deadline:

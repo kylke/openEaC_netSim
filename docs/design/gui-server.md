@@ -14,11 +14,11 @@
 - A **setup** ([The Simulation](simulation.md#the-setup)): opened from a Simulation file, or made from `netsim gui`'s options. With `--manifest`, those ECUs come after the file's; `--network` replaces the network.
 - The **file** it was opened from or last saved to, or none.
 - A **preview**: the Simulation the setup makes, not started, made again after every change, to show its network. When the setup cannot make one, the **problem** says why (the error of [making a Simulation](simulation.md#making-a-simulation-from-it)).
-- Whether its next Simulation runs in **simulation time** (at first, yes), and its **pace** (at first at most real time). They are not in the Simulation file, and opening one keeps them.
+- The **pace** of its next Simulation (at first at most real time). It is not in the Simulation file, and opening one keeps it.
 - The current **Simulation**, once started.
 - A **history**: the last 100,000 `trace` events, the last 500 `note` events, and, per ECU Application, its last 500 `console` events.
 
-It reads the Simulation's events through a subscription ([Simulations](library-api.md#simulations)) of 262,144 events, which a forwarder thread numbers and delivers. When the Workspace falls that far behind, it loses events and a note says how many. When a Simulation ends, the runner waits for the forwarder before it emits the last `state`, so that `state` comes after the Simulation's last events.
+It reads the Simulation's events through a subscription ([Simulations](library-api.md#simulations)) of 4096 events, which a forwarder thread numbers and delivers. When the Workspace falls that far behind, the Simulation waits; only once it is stopped can events be lost, and a note then says how many. When a Simulation ends, the runner waits for the forwarder before it emits the last `state`, so that `state` comes after the Simulation's last events.
 
 ### Editing
 
