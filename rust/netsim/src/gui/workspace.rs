@@ -181,11 +181,11 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl State {
     /// After a change of the setup or of the kind of time: what it makes now.
-    fn changed(&mut self) {
+    fn changed(&mut self, kinds: &[Arc<dyn ConnectionKind>]) {
         let checked = self.setup.check();
         self.problem = match &checked {
             Err(e) => Some(e.to_string()),
-            Ok(c) if self.simulation_time => c.check_simulation_time().err().map(|e| e.to_string()),
+            Ok(c) if self.simulation_time => c.check_simulation_time(kinds).err().map(|e| e.to_string()),
             Ok(_) => None,
         };
         self.preview = checked.ok().map(|c| Arc::new(c.network));
@@ -237,7 +237,7 @@ impl Workspace {
             active: false,
             runner: None,
         };
-        state.changed();
+        state.changed(&kinds);
         Arc::new(Workspace {
             state: Mutex::new(state),
             log: Mutex::new(Log::default()),
@@ -476,7 +476,7 @@ impl Workspace {
             }
             let setup = change(&state.setup)?;
             state.setup = setup;
-            state.changed();
+            state.changed(&self.kinds);
         }
         self.emit_state();
         Ok(())
@@ -553,7 +553,7 @@ impl Workspace {
                 return err("stop the Simulation first");
             }
             state.simulation_time = enabled;
-            state.changed();
+            state.changed(&self.kinds);
         }
         self.emit_state();
         Ok(())
@@ -620,7 +620,7 @@ impl Workspace {
             ..SimulationTime::default()
         };
         let made = match stepped {
-            true => state.setup.create_in_simulation_time(self.connect_timeout, time),
+            true => state.setup.create_in_simulation_time(self.connect_timeout, time, &self.kinds),
             false => state.setup.create_with(self.connect_timeout, &self.kinds),
         };
         let simulation = Arc::new(made.map_err(|e| WorkspaceError(e.to_string()))?);

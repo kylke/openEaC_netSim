@@ -63,7 +63,8 @@ The setup can only change while no Simulation runs ("stop the Simulation first")
  "simulation_time": bool, "pace": "real_time" | "fastest",
  "clock": {"time_us": the simulation time reached,
            "speed": times real time | null when it does not run,
-           "waits_for": application | null} | null,                       null in host time
+           "waits_for": application | null} | null,                       null in host time;
+                                                                    the kind of the outside connection when it waits for that
  "problem": text | null,
  "network": {"name", "contributors", "buses", "ecus",
              "frames": [{"bus", "id", "name", "sender", "length"}],   sorted by bus, then id

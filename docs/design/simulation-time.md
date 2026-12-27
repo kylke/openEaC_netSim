@@ -11,7 +11,7 @@ The command line asks for it with [`--simulation-time`](../user/cli.md#simulatio
 Making the Simulation fails when:
 
 - an ECU Manifest has no `step` ([spec](../../spec/ecu-manifest.md#simulation-time)): "…/door.ecu.json: door cannot run in simulation time: its ECU Manifest has no `step`";
-- the setup has an outside connection: "connections[0]: buses cannot be shared through silkit in simulation time yet";
+- the setup has more than one outside connection: the Simulation [follows its clock](#with-an-outside-connection), and can follow only one. Or its kind has no clock to follow (SIL Kit's has one);
 - the size of a Step, or the duration, is not a whole number of microseconds;
 - the size of a Step is less than 0.1 ms (an ECU ends each Step some 10 µs late, and would spend its time on that) or more than 30 minutes (the times of its Frames wrap).
 
@@ -51,10 +51,32 @@ netsim waits for an ECU for as long as it takes: at a breakpoint, the whole Simu
 
 It waits for its subscribers too: when the channel of one is full, the Simulation stands still until there is room, so that no subscriber loses an event (once `stop()` is called, for at most 1 s more, so that a subscriber that reads gets the last Step whole). A subscriber that stops reading must unsubscribe.
 
+## With an outside connection
+
+The outside tools and the Simulation then share a clock, and none runs ahead ([ADR 0007](../../adr/0007-simulations-run-in-simulation-time.md)). The connection's clock leads: it grants the Simulation one step after the other, each as long as a Step of the Simulation. [The SIL Kit connection](sil-kit.md#in-simulation-time) says how SIL Kit does it.
+
+1. **Before each step of the shared clock**, that at T = 0 included, the clock says that the last one is finished and waits for the next. Everybody then has reached T, and all that was sent before T has arrived.
+2. **Frames from outside** sent before T are handed over with those of the ECUs under test, in the order of the times they were sent at; at the same time, the ECUs' come first. A Frame sent at T itself may have arrived already, or not: it always waits for the next step. Tools that send at the same time arrive in any order, so their Frames are put in the order of the buses, then of the ids (11-bit first). In the Trace they are `ext`, at the time they were sent.
+3. **Frames to the outside** are sent in the step that begins at T, when they are handed to the ECUs.
+
+A Frame thus takes one Step from an ECU under test to a tool or back, as between two ECUs under test. The Simulation may stand still within a step (`run_until`, the duration): everybody waits. A step ends at the latest one Step after it began.
+
+**A tool that does not finish its step** stops everybody. After 1 s, a note says so, "silkit: the Simulation waits for the outside tools, at 12.345000 s: one has not finished its step", and `waits_for()` gives the kind of the connection. While the first step has not come, the connection says itself what the start waits for. "silkit: the Simulation goes on after 75.2 s" follows.
+
+**The run has ended** too when the outside ends it ("silkit: the outside ended the run, at 12.345000 s"), or when its clock cannot go on ("silkit: the run cannot go on, at …": then `clock_broke()` is true). What the ECUs and the outside sent up to then is in the Trace.
+
+A Simulation without any ECU under test plays the Rest of Bus for the outside until it is stopped, or for its duration.
+
+**How repeatable it is.** A Simulation with a duration gives the same Trace at every run, as long as each tool shares the clock from the start and itself does the same in every run. It is not, when:
+
+- a tool does not follow the shared clock, or joins later;
+- a tool ends the run: the Simulation then ends up to one Step sooner or later;
+- two tools send the same id on the same bus at the same time, which no real bus allows.
+
 ## Pace
 
 - **Fastest** (the default, but in the GUI): the next Step starts as soon as the last one is finished.
-- **At most real time** (the GUI's default): before each Step, the clock waits until as much time has passed on the host. It makes up for a delay of at most 100 ms; after a longer one, it goes on from there.
+- **At most real time** (the GUI's default; tools that share the clock then go no faster either): before each Step, the clock waits until as much time has passed on the host. It makes up for a delay of at most 100 ms; after a longer one, it goes on from there.
 
 `set_pace()` changes it at any moment. It never changes the Trace.
 
@@ -74,7 +96,7 @@ The thread that calls it cannot read its subscription meanwhile: the channel nee
 
 - **An ECU whose emulator ends** closes its pipes: it is `exited` with its command's status, or `closed` ("its step pipes closed") when its command has not exited 0.5 s later, or was not started by netsim. What it sent before counts. The others go on without it.
 - **An ECU that starts again** (its CAN driver initializes in mid-run, after a reset) misses the rest of the Step, and its clock goes on from the end of it. netsim asks it for another hello first: Frames and a `run` for its earlier life may still be in the pipe, and what it does with them is dropped. A note says so: "door: started again: its clock goes on from 0.003000 s, the end of this Step".
-- **The Simulation has ended** once no ECU under test runs any more, or at its duration, if it has one: the ECUs are then still `running`, until it is stopped. The Frames of ECUs up to the duration are in the Trace; the Rest of Bus sends none at that very moment.
+- **The Simulation has ended** once no ECU under test runs any more (with an outside connection, [when that ends](#with-an-outside-connection) too), or at its duration, if it has one: the ECUs are then still `running`, until it is stopped. The Frames of ECUs up to the duration are in the Trace; the Rest of Bus sends none at that very moment.
 - **Stopping** does not wait for an ECU to finish its Step. An emulator that stands still does not see `SIGTERM`, so netsim also sends it hello requests until it ends.
 - **An ECU attached to** keeps standing where it is, and another netsim can take over from there. One that netsim started and left behind because it was killed is different: netsim read its console, so the ECU waits for ever at its next console output, and must be ended by hand (`SIGKILL`).
 

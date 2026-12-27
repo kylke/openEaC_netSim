@@ -23,6 +23,13 @@ pub const DIRECTION_RECEIVE: u8 = 2;
 
 /// SK_ID_MAKE(Can, SilKit_CanFrame): 'S', 'K', service 1, data type 1, version 1.
 const CAN_FRAME_VERSION: u64 = (83 << 56) | (75 << 48) | (1 << 40) | (1 << 32) | (1 << 24);
+/// SK_ID_MAKE(Participant, SilKit_LifecycleConfiguration): service 7, data type 2, version 1.
+const LIFECYCLE_VERSION: u64 = (83 << 56) | (75 << 48) | (7 << 40) | (2 << 32) | (1 << 24);
+/// The state of a participant that was lost or reported an error, and of the
+/// whole run when it needs such a one: nobody gets another step then.
+pub const STATE_ERROR: i16 = 90;
+/// A participant that starts and stops together with the others.
+const COORDINATED: i8 = 10;
 
 #[repr(C)]
 pub struct StructHeader {
@@ -73,7 +80,8 @@ impl CanFrame {
 #[repr(C)]
 pub struct CanFrameEvent {
     header: StructHeader,
-    timestamp: u64,
+    /// When it was sent, in virtual time; without it, when it arrived.
+    pub timestamp: u64,
     pub frame: *const CanFrame,
     direction: u8,
     user_context: *mut c_void,
@@ -85,10 +93,56 @@ pub struct ParticipantConnection {
     pub name: *const c_char,
 }
 
+#[repr(C)]
+pub struct ParticipantStatus {
+    header: StructHeader,
+    name: *const c_char,
+    pub state: i16,
+    // the reason and the times: not read
+}
+
+#[repr(C)]
+struct LifecycleConfiguration {
+    header: StructHeader,
+    operation_mode: i8,
+}
+
 type Code = c_int;
-type Handle = *mut c_void;
+pub type Handle = *mut c_void;
 pub type FrameHandler = unsafe extern "C" fn(context: *mut c_void, controller: Handle, event: *const CanFrameEvent);
 pub type ConnectionHandler = unsafe extern "C" fn(context: *mut c_void, monitor: Handle, who: *const ParticipantConnection);
+
+pub type StatusHandler = unsafe extern "C" fn(context: *mut c_void, monitor: Handle, name: *const c_char, status: *const ParticipantStatus);
+pub type SystemHandler = unsafe extern "C" fn(context: *mut c_void, monitor: Handle, state: i16);
+pub type LifecycleHandler = unsafe extern "C" fn(context: *mut c_void, lifecycle: Handle);
+pub type AbortHandler = unsafe extern "C" fn(context: *mut c_void, lifecycle: Handle, last_state: i16);
+pub type StepHandler = unsafe extern "C" fn(context: *mut c_void, time_sync: Handle, now_ns: u64, duration_ns: u64);
+
+/// What to call as other programs come and go, in a SIL Kit thread.
+pub struct WatchHandlers {
+    pub joined: ConnectionHandler,
+    pub left: ConnectionHandler,
+    /// One that starts and stops with others changes its state.
+    pub status: StatusHandler,
+    /// The state of all those that start together changes.
+    pub system: SystemHandler,
+}
+
+/// What to call as the run goes on, in a SIL Kit thread.
+pub struct ClockHandlers {
+    pub step: StepHandler,
+    /// The run stops: this program or another asked.
+    pub stopping: LifecycleHandler,
+    pub shut_down: LifecycleHandler,
+    pub aborted: AbortHandler,
+}
+
+/// A participant's part in SIL Kit's virtual time.
+#[derive(Clone, Copy)]
+pub struct Clock {
+    lifecycle: Handle,
+    time_sync: Handle,
+}
 
 /// The functions, as the headers declare them.
 struct Functions {
@@ -104,6 +158,17 @@ struct Functions {
     monitor_create: unsafe extern "C" fn(*mut Handle, Handle) -> Code,
     monitor_set_connected: unsafe extern "C" fn(Handle, *mut c_void, ConnectionHandler) -> Code,
     monitor_set_disconnected: unsafe extern "C" fn(Handle, *mut c_void, ConnectionHandler) -> Code,
+    monitor_add_system: unsafe extern "C" fn(Handle, *mut c_void, SystemHandler, *mut u64) -> Code,
+    monitor_add_status: unsafe extern "C" fn(Handle, *mut c_void, StatusHandler, *mut u64) -> Code,
+    lifecycle_create: unsafe extern "C" fn(*mut Handle, Handle, *const LifecycleConfiguration) -> Code,
+    lifecycle_set_stop: unsafe extern "C" fn(Handle, *mut c_void, LifecycleHandler) -> Code,
+    lifecycle_set_shutdown: unsafe extern "C" fn(Handle, *mut c_void, LifecycleHandler) -> Code,
+    lifecycle_set_abort: unsafe extern "C" fn(Handle, *mut c_void, AbortHandler) -> Code,
+    lifecycle_start: unsafe extern "C" fn(Handle) -> Code,
+    lifecycle_stop: unsafe extern "C" fn(Handle, *const c_char) -> Code,
+    time_sync_create: unsafe extern "C" fn(*mut Handle, Handle) -> Code,
+    time_sync_set_step: unsafe extern "C" fn(Handle, *mut c_void, StepHandler, u64) -> Code,
+    time_sync_complete: unsafe extern "C" fn(Handle) -> Code,
 }
 
 /// SIL Kit's library, loaded. Its methods turn its return codes into errors;
@@ -167,6 +232,18 @@ impl Api {
             monitor_create: find!("SilKit_SystemMonitor_Create"),
             monitor_set_connected: find!("SilKit_SystemMonitor_SetParticipantConnectedHandler"),
             monitor_set_disconnected: find!("SilKit_SystemMonitor_SetParticipantDisconnectedHandler"),
+            monitor_add_system: find!("SilKit_SystemMonitor_AddSystemStateHandler"),
+            monitor_add_status: find!("SilKit_SystemMonitor_AddParticipantStatusHandler"),
+            lifecycle_create: find!("SilKit_LifecycleService_Create"),
+            lifecycle_set_stop: find!("SilKit_LifecycleService_SetStopHandler"),
+            lifecycle_set_shutdown: find!("SilKit_LifecycleService_SetShutdownHandler"),
+            lifecycle_set_abort: find!("SilKit_LifecycleService_SetAbortHandler"),
+            lifecycle_start: find!("SilKit_LifecycleService_StartLifecycle"),
+            lifecycle_stop: find!("SilKit_LifecycleService_Stop"),
+            time_sync_create: find!("SilKit_TimeSyncService_Create"),
+            // the step ends when `complete` is called, not when the handler returns
+            time_sync_set_step: find!("SilKit_TimeSyncService_SetSimulationStepHandlerAsync"),
+            time_sync_complete: find!("SilKit_TimeSyncService_CompleteSimulationStep"),
         };
         Ok(Api { f, version })
     }
@@ -208,21 +285,62 @@ impl Api {
         self.done((self.f.participant_destroy)(participant))
     }
 
-    /// Calls the handlers when another program joins or leaves.
+    /// Calls the handlers as other programs come and go.
     ///
     /// # Safety
     /// `participant` is alive, and `context` stays valid until it is destroyed.
-    pub unsafe fn watch(
-        &self,
-        participant: Handle,
-        context: *mut c_void,
-        joined: ConnectionHandler,
-        left: ConnectionHandler,
-    ) -> Result<(), String> {
-        let mut monitor = std::ptr::null_mut();
+    pub unsafe fn watch(&self, participant: Handle, context: *mut c_void, handlers: &WatchHandlers) -> Result<(), String> {
+        let (mut monitor, mut id) = (std::ptr::null_mut(), 0u64);
         self.done((self.f.monitor_create)(&mut monitor, participant))?;
-        self.done((self.f.monitor_set_connected)(monitor, context, joined))?;
-        self.done((self.f.monitor_set_disconnected)(monitor, context, left))
+        self.done((self.f.monitor_set_connected)(monitor, context, handlers.joined))?;
+        self.done((self.f.monitor_set_disconnected)(monitor, context, handlers.left))?;
+        self.done((self.f.monitor_add_status)(monitor, context, handlers.status, &mut id))?;
+        self.done((self.f.monitor_add_system)(monitor, context, handlers.system, &mut id))
+    }
+
+    /// Takes part in virtual time, in steps of `step_ns`, and starts and stops
+    /// together with the others. Nothing happens before `start`.
+    ///
+    /// # Safety
+    /// `participant` is alive, and `context` stays valid until it is destroyed.
+    pub unsafe fn clock(&self, participant: Handle, step_ns: u64, context: *mut c_void, handlers: &ClockHandlers) -> Result<Clock, String> {
+        let configuration = LifecycleConfiguration {
+            header: StructHeader {
+                version: LIFECYCLE_VERSION,
+                reserved: [0; 3],
+            },
+            operation_mode: COORDINATED,
+        };
+        let (mut lifecycle, mut time_sync) = (std::ptr::null_mut(), std::ptr::null_mut());
+        self.done((self.f.lifecycle_create)(&mut lifecycle, participant, &configuration))?;
+        self.done((self.f.lifecycle_set_stop)(lifecycle, context, handlers.stopping))?;
+        self.done((self.f.lifecycle_set_shutdown)(lifecycle, context, handlers.shut_down))?;
+        self.done((self.f.lifecycle_set_abort)(lifecycle, context, handlers.aborted))?;
+        self.done((self.f.time_sync_create)(&mut time_sync, lifecycle))?;
+        self.done((self.f.time_sync_set_step)(time_sync, context, handlers.step, step_ns))?;
+        Ok(Clock { lifecycle, time_sync })
+    }
+
+    /// # Safety
+    /// `clock` is of a participant still alive; so for the next two.
+    pub unsafe fn start(&self, clock: Clock) -> Result<(), String> {
+        self.done((self.f.lifecycle_start)(clock.lifecycle))
+    }
+
+    /// Ends the step whose handler was called.
+    ///
+    /// # Safety
+    /// As `start`.
+    pub unsafe fn complete_step(&self, clock: Clock) -> Result<(), String> {
+        self.done((self.f.time_sync_complete)(clock.time_sync))
+    }
+
+    /// Stops the run, for all that take part. An error when it does not run.
+    ///
+    /// # Safety
+    /// As `start`.
+    pub unsafe fn stop(&self, clock: Clock, reason: &CStr) -> Result<(), String> {
+        self.done((self.f.lifecycle_stop)(clock.lifecycle, reason.as_ptr()))
     }
 
     /// Joins a CAN bus: `received` is called for each Frame others send on it.
@@ -273,6 +391,16 @@ mod tests {
             (offset_of!(CanFrame, id), offset_of!(CanFrame, dlc), offset_of!(CanFrame, data)),
             (32, 40, 48)
         );
+        assert_eq!(offset_of!(CanFrameEvent, timestamp), 32);
+        assert_eq!(
+            (
+                offset_of!(LifecycleConfiguration, operation_mode),
+                size_of::<LifecycleConfiguration>()
+            ),
+            (32, 40)
+        );
+        assert_eq!(offset_of!(ParticipantStatus, state), 40);
+        assert_eq!(LIFECYCLE_VERSION, 0x534b_0702_0100_0000);
         assert_eq!((offset_of!(CanFrameEvent, frame), size_of::<CanFrameEvent>()), (40, 64));
         assert_eq!(offset_of!(ParticipantConnection, name), 32);
     }

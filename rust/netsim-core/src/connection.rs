@@ -5,6 +5,7 @@
 //! which implements [`ConnectionKind`] and [`OutsideConnection`].
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::{Map, Value as Json};
 
@@ -46,6 +47,8 @@ pub struct OutsideFrame<'a> {
     /// A CAN FD or CAN XL frame.
     pub fd: bool,
     pub data: &'a [u8],
+    /// When it was sent, on the connection's clock: only for a Simulation that follows it.
+    pub time_ns: u64,
 }
 
 type OnFrame = dyn Fn(&str, &OutsideFrame) + Send + Sync;
@@ -91,6 +94,37 @@ pub trait ConnectionKind: Send + Sync {
 
     /// Joins the buses. An error stops the Simulation from starting.
     fn open(&self, setup: &SetupConnection, events: ConnectionEvents) -> Result<Box<dyn OutsideConnection>, String>;
+
+    /// Whether a Simulation in simulation time can follow its clock
+    /// (adr/0007): `open_with_clock` works.
+    fn has_clock(&self) -> bool {
+        false
+    }
+
+    /// As `open`, for a Simulation in simulation time: it follows the clock the
+    /// outside tools share, in steps of `step` from 0 (`OutsideConnection::next_step`).
+    fn open_with_clock(
+        &self,
+        _setup: &SetupConnection,
+        _events: ConnectionEvents,
+        _step: Duration,
+    ) -> Result<Box<dyn OutsideConnection>, String> {
+        Err("it has no clock to follow".into())
+    }
+}
+
+/// How waiting for the next step of a shared clock ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NextStep {
+    /// The Simulation may run that step. All that was sent outside before it
+    /// began has been `received`.
+    Started,
+    /// The outside ended the run for all.
+    Ended,
+    /// The run cannot go on: why.
+    Broken(String),
+    /// `go_on` said no.
+    GaveUp,
 }
 
 /// An open connection.
@@ -98,6 +132,13 @@ pub trait OutsideConnection: Send + Sync {
     /// Sends a Frame on a bus (the network's name of it), on a thread of that
     /// bus's own: it may wait.
     fn send(&self, bus: &str, can_id: u32, data: &[u8], extended: bool) -> Result<(), String>;
+
+    /// Opened with a clock: says that the Simulation has finished its step, if it
+    /// runs one, and waits until it may run the next, asking `go_on` now and
+    /// then. What the first step waits for is for the connection to note.
+    fn next_step(&self, _go_on: &mut dyn FnMut() -> bool) -> NextStep {
+        NextStep::Broken("it has no clock to follow".into())
+    }
 
     /// Leaves the buses. Nothing is received once it returns, and `send` does
     /// nothing.

@@ -49,7 +49,7 @@ When no network is given, the Simulation plays the one the ECU Manifests name. T
 | `--step-size MS` | The size of a Step, in milliseconds (default 1, from 0.1 to 1800000). A Frame from one ECU reaches the others in the next Step. |
 | `--real-time` | At most as fast as real time. |
 
-The other three need `--simulation-time`. Each ECU Manifest needs a [`step`](../../spec/ecu-manifest.md#simulation-time); netsim names one that has none, and runs nothing. Buses cannot be shared through SIL Kit in simulation time yet. A Simulation file does not save these options.
+The other three need `--simulation-time`. Each ECU Manifest needs a [`step`](../../spec/ecu-manifest.md#simulation-time); netsim names one that has none, and runs nothing. With a bus shared through SIL Kit, the outside tools and netsim [share one clock](sil-kit.md#in-simulation-time). A Simulation file does not save these options.
 
 ```
 netsim rest-of-bus --manifest door.ecu.json --simulation-time --duration 10 --format jsonl > a.jsonl
@@ -131,7 +131,7 @@ The first notes say which network is played (`netsim: network DOOR: oem, door-su
 | Status | When |
 |---|---|
 | 0 | Stopped (Ctrl-C, `SIGTERM`), or every ECU under test ended by closing a Bus Channel or exiting. |
-| 1 | An ECU under test could not be started, or its Bus Channel could not be reached (the others may have run); or an outside connection could not be opened (nothing ran). |
+| 1 | An ECU under test could not be started, or its Bus Channel could not be reached (the others may have run); or an outside connection could not be opened (nothing ran), or in simulation time its clock could not go on. |
 | 2 | A usage error, or an ECU Manifest, Simulation file or network that is wrong or does not load (with the file and line). |
 | 3 | An ECU under test spoke a Bus Channel protocol version netsim does not know, or broke the protocol. |
 

@@ -46,7 +46,7 @@ struct Run {
 
 impl Run {
     fn start(setup: &SimulationSetup, time: SimulationTime) -> Run {
-        let simulation = setup.create_in_simulation_time(5 * SECOND, time).unwrap();
+        let simulation = setup.create_in_simulation_time(5 * SECOND, time, &[]).unwrap();
         let events = simulation.subscribe(1 << 16);
         simulation.start().unwrap();
         Run { simulation, events }
@@ -294,7 +294,7 @@ fn a_full_pipe_loses_nothing() {
     );
     let manifests = [a.manifest(tmp.path(), "door", "Door"), b.manifest(tmp.path(), "bcm", "Bcm")];
     let Some(setup) = setup(&manifests, true) else { return };
-    let simulation = setup.create_in_simulation_time(5 * SECOND, time(4 * MS)).unwrap();
+    let simulation = setup.create_in_simulation_time(5 * SECOND, time(4 * MS), &[]).unwrap();
     // A subscriber slower than the Simulation, with little room: it loses nothing either.
     let events = simulation.subscribe(100);
     let (traced, lost) = (Arc::new(Mutex::new(0)), Arc::new(AtomicBool::new(false)));
@@ -387,7 +387,7 @@ fn what_cannot_run_in_simulation_time_is_refused() {
     let manifests = [door.manifest(tmp.path(), "door", "Door"), bcm.clone()];
     let Some(mut setup) = setup(&manifests, true) else { return };
     let refused = |setup: &SimulationSetup, time| {
-        let result = setup.create_in_simulation_time(SECOND, time);
+        let result = setup.create_in_simulation_time(SECOND, time, &[]);
         result.err().unwrap().to_string()
     };
     let no_step = format!(
@@ -410,7 +410,7 @@ fn what_cannot_run_in_simulation_time_is_refused() {
         ecus: Vec::new(),
         settings: Default::default(),
     }];
-    let shared = "connections[0]: buses cannot be shared through silkit in simulation time yet";
+    let shared = "connections[0]: this netsim has no outside connection of kind `silkit`";
     assert_eq!(refused(&setup, SimulationTime::default()), shared);
 }
 
@@ -484,7 +484,7 @@ fn a_subscriber_that_unsubscribes_no_longer_holds_it() {
     let Some(setup) = setup(&[door.manifest(tmp.path(), "door", "Door")], false) else {
         return;
     };
-    let simulation = setup.create_in_simulation_time(5 * SECOND, time(SECOND)).unwrap();
+    let simulation = setup.create_in_simulation_time(5 * SECOND, time(SECOND), &[]).unwrap();
     let unread = simulation.subscribe(100);
     simulation.start().unwrap();
     assert!(!simulation.wait(200 * MS), "it waits for its subscriber");
@@ -693,7 +693,7 @@ fn slow_listener(simulation: &Simulation) -> Arc<AtomicUsize> {
 fn a_run_until_that_comes_before_it_stands_is_not_lost() {
     let tmp = TempDir::new();
     let Some(setup) = with_console(&tmp, LINES, quiet) else { return };
-    let simulation = setup.create_in_simulation_time(5 * SECOND, held()).unwrap();
+    let simulation = setup.create_in_simulation_time(5 * SECOND, held(), &[]).unwrap();
     let lines = slow_listener(&simulation);
     simulation.start().unwrap();
     std::thread::sleep(50 * MS);
@@ -714,7 +714,7 @@ fn the_last_lines_of_an_ecu_that_ends_are_told() {
     }) else {
         return;
     };
-    let simulation = setup.create_in_simulation_time(5 * SECOND, held()).unwrap();
+    let simulation = setup.create_in_simulation_time(5 * SECOND, held(), &[]).unwrap();
     let lines = slow_listener(&simulation);
     simulation.start().unwrap();
     assert!(simulation.run_until(5 * MS), "the other one goes on");

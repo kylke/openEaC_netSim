@@ -152,8 +152,10 @@ impl Gui {
         Gui::with(Files::Folder(tmp.join("static")), tmp)
     }
 
+    /// With the kinds of outside connections `netsim gui` has.
     fn with(files: Files, tmp: TempDir) -> Gui {
-        let workspace = Workspace::new(SimulationSetup::new(Vec::new()), None, Duration::from_secs(5), Vec::new());
+        let kinds: Vec<Arc<dyn netsim_core::connection::ConnectionKind>> = vec![Arc::new(netsim_silkit::SilKit::new(None))];
+        let workspace = Workspace::new(SimulationSetup::new(Vec::new()), None, Duration::from_secs(5), kinds);
         let running = listen(workspace.clone(), 0, Some("secret".into()), files).unwrap();
         Gui {
             port: running.port,
@@ -828,6 +830,9 @@ fn a_file_with_only_an_outside_connection_opens_and_is_saved_whole() {
         state["setup"]["connections"],
         json!([{"kind": "silkit", "buses": [{"bus": "Body", "name": "CAN1"}], "ecus": ["Bcm"]}])
     );
+    // it can run in simulation time: SIL Kit has a clock to follow
+    let state = gui.ok("PUT", "/api/simulation-time", Some(json!({"enabled": true})));
+    assert_eq!(state["problem"], json!(null));
     let again = tmp.join("again.sim.json");
     gui.ok("POST", "/api/save", Some(json!({"path": again})));
     let saved: Value = serde_json::from_str(&std::fs::read_to_string(&again).unwrap()).unwrap();

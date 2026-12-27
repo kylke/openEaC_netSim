@@ -81,6 +81,9 @@ pub struct SimulationSetup {
     pub connections: Vec<SetupConnection>,
 }
 
+/// An outside connection with its kind.
+type Connected = (Arc<dyn ConnectionKind>, SetupConnection);
+
 /// What a Simulation is made of, read and checked against each other.
 #[derive(Debug, Clone)]
 pub struct CheckedSetup {
@@ -92,15 +95,36 @@ pub struct CheckedSetup {
 }
 
 impl CheckedSetup {
-    /// Whether it can run in simulation time; the error says what cannot.
-    pub fn check_simulation_time(&self) -> Result<(), SimulationError> {
-        if let Some(c) = self.connections.first() {
+    /// Whether it can run in simulation time, with these kinds of outside
+    /// connections; the error says what cannot.
+    pub fn check_simulation_time(&self, kinds: &[Arc<dyn ConnectionKind>]) -> Result<(), SimulationError> {
+        let connections = self.connect(kinds)?;
+        if let Some((kind, _)) = connections.first().filter(|(kind, _)| !kind.has_clock()) {
             return Err(SimulationError::Setup(format!(
-                "connections[0]: buses cannot be shared through {} in simulation time yet",
-                c.kind
+                "connections[0]: buses cannot be shared through {} in simulation time",
+                kind.name()
             )));
         }
+        if connections.len() > 1 {
+            let text = "connections[1]: in simulation time there can be only one: the Simulation follows its clock";
+            return Err(SimulationError::Setup(text.into()));
+        }
         run::check_steps(&self.ecus)
+    }
+
+    /// Its outside connections, each with its kind, which has checked it.
+    fn connect(&self, kinds: &[Arc<dyn ConnectionKind>]) -> Result<Vec<Connected>, SimulationError> {
+        let mut connections = Vec::new();
+        for (i, c) in self.connections.iter().enumerate() {
+            let fail = |text: String| SimulationError::Setup(format!("connections[{i}]: {text}"));
+            let kind = kinds
+                .iter()
+                .find(|k| k.name() == c.kind)
+                .ok_or_else(|| fail(format!("this netsim has no outside connection of kind `{}`", c.kind)))?;
+            kind.check(c).map_err(fail)?;
+            connections.push((kind.clone(), c.clone()));
+        }
+        Ok(connections)
     }
 }
 
@@ -252,16 +276,7 @@ impl SimulationSetup {
         kinds: &[Arc<dyn ConnectionKind>],
     ) -> Result<Simulation, SimulationError> {
         let checked = self.check()?;
-        let mut connections = Vec::new();
-        for (i, c) in checked.connections.into_iter().enumerate() {
-            let fail = |text: String| SimulationError::Setup(format!("connections[{i}]: {text}"));
-            let kind = kinds
-                .iter()
-                .find(|k| k.name() == c.kind)
-                .ok_or_else(|| fail(format!("this netsim has no outside connection of kind `{}`", c.kind)))?;
-            kind.check(&c).map_err(fail)?;
-            connections.push((kind.clone(), c));
-        }
+        let connections = checked.connect(kinds)?;
         Ok(Simulation::with_connections(
             checked.network,
             checked.ecus,
@@ -277,10 +292,19 @@ impl SimulationSetup {
         &self,
         connect_timeout: std::time::Duration,
         time: SimulationTime,
+        kinds: &[Arc<dyn ConnectionKind>],
     ) -> Result<Simulation, SimulationError> {
         let checked = self.check()?;
-        checked.check_simulation_time()?;
-        Simulation::in_simulation_time(checked.network, checked.ecus, checked.rest_of_bus, connect_timeout, time)
+        checked.check_simulation_time(kinds)?;
+        let connection = checked.connect(kinds)?.pop(); // one at most
+        Simulation::in_simulation_time(
+            checked.network,
+            checked.ecus,
+            checked.rest_of_bus,
+            connect_timeout,
+            time,
+            connection,
+        )
     }
 
     /// Loads the manifests and the network and checks them against each other.

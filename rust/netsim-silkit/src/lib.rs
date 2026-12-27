@@ -1,18 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The outside connection of kind `silkit` (adr/0006, `docs/design/sil-kit.md`):
 //! netsim joins CAN buses of SIL Kit, a library with which programs share
-//! simulated buses. The library is the user's, loaded when a Simulation starts.
+//! simulated buses. In simulation time it takes part in SIL Kit's virtual time
+//! (clock.rs), which the Simulation follows. The library is the user's, loaded when a Simulation starts.
 
 mod api;
+mod clock;
 
 use std::collections::HashMap;
-use std::ffi::{c_void, CString};
+use std::ffi::{c_char, c_void, CString};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
-use api::{c_string, Api, CanFrame, CanFrameEvent, ParticipantConnection, FLAG_EXTENDED, FLAG_FD, FLAG_REMOTE, FLAG_XL};
-use netsim_core::connection::{ConnectionEvents, ConnectionKind, OutsideConnection, OutsideFrame, SetupConnection};
+use api::{c_string, Api, CanFrame, CanFrameEvent, Clock, ParticipantConnection, ParticipantStatus, WatchHandlers};
+use api::{FLAG_EXTENDED, FLAG_FD, FLAG_REMOTE, FLAG_XL, STATE_ERROR};
+use clock::Run;
+use netsim_core::connection::{ConnectionEvents, ConnectionKind, NextStep, OutsideConnection, OutsideFrame, SetupConnection};
 
 /// The `kind` of a Simulation file.
 pub const KIND: &str = "silkit";
@@ -75,6 +79,31 @@ impl ConnectionKind for SilKit {
     }
 
     fn open(&self, setup: &SetupConnection, events: ConnectionEvents) -> Result<Box<dyn OutsideConnection>, String> {
+        self.join(setup, events, None)
+    }
+
+    fn has_clock(&self) -> bool {
+        true
+    }
+
+    fn open_with_clock(
+        &self,
+        setup: &SetupConnection,
+        events: ConnectionEvents,
+        step: Duration,
+    ) -> Result<Box<dyn OutsideConnection>, String> {
+        self.join(setup, events, Some(step))
+    }
+}
+
+impl SilKit {
+    /// `step`: takes part in SIL Kit's virtual time.
+    fn join(
+        &self,
+        setup: &SetupConnection,
+        events: ConnectionEvents,
+        step: Option<Duration>,
+    ) -> Result<Box<dyn OutsideConnection>, String> {
         let (registry, name) = settings(setup)?;
         let api = Api::load(self.library.as_deref())?;
         let participant = loop {
@@ -96,7 +125,19 @@ impl ConnectionKind for SilKit {
             controllers: HashMap::new(),
             contexts: Vec::new(),
             left: self.left.clone(),
+            run: step.map(|_| Arc::new(Run::new(events.clone(), &registry, &name))),
+            clock: None,
         };
+        if let Some(step) = step {
+            let context = joined.context("", &events);
+            // SAFETY: the participant is alive; its contexts outlive it (Joined).
+            let clock = unsafe {
+                joined
+                    .api
+                    .clock(joined.participant, step.as_nanos() as u64, context, &clock::HANDLERS)
+            }?;
+            joined.clock = Some(clock);
+        }
         // Dropping `joined` on an error leaves the buses already joined.
         for (i, shared) in setup.buses.iter().enumerate() {
             let context = joined.context(&shared.bus, &events);
@@ -109,16 +150,29 @@ impl ConnectionKind for SilKit {
         // Last: its handlers note each tool as it joins.
         let context = joined.context("", &events);
         // SAFETY: as above.
-        unsafe { joined.api.watch(joined.participant, context, on_joined, on_left) }?;
+        unsafe { joined.api.watch(joined.participant, context, &WATCH) }?;
+        if let Some(clock) = joined.clock {
+            // SAFETY: as above.
+            unsafe { joined.api.start(clock) }?;
+        }
         Ok(Box::new(Connection(RwLock::new(Some(joined)))))
     }
 }
+
+const WATCH: WatchHandlers = WatchHandlers {
+    joined: on_joined,
+    left: on_left,
+    status: on_status,
+    system: on_system,
+};
 
 /// What a handler gets back from SIL Kit.
 struct Context {
     /// The network's name of the bus; empty for the joining and leaving of tools.
     bus: Arc<str>,
     events: ConnectionEvents,
+    /// In simulation time.
+    run: Option<Arc<Run>>,
 }
 
 /// netsim on SIL Kit's buses, until dropped.
@@ -131,6 +185,9 @@ struct Joined {
     contexts: Vec<*mut Context>,
     /// Told when it has left the registry.
     left: Arc<Mutex<Option<Instant>>>,
+    /// In simulation time: how the common run goes, and netsim's part in it.
+    run: Option<Arc<Run>>,
+    clock: Option<Clock>,
 }
 
 // SAFETY: SIL Kit's handles may be used from any thread; the contexts are only
@@ -143,6 +200,7 @@ impl Joined {
         let context = Box::into_raw(Box::new(Context {
             bus: bus.into(),
             events: events.clone(),
+            run: self.run.clone(),
         }));
         self.contexts.push(context);
         context.cast()
@@ -151,6 +209,9 @@ impl Joined {
 
 impl Drop for Joined {
     fn drop(&mut self) {
+        if let (Some(run), Some(clock)) = (&self.run, self.clock) {
+            run.leave(&self.api, clock);
+        }
         // SAFETY: destroyed once. It waits for SIL Kit's thread, so no handler
         // runs after it, and the contexts are no longer read. If it fails, one
         // might: they are then leaked.
@@ -180,6 +241,21 @@ impl OutsideConnection for Connection {
         unsafe { joined.api.send(controller, &CanFrame::classic(can_id, extended, data)) }
     }
 
+    fn next_step(&self, go_on: &mut dyn FnMut() -> bool) -> NextStep {
+        let run = {
+            let joined = self.0.read().unwrap_or_else(|e| e.into_inner());
+            let Some(joined) = &*joined else { return NextStep::GaveUp };
+            let (Some(run), Some(clock)) = (&joined.run, joined.clock) else {
+                return NextStep::Broken("it was opened without its clock".into());
+            };
+            if let Err(error) = run.finish_step(&joined.api, clock) {
+                return NextStep::Broken(error);
+            }
+            run.clone()
+        };
+        run.wait(go_on)
+    }
+
     fn close(&self) {
         let joined = self.0.write().unwrap_or_else(|e| e.into_inner()).take();
         drop(joined); // without the lock: a handler may be running
@@ -202,16 +278,38 @@ unsafe extern "C" fn on_frame(context: *mut c_void, _controller: *mut c_void, ev
             remote: frame.flags & FLAG_REMOTE != 0,
             fd: frame.flags & (FLAG_FD | FLAG_XL) != 0,
             data,
+            // what came before the run has a time before 0
+            time_ns: u64::try_from((*event).timestamp as i64).unwrap_or(0),
         },
     );
 }
 
 unsafe extern "C" fn on_joined(context: *mut c_void, _monitor: *mut c_void, who: *const ParticipantConnection) {
     let context = &*context.cast::<Context>();
-    context.events.note(&format!("{} joined SIL Kit", c_string((*who).name)));
+    let name = c_string((*who).name);
+    context.events.note(&format!("{name} joined SIL Kit"));
+    if let Some(run) = &context.run {
+        run.joined(name);
+    }
 }
 
 unsafe extern "C" fn on_left(context: *mut c_void, _monitor: *mut c_void, who: *const ParticipantConnection) {
     let context = &*context.cast::<Context>();
-    context.events.note(&format!("{} left SIL Kit", c_string((*who).name)));
+    let name = c_string((*who).name);
+    context.events.note(&format!("{name} left SIL Kit"));
+    if let Some(run) = &context.run {
+        run.left(&name);
+    }
+}
+
+unsafe extern "C" fn on_status(context: *mut c_void, _monitor: *mut c_void, name: *const c_char, status: *const ParticipantStatus) {
+    if let Some(run) = &(*context.cast::<Context>()).run {
+        run.takes_part(&c_string(name), (*status).state == STATE_ERROR);
+    }
+}
+
+unsafe extern "C" fn on_system(context: *mut c_void, _monitor: *mut c_void, state: i16) {
+    if let (Some(run), STATE_ERROR) = (&(*context.cast::<Context>()).run, state) {
+        run.failed();
+    }
 }
