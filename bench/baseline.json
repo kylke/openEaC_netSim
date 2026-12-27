@@ -6,52 +6,52 @@
   "host": "vm"
  },
  "netsim": "rust/target/release/netsim",
- "commit": "db47103",
+ "commit": "0790af8",
  "seconds": 5,
  "results": [
   {
    "scenario": "small",
    "front_end": "cli",
    "missing": 0,
-   "cpu_ms_per_s": 20.6,
-   "times_real_time": 20.0
+   "cpu_ms_per_s": 19.9,
+   "times_real_time": 21.2
   },
   {
    "scenario": "medium",
    "front_end": "cli",
    "missing": 0,
-   "cpu_ms_per_s": 31.1,
-   "times_real_time": 15.8
+   "cpu_ms_per_s": 30.0,
+   "times_real_time": 16.4
   },
   {
    "scenario": "large",
    "front_end": "cli",
    "missing": 0,
-   "cpu_ms_per_s": 68.0,
-   "times_real_time": 9.1
+   "cpu_ms_per_s": 68.8,
+   "times_real_time": 9.2
   },
   {
    "scenario": "target",
    "front_end": "cli",
    "missing": 0,
-   "cpu_ms_per_s": 187.5,
+   "cpu_ms_per_s": 187.4,
    "times_real_time": 3.7
   },
   {
    "scenario": "target",
    "front_end": "gui",
-   "cpu_ms_per_s": 462.9,
+   "cpu_ms_per_s": 447.6,
    "times_real_time": 1.2
   },
   {
    "scenario": "capacity",
    "front_end": "cli",
-   "frames_per_s": 411723,
+   "frames_per_s": 391595,
    "missing": 0,
    "runs": [
-    411723,
-    350043,
-    392318
+    335060,
+    391595,
+    390582
    ]
   }
  ]
