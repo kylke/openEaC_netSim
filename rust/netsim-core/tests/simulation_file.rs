@@ -346,3 +346,69 @@ fn refused_connections() {
         assert!(error.contains(message), "{data}: {error}");
     }
 }
+
+// The network of the ECU Manifests: "They must all name the same file and value,
+// and at least one must name one" (docs/user/cli.md)
+
+#[test]
+fn a_manifest_that_names_no_network_leaves_it_to_the_others() {
+    let Some(openeac) = needs_openeac() else { return };
+    let tmp = TempDir::new();
+    let door = door_star(&openeac);
+    let a = write_manifest(tmp.path(), &["Body"], "Door", None, "a.ecu.json");
+    let b = write_manifest(tmp.path(), &["Body"], "Bcm", Some((&door, Some("DOOR"))), "b.ecu.json");
+    change_json(&b, json!({"application": "bcm"}));
+    let setup = SimulationSetup::new(vec![SetupEcu::new(&a, false), SetupEcu::new(&b, false)]);
+    assert_eq!(setup.check().unwrap().network.name, "DOOR");
+}
+
+#[test]
+fn the_same_file_with_another_value_is_another_network() {
+    let Some(openeac) = needs_openeac() else { return };
+    let tmp = TempDir::new();
+    let body = body_star(&openeac);
+    let a = write_manifest(tmp.path(), &["Body"], "Door", Some((&body, Some("BODY"))), "a.ecu.json");
+    let b = write_manifest(tmp.path(), &["Body"], "Bcm", Some((&body, None)), "b.ecu.json");
+    change_json(&b, json!({"application": "bcm"}));
+    let setup = SimulationSetup::new(vec![SetupEcu::new(&a, false), SetupEcu::new(&b, false)]);
+    assert_eq!(
+        setup.check().unwrap_err().to_string(),
+        "the ECU Manifests name different networks (body.star, body.star BODY): give the Simulation's"
+    );
+}
+
+// The text of a saved file (spec/simulation-file.md, Writing), as Python's
+// `json.dump(data, f, indent=2)` writes it
+
+#[test]
+fn a_saved_file_with_two_ecus_and_a_network_is_python_json() {
+    let tmp = TempDir::new();
+    let setup = SimulationSetup::new(vec![
+        SetupEcu::new(tmp.join("door.ecu.json"), false),
+        SetupEcu::new(tmp.join("bcm/bcm.ecu.json"), true),
+    ])
+    .with_network(tmp.join("net/body.star"), Some("BODY"));
+    let file = tmp.join("door.sim.json");
+    setup.save(&file).unwrap();
+    // As CPython 3 writes it: json.dump({...}, f, indent=2)
+    let expected = r#"{
+  "format": "netsim-simulation/1",
+  "network": {
+    "file": "net/body.star",
+    "value": "BODY"
+  },
+  "ecus": [
+    {
+      "manifest": "door.ecu.json",
+      "attach": false
+    },
+    {
+      "manifest": "bcm/bcm.ecu.json",
+      "attach": true
+    }
+  ],
+  "rest_of_bus": true
+}"#;
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert_eq!(text.trim_end_matches('\n'), expected, "{text}");
+}
