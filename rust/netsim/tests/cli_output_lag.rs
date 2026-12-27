@@ -23,6 +23,7 @@ fn a_reader_that_falls_behind_is_told_how_many_events_it_lost() {
     let mut child = Command::new(env!("CARGO_BIN_EXE_netsim"))
         .args([
             "trace",
+            "--host-time",
             "--network",
             body_star(&openeac).to_str().unwrap(),
             "--manifest",

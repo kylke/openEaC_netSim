@@ -118,7 +118,7 @@ fn door_and_bcm(tmp: &TempDir, rest_of_bus: bool) -> (EcuSide, EcuSide, Arc<Simu
         rest_of_bus,
         ..SimulationSetup::new(vec![SetupEcu::new(&a, false), SetupEcu::new(&b, false)]).with_network(door_star(&openeac), None)
     };
-    (door, bcm, Arc::new(setup.create(5 * SECOND).unwrap()))
+    (door, bcm, Arc::new(setup.create_in_host_time(5 * SECOND, &[]).unwrap()))
 }
 
 #[test]
@@ -169,12 +169,12 @@ fn the_rest_of_bus_goes_to_every_ecu_under_test_on_its_bus_and_once_to_the_trace
         "other.ecu.json",
     );
     let twice = SimulationSetup::new(vec![SetupEcu::new(&a, false), SetupEcu::new(&b, false)]).with_network(door_star(&openeac), None);
-    let error = twice.create(5 * SECOND).err().unwrap().to_string();
+    let error = twice.create_in_host_time(5 * SECOND, &[]).err().unwrap().to_string();
     assert!(error.contains("ECU `Door` is under test twice"), "{error}");
     let simulation = Arc::new(
         SimulationSetup::new(vec![SetupEcu::new(&a, false)])
             .with_network(door_star(&openeac), None)
-            .create(5 * SECOND)
+            .create_in_host_time(5 * SECOND, &[])
             .unwrap(),
     );
     let events = Events::new(&simulation);
@@ -262,7 +262,7 @@ fn an_ecu_that_exits_before_serving_its_socket_fails_at_once() {
     with_command(&manifest, &["sh", "-c", "echo 'no socket for you'; exit 4"]);
     let simulation = SimulationSetup::new(vec![SetupEcu::new(&manifest, false)])
         .with_network(door_star(&openeac), None)
-        .create(30 * SECOND)
+        .create_in_host_time(30 * SECOND, &[])
         .unwrap();
     let events = Events::new(&simulation);
     let started = Instant::now();
@@ -294,7 +294,7 @@ fn stop_aborts_a_start_waiting_for_a_socket() {
     let simulation = Arc::new(
         SimulationSetup::new(vec![SetupEcu::new(&manifest, true)])
             .with_network(door_star(&openeac), None)
-            .create(30 * SECOND)
+            .create_in_host_time(30 * SECOND, &[])
             .unwrap(),
     );
     let (done, finished) = mpsc::channel();
@@ -320,7 +320,7 @@ fn a_simulation_can_start_again() {
     let simulation = Arc::new(
         SimulationSetup::new(vec![SetupEcu::new(&manifest, false)])
             .with_network(door_star(&openeac), None)
-            .create(5 * SECOND)
+            .create_in_host_time(5 * SECOND, &[])
             .unwrap(),
     );
     start(&simulation, &[&door]);
@@ -342,7 +342,7 @@ fn the_info_of_a_simulation() {
     let manifest = write_manifest(tmp.path(), &[("Body", "door.sock")], "Door", None, "door.ecu.json");
     let simulation = SimulationSetup::new(vec![SetupEcu::new(&manifest, false)])
         .with_network(body_star(&openeac), None)
-        .create(5 * SECOND)
+        .create_in_host_time(5 * SECOND, &[])
         .unwrap();
     let info = simulation.info();
     assert_eq!(info.state, SimState::Stopped);
@@ -442,7 +442,7 @@ fn a_bcm_that_does_not_read(tmp: &TempDir) -> (Arc<Simulation>, Events, mpsc::Se
     let simulation = Arc::new(
         SimulationSetup::new(vec![SetupEcu::new(&d, false), SetupEcu::new(&b, false)])
             .with_network(door_star(&openeac), None)
-            .create(5 * SECOND)
+            .create_in_host_time(5 * SECOND, &[])
             .unwrap(),
     );
     let events = Events::new(&simulation);
@@ -536,7 +536,7 @@ fn an_ecu_under_test_that_cannot_start_is_played_by_the_rest_of_bus() {
     let simulation = Arc::new(
         SimulationSetup::new(vec![SetupEcu::new(&d, false), SetupEcu::new(&b, false)])
             .with_network(door_star(&openeac), None)
-            .create(5 * SECOND)
+            .create_in_host_time(5 * SECOND, &[])
             .unwrap(),
     );
     let events = Events::new(&simulation);
@@ -563,7 +563,7 @@ fn an_ecu_that_cannot_start_is_not_played_where_no_ecu_under_test_runs() {
     with_command(&b, &["./missing-run"]);
     let simulation = SimulationSetup::new(vec![SetupEcu::new(&b, false)])
         .with_network(door_star(&openeac), None)
-        .create(5 * SECOND)
+        .create_in_host_time(5 * SECOND, &[])
         .unwrap();
     let events = Events::new(&simulation);
     simulation.start().unwrap();
@@ -605,7 +605,7 @@ fn a_subscriber_that_falls_behind_is_told_how_many_events_it_lost() {
     let manifest = write_manifest(tmp.path(), &[("Body", never.to_str().unwrap())], "Door", None, "door.ecu.json");
     let simulation = SimulationSetup::new(vec![SetupEcu::new(&manifest, true)])
         .with_network(door_star(&openeac), None)
-        .create(Duration::from_millis(100))
+        .create_in_host_time(Duration::from_millis(100), &[])
         .unwrap();
     let subscription = simulation.subscribe(1); // room for one event
     simulation.start().unwrap(); // many events: the first is kept, the others lost

@@ -20,7 +20,7 @@ fn a_later_hello_of_an_unknown_version_fails_the_ecu_with_a_protocol_failure() {
     let simulation = Arc::new(
         SimulationSetup::new(vec![SetupEcu::new(&manifest, true)])
             .with_network(door_star(&openeac), None)
-            .create(Duration::from_secs(5))
+            .create_in_host_time(Duration::from_secs(5), &[])
             .unwrap(),
     );
     let (done, started) = mpsc::channel();

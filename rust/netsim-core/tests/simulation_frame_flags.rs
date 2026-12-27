@@ -61,7 +61,7 @@ fn the_rest_of_bus_writes_standard_frames_and_the_router_keeps_each_flag() {
     let alone = Arc::new(
         SimulationSetup::new(vec![SetupEcu::new(&a, false)])
             .with_network(door_star(&openeac), None)
-            .create(5 * SECOND)
+            .create_in_host_time(5 * SECOND, &[])
             .unwrap(),
     );
     start(&alone, &[&door]);
@@ -85,7 +85,7 @@ fn the_rest_of_bus_writes_standard_frames_and_the_router_keeps_each_flag() {
         rest_of_bus: false,
         ..SimulationSetup::new(vec![SetupEcu::new(&a, false), SetupEcu::new(&b, false)]).with_network(door_star(&openeac), None)
     };
-    let both = Arc::new(both.create(5 * SECOND).unwrap());
+    let both = Arc::new(both.create_in_host_time(5 * SECOND, &[]).unwrap());
     start(&both, &[&door, &bcm]);
     let mut extended = Vec::new();
     frame_record(0x18daf110, &[1, 2], true, 5, &mut extended);

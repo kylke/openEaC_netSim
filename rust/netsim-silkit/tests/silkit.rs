@@ -222,7 +222,7 @@ fn door(tmp: &TempDir, openeac: &Path, library: Option<&Path>, settings: serde_j
         ..SimulationSetup::new(vec![SetupEcu::new(manifest, false)]).with_network(door_star(openeac), None)
     };
     let kinds: [Arc<dyn ConnectionKind>; 1] = [Arc::new(SilKit::new(library))];
-    (side, Arc::new(setup.create_with(5 * SECOND, &kinds).unwrap()))
+    (side, Arc::new(setup.create_in_host_time(5 * SECOND, &kinds).unwrap()))
 }
 
 fn start(simulation: &Arc<Simulation>, side: &EcuSide) {
@@ -297,7 +297,7 @@ fn the_rest_of_bus_alone_for_an_outside_tool() {
         ..SimulationSetup::new(Vec::new()).with_network(door_star(&openeac), None)
     };
     let kinds: [Arc<dyn ConnectionKind>; 1] = [Arc::new(SilKit::new(Some(&library(&silkit))))];
-    let simulation = setup.create_with(SECOND, &kinds).unwrap();
+    let simulation = setup.create_in_host_time(SECOND, &kinds).unwrap();
     let bcm = Peer::new(&silkit, &uri, "Bcm", "CAN1");
     for _ in 0..3 {
         let before = bcm.received().len();
@@ -451,7 +451,7 @@ fn stepped_door(tmp: &TempDir, openeac: &Path, silkit: &Path, registry: &str, ti
         ..SimulationSetup::new(vec![SetupEcu::new(door.manifest(tmp.path(), "door", "Door"), false)]).with_network(door_star(openeac), None)
     };
     let kinds: [Arc<dyn ConnectionKind>; 1] = [Arc::new(SilKit::new(Some(&library(silkit))))];
-    let simulation = setup.create_in_simulation_time(5 * SECOND, time, &kinds).unwrap();
+    let simulation = setup.create_with(5 * SECOND, time, &kinds).unwrap();
     (door, simulation)
 }
 

@@ -141,6 +141,7 @@ fn a_reconnecting_browser_gets_the_reset_of_a_simulation_started_since_its_last_
     );
     let gui = Gui::start(&["--manifest", manifest.to_str().unwrap(), "--connect-timeout", "0.2"]);
     gui.call("PUT", "/api/rest-of-bus", "{\"enabled\": false}");
+    gui.call("PUT", "/api/simulation-time", "{\"enabled\": false}");
     let before = gui.call("GET", "/api/state", "")["seq"].as_u64().unwrap();
     assert!(before > 0, "the edit made a state event");
     gui.call("POST", "/api/start", "{}");

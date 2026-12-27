@@ -121,6 +121,7 @@ fn trace_edge_cases() {
         let child = Command::new(env!("CARGO_BIN_EXE_netsim"))
             .args([
                 "trace",
+                "--host-time",
                 "--network",
                 path(&body_star(&openeac)),
                 "--manifest",

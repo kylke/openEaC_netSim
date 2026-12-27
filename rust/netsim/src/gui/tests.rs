@@ -152,6 +152,13 @@ impl Gui {
         Gui::with(Files::Folder(tmp.join("static")), tmp)
     }
 
+    /// To run ECUs on their Bus Channels.
+    fn in_host_time() -> Gui {
+        let gui = Gui::new();
+        gui.ok("PUT", "/api/simulation-time", Some(json!({"enabled": false})));
+        gui
+    }
+
     /// With the kinds of outside connections `netsim gui` has.
     fn with(files: Files, tmp: TempDir) -> Gui {
         let kinds: Vec<Arc<dyn netsim_core::connection::ConnectionKind>> = vec![Arc::new(netsim_silkit::SilKit::new(None))];
@@ -432,7 +439,7 @@ fn the_built_front_end_is_served() {
 #[test]
 fn adding_an_ecu_under_test_shows_its_network() {
     let Some(openeac) = needs_openeac() else { return };
-    let (gui, tmp) = (Gui::new(), TempDir::new());
+    let (gui, tmp) = (Gui::in_host_time(), TempDir::new());
     let manifest = door_manifest(&tmp, &openeac, "door.sock");
     let state = gui.ok("GET", "/api/state", None);
     assert_eq!(state["setup"]["ecus"], json!([]));
@@ -533,7 +540,7 @@ fn browse_shows_folders_and_netsim_files() {
 #[test]
 fn start_shows_the_trace_live_and_to_a_late_browser() {
     let Some(openeac) = needs_openeac() else { return };
-    let (gui, tmp) = (Gui::new(), TempDir::new());
+    let (gui, tmp) = (Gui::in_host_time(), TempDir::new());
     let side = side(&tmp);
     gui.ok(
         "POST",
@@ -583,7 +590,7 @@ fn stepped(tmp: &TempDir, openeac: &Path, act: impl FnMut(&common::FakeStep) -> 
     change_json(&manifest, json!({"network": {"file": door_star(openeac)}}));
     let gui = Gui::new();
     gui.ok("POST", "/api/ecus", Some(json!({"manifest": path(&manifest)})));
-    let state = gui.ok("PUT", "/api/simulation-time", Some(json!({"enabled": true})));
+    let state = gui.ok("GET", "/api/state", None);
     assert_eq!((&state["simulation_time"], &state["problem"]), (&json!(true), &Value::Null));
     gui
 }
@@ -654,7 +661,8 @@ fn an_ecu_without_a_step_cannot_run_in_simulation_time() {
         "/api/ecus",
         Some(json!({"manifest": door_manifest(&tmp, &openeac, "none.sock")})),
     );
-    let state = gui.ok("PUT", "/api/simulation-time", Some(json!({"enabled": true})));
+    let state = gui.ok("GET", "/api/state", None);
+    assert_eq!(state["simulation_time"], true); // unless told otherwise
     assert!(
         state["problem"].as_str().unwrap().contains("its ECU Manifest has no `step`"),
         "{state}"
@@ -790,7 +798,7 @@ fn the_command_shown_is_the_one_that_would_start_the_ecu() {
 #[test]
 fn a_reconnecting_browser_gets_only_what_it_missed() {
     let Some(openeac) = needs_openeac() else { return };
-    let (gui, tmp) = (Gui::new(), TempDir::new());
+    let (gui, tmp) = (Gui::in_host_time(), TempDir::new());
     let side = side(&tmp);
     gui.ok(
         "POST",
@@ -824,15 +832,13 @@ fn a_file_with_only_an_outside_connection_opens_and_is_saved_whole() {
         "connections": [{"kind": "silkit", "buses": [{"bus": "Body", "name": "CAN1"}], "ecus": ["Bcm"], "name": "lab"}],
     });
     let path = tmp.write("shared.sim.json", &file.to_string());
+    // it can run in simulation time, the default: SIL Kit has a clock to follow
     let state = gui.ok("POST", "/api/open", Some(json!({"path": path})));
-    assert_eq!(state["problem"], json!(null));
+    assert_eq!((&state["simulation_time"], &state["problem"]), (&json!(true), &json!(null)));
     assert_eq!(
         state["setup"]["connections"],
         json!([{"kind": "silkit", "buses": [{"bus": "Body", "name": "CAN1"}], "ecus": ["Bcm"]}])
     );
-    // it can run in simulation time: SIL Kit has a clock to follow
-    let state = gui.ok("PUT", "/api/simulation-time", Some(json!({"enabled": true})));
-    assert_eq!(state["problem"], json!(null));
     let again = tmp.join("again.sim.json");
     gui.ok("POST", "/api/save", Some(json!({"path": again})));
     let saved: Value = serde_json::from_str(&std::fs::read_to_string(&again).unwrap()).unwrap();
@@ -911,6 +917,7 @@ fn stop_right_after_start_stops_the_simulation() {
     common::change_json(Path::new(&manifest), json!({ "command": command }));
     let workspace = Workspace::new(SimulationSetup::new(Vec::new()), None, Duration::from_secs(10), Vec::new());
     workspace.add_ecu(&manifest, false).unwrap();
+    workspace.set_simulation_time(false).unwrap();
     workspace.start().unwrap();
     // a second click does not make a second Simulation
     assert!(workspace.start().unwrap_err().0.contains("already running"));
@@ -929,7 +936,7 @@ fn stop_right_after_start_stops_the_simulation() {
 #[test]
 fn the_simulation_stops_once_no_ecu_under_test_runs() {
     let Some(openeac) = needs_openeac() else { return };
-    let (gui, tmp) = (Gui::new(), TempDir::new());
+    let (gui, tmp) = (Gui::in_host_time(), TempDir::new());
     let side = side(&tmp);
     gui.ok(
         "POST",
@@ -972,7 +979,7 @@ fn a_reused_connection_survives_a_body_that_was_not_needed() {
 #[test]
 fn a_browser_back_after_a_restart_starts_its_trace_anew() {
     let Some(openeac) = needs_openeac() else { return };
-    let (gui, tmp) = (Gui::new(), TempDir::new());
+    let (gui, tmp) = (Gui::in_host_time(), TempDir::new());
     let first_side = side(&tmp);
     gui.ok(
         "POST",

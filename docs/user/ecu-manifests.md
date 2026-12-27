@@ -50,7 +50,7 @@ A manifest answers four questions:
 
 ## Running it in simulation time
 
-To run with `--simulation-time`, a manifest also needs a `step`: how to start the ECU one Step at a time, and its two pipes. For the Door built on the host:
+A Simulation runs in simulation time unless you ask for host time (`--host-time`). To run in simulation time, a manifest needs a `step`: how to start the ECU one Step at a time, and its two pipes. For the Door built on the host:
 
 ```json
 "step": {

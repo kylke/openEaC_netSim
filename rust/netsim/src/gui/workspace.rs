@@ -228,7 +228,7 @@ impl Workspace {
         let mut state = State {
             setup,
             file: file.map(abspath),
-            simulation_time: false,
+            simulation_time: true,
             pace: Pace::RealTime,
             preview: None,
             problem: None,
@@ -620,8 +620,8 @@ impl Workspace {
             ..SimulationTime::default()
         };
         let made = match stepped {
-            true => state.setup.create_in_simulation_time(self.connect_timeout, time, &self.kinds),
-            false => state.setup.create_with(self.connect_timeout, &self.kinds),
+            true => state.setup.create_with(self.connect_timeout, time, &self.kinds),
+            false => state.setup.create_in_host_time(self.connect_timeout, &self.kinds),
         };
         let simulation = Arc::new(made.map_err(|e| WorkspaceError(e.to_string()))?);
         // The previous run's thread is past its Simulation (active is false),
@@ -850,6 +850,7 @@ mod history_tests {
         std::fs::write(&manifest, text).unwrap();
         let setup = SimulationSetup::new(vec![netsim_core::simulation::SetupEcu::new(&manifest, true)]).with_network(door, None);
         let ws = Workspace::new(setup, None, Duration::from_millis(100), Vec::new());
+        ws.set_simulation_time(false).unwrap();
         ws.emit(Kind::Trace, None, "{\"type\": \"trace\"}");
         ws.emit(Kind::Note, None, "{\"type\": \"note\", \"application\": null, \"text\": \"n\"}");
         ws.emit(

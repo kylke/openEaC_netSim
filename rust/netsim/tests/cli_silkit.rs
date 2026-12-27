@@ -19,7 +19,7 @@ fn rest_of_bus(tmp: &TempDir, openeac: &Path, options: &[&str]) -> Output {
         .arg(door_star(openeac))
         .arg("--manifest")
         .arg(door)
-        .args(["--connect-timeout", "0.1"])
+        .args(["--host-time", "--connect-timeout", "0.1"])
         .args(options)
         .output()
         .unwrap()
@@ -64,7 +64,7 @@ fn the_options_are_saved_and_a_missing_library_stops_the_run() {
     let run = Command::new(env!("CARGO_BIN_EXE_netsim"))
         .arg("run")
         .arg(&file)
-        .args(["--silkit-library", "/nowhere/libSilKit.so"])
+        .args(["--host-time", "--silkit-library", "/nowhere/libSilKit.so"])
         .output()
         .unwrap();
     failed_to_load(&run);

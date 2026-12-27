@@ -2,7 +2,7 @@
 
 # The Simulation
 
-A **Simulation** is one run of netsim: a network, its ECUs under test (added from their ECU Manifests), the Rest of Bus played around them, and their Trace. It is the one core every front end drives. This page defines it completely, in **host time**; [Simulation time](simulation-time.md) says what differs when it runs in simulation time instead.
+A **Simulation** is one run of netsim: a network, its ECUs under test (added from their ECU Manifests), the Rest of Bus played around them, and their Trace. It is the one core every front end drives. This page defines it completely, in **host time**; [Simulation time](simulation-time.md) says what differs when it runs in simulation time, the default.
 
 ## The setup
 

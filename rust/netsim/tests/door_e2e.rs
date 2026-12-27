@@ -95,6 +95,7 @@ fn netsim_starts_the_door_from_its_manifest_and_plays_the_bcm() {
     let mut netsim = Command::new(env!("CARGO_BIN_EXE_netsim"))
         .args([
             "rest-of-bus",
+            "--host-time",
             "--manifest",
             manifest.to_str().unwrap(),
             "--format",
@@ -226,7 +227,7 @@ fn the_door_runs_in_simulation_time() {
     let run = || {
         let o = Command::new(env!("CARGO_BIN_EXE_netsim"))
             .args(["rest-of-bus", "--manifest", manifest.to_str().unwrap(), "--connect-timeout", "60"])
-            .args(["--format", "jsonl", "--simulation-time", "--duration", "2"])
+            .args(["--format", "jsonl", "--duration", "2"])
             .output()
             .unwrap();
         let err = String::from_utf8_lossy(&o.stderr).to_string();

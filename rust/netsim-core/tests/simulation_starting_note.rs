@@ -19,7 +19,7 @@ fn a_started_ecu_is_noted_with_its_command() {
     change_json(&manifest, serde_json::json!({"command": ["sh", "-c", "exit 0"]}));
     let simulation = SimulationSetup::new(vec![SetupEcu::new(&manifest, false)])
         .with_network(door_star(&openeac), None)
-        .create(Duration::from_secs(5))
+        .create_in_host_time(Duration::from_secs(5), &[])
         .unwrap();
     let subscription = simulation.subscribe(1024);
     let _ = simulation.start();

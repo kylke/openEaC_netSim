@@ -170,10 +170,11 @@ fn sleep_ms(ms: u64) {
     std::thread::sleep(Duration::from_millis(ms));
 }
 
-/// Starts netsim; `finish` collects what it printed.
+/// Starts netsim in host time, with ECUs on Bus Channels; `finish` collects what it printed.
 fn spawn(args: &[&str]) -> Child {
     Command::new(env!("CARGO_BIN_EXE_netsim"))
         .args(args)
+        .arg("--host-time")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -248,6 +249,7 @@ fn a_channel_that_cannot_be_reached() {
         "--manifest",
         path(&door),
         "--attach",
+        "--host-time",
         "--connect-timeout",
         "0.1",
     ]);
@@ -320,7 +322,13 @@ fn an_ecu_that_cannot_be_started() {
     let tmp = TempDir::new();
     let door = write_manifest(tmp.path(), &[("Body", "door.can0.sock")], "Door", None, "door.ecu.json");
     change_json(&door, serde_json::json!({"command": ["./missing-run"]}));
-    let o = netsim(&["trace", "--network", path(&body_star(&openeac)), "--manifest", path(&door)]);
+    let o = finish(spawn(&[
+        "trace",
+        "--network",
+        path(&body_star(&openeac)),
+        "--manifest",
+        path(&door),
+    ]));
     assert_eq!(o.status.code(), Some(1));
     assert!(
         stderr(&o).contains("door: cannot start: No such file or directory"),
@@ -705,7 +713,7 @@ fn simulation_time_prints_the_same_trace_twice() {
             "--network",
             network.to_str().unwrap(),
         ];
-        let time = ["--simulation-time", "--step-size", "0.5", "--duration", "0.12"];
+        let time = ["--step-size", "0.5", "--duration", "0.12"];
         let o = netsim(&[&args[..], &time[..]].concat());
         assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
         assert!(stderr(&o).contains("netsim: ran 0.120 s of simulation time in "), "{}", stderr(&o));
@@ -721,12 +729,26 @@ fn simulation_time_prints_the_same_trace_twice() {
 }
 
 #[test]
-fn simulation_time_options_need_simulation_time() {
+fn simulation_time_options_do_not_go_with_host_time() {
     for option in [&["--duration", "1"][..], &["--step-size", "1"], &["--real-time"]] {
-        let o = netsim(&[&["rest-of-bus", "--manifest", "door.ecu.json"][..], option].concat());
+        let o = netsim(&[&["rest-of-bus", "--manifest", "door.ecu.json", "--host-time"][..], option].concat());
         assert_eq!(o.status.code(), Some(2));
-        assert!(stderr(&o).contains("--simulation-time"), "{}", stderr(&o));
+        assert!(stderr(&o).contains("--host-time"), "{}", stderr(&o));
     }
-    let o = netsim(&["rest-of-bus", "--manifest", "m", "--simulation-time", "--step-size", "0.0001"]);
+    let o = netsim(&["rest-of-bus", "--manifest", "m", "--step-size", "0.0001"]);
     assert!(stderr(&o).contains("give a whole number of microseconds"), "{}", stderr(&o));
+}
+
+/// Simulation time is the default (adr/0007): a manifest made for host time
+/// only is refused, with what to add.
+#[test]
+fn an_ecu_manifest_without_a_step_is_refused_with_what_to_add() {
+    let Some(openeac) = needs_openeac() else { return };
+    let tmp = TempDir::new();
+    let door = write_manifest(tmp.path(), &[("Body", "/nowhere")], "Door", None, "door.ecu.json");
+    let o = netsim(&["rest-of-bus", "--network", path(&body_star(&openeac)), "--manifest", path(&door)]);
+    assert_eq!(o.status.code(), Some(2));
+    let expected = "door cannot run in simulation time: its ECU Manifest has no `step`. Add one, which says how to run it one \
+                    Step at a time (spec/ecu-manifest.md, Simulation time), or run in host time";
+    assert!(stderr(&o).contains(expected), "{}", stderr(&o));
 }

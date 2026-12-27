@@ -71,7 +71,7 @@ Nothing here can change while a Simulation runs.
 
 ### Simulation time
 
-Tick **run in simulation time** before **Start**: every run of the same Simulation then gives the same Trace, however busy the computer is ([Simulation time](cli.md#simulation-time)). Each ECU Manifest needs a `step`; the red text names one that has none. The choice is not saved in the Simulation file.
+**run in simulation time** is ticked at first: every run of the same Simulation gives the same Trace, however busy the computer is ([Simulation time](cli.md#simulation-time)). Each ECU Manifest needs a `step`; the red text names one that has none. Untick it to run in host time, through the ECUs' Bus Channels. The choice is not saved in the Simulation file.
 
 The top bar then shows:
 

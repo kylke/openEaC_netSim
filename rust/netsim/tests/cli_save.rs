@@ -32,6 +32,7 @@ fn saved(command: &str, attach: bool) -> Option<serde_json::Value> {
         "--connect-timeout".into(),
         "0.1".into(),
         "--quiet".into(),
+        "--host-time".into(),
         "--save".into(),
         path(&file),
     ]);

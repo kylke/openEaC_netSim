@@ -14,7 +14,7 @@
 - A **setup** ([The Simulation](simulation.md#the-setup)): opened from a Simulation file, or made from `netsim gui`'s options. With `--manifest`, those ECUs come after the file's; `--network` replaces the network.
 - The **file** it was opened from or last saved to, or none.
 - A **preview**: the Simulation the setup makes, not started, made again after every change, to show its network. When the setup cannot make one, the **problem** says why (the error of [making a Simulation](simulation.md#making-a-simulation-from-it)).
-- Whether its next Simulation runs in **simulation time** (at first not), and its **pace** (at first at most real time). They are not in the Simulation file, and opening one keeps them.
+- Whether its next Simulation runs in **simulation time** (at first, yes), and its **pace** (at first at most real time). They are not in the Simulation file, and opening one keeps them.
 - The current **Simulation**, once started.
 - A **history**: the last 100,000 `trace` events, the last 500 `note` events, and, per ECU Application, its last 500 `console` events.
 
