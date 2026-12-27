@@ -1,17 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The Simulation core: the states of its ECUs under test, starting and
-//! ending, and its events (what its clock does is in simulation_time.rs, the
-//! Simulation file in simulation_file.rs).
+//! The Simulation core: the states of its ECUs under test, starting and ending,
+//! its events, and the consoles it keeps (what its clock does is in
+//! simulation_time.rs, the Simulation file in simulation_file.rs).
 
 mod common;
-
-use std::path::Path;
-use std::sync::{mpsc, Arc, Mutex};
-use std::time::{Duration, Instant};
 
 use common::{body_star, change_json, door_star, needs_openeac, write_manifest, Act, FakeStep, StepEcu, TempDir, EXTENDED};
 use netsim_core::simulation::{EcuState, Event, Failure, FramesSentBy, SetupEcu, SimState, Simulation, SimulationSetup, SimulationTime};
 use netsim_core::trace::Dir;
+use std::path::Path;
+use std::sync::{mpsc, Arc, Mutex};
+use std::time::{Duration, Instant};
 
 const SECOND: Duration = Duration::from_secs(1);
 const MS: Duration = Duration::from_millis(1);
@@ -346,4 +345,167 @@ fn a_subscriber_too_far_behind_a_stop_is_told_how_many_events_it_lost() {
     while behind.events.recv().is_ok() {} // unsubscribed: the channel ends
     simulation.stop();
     let _ = again.join().unwrap();
+}
+
+// How a Simulation and its ECUs under test end (docs/design/simulation.md, States and Ending)
+
+/// A started Simulation, at real time, of a Door that netsim starts: its
+/// command is the shell `script`.
+fn door(
+    tmp: &TempDir,
+    script: &str,
+    act: impl FnMut(&FakeStep) -> Act + Send + 'static,
+) -> Option<(Simulation, mpsc::Receiver<Arc<Event>>)> {
+    let openeac = needs_openeac()?;
+    let manifest = StepEcu::new(tmp.path(), "door", act).started_manifest(tmp.path(), "door", "Door", script);
+    let time = SimulationTime {
+        pace: netsim_core::simulation::Pace::RealTime,
+        ..SimulationTime::default()
+    };
+    let simulation = SimulationSetup::new(vec![SetupEcu::new(&manifest, false)])
+        .with_network(door_star(&openeac), None)
+        .create_with(5 * SECOND, time, &[])
+        .unwrap();
+    let events = simulation.subscribe(1 << 16).events;
+    simulation.start().unwrap();
+    Some((simulation, events))
+}
+
+/// Exited, with its status; its Frames are no longer sent, and the Simulation has ended.
+#[test]
+fn an_ecu_whose_command_exits_is_exited_with_its_status() {
+    let tmp = TempDir::new();
+    let go = tmp.join("go");
+    let script = format!("while [ ! -e {} ]; do sleep 0.01; done; exit 7", go.display());
+    let Some((simulation, events)) = door(&tmp, &script, move |s| match s.until_ns {
+        ..50_000_000 => Act::Done(Vec::new()),
+        _ => {
+            std::fs::write(&go, "").unwrap();
+            Act::End(Vec::new())
+        }
+    }) else {
+        return;
+    };
+    assert_eq!(simulation.ecus()[0].state, EcuState::Running);
+    assert!(simulation.wait(10 * SECOND));
+    let ecu = &simulation.ecus()[0];
+    assert_eq!(ecu.state, EcuState::Exited);
+    assert_eq!(ecu.reason.as_deref(), Some("exited with status 7"));
+    assert_eq!((ecu.failure, ecu.frames_sent_by, ecu.ended_mid_run), (None, None, true));
+    // the last ECU under test: the note is only the reason
+    let noted = |e: Arc<Event>| matches!(&*e, Event::Note { text, .. } if text == "door: exited with status 7");
+    assert!(events.try_iter().any(noted));
+    simulation.stop();
+}
+
+/// An ECU that starts again with a protocol version netsim does not know is
+/// failed, not merely closed.
+#[test]
+fn an_ecu_that_starts_again_with_an_unknown_version_is_failed() {
+    let tmp = TempDir::new();
+    let mut n = 0;
+    let act = move |_: &FakeStep| {
+        n += 1;
+        if n == 3 {
+            Act::RestartAs(9)
+        } else {
+            Act::Done(Vec::new())
+        }
+    };
+    let Some((simulation, _events)) = door(&tmp, "exec sleep 30", act) else {
+        return;
+    };
+    assert!(simulation.wait(10 * SECOND));
+    let ecu = &simulation.ecus()[0];
+    assert_eq!(
+        (ecu.state, ecu.failure, ecu.ended_mid_run),
+        (EcuState::Failed, Some(Failure::Protocol), true)
+    );
+    assert!(ecu.reason.as_deref().unwrap_or("").contains("protocol version 9"), "{ecu:?}");
+    simulation.stop();
+}
+
+/// The Simulation is stopped, then starting, running, stopping, and stopped
+/// again; only a stopped Simulation can start.
+#[test]
+fn the_simulation_goes_through_its_states() {
+    let tmp = TempDir::new();
+    let Some((simulation, events)) = door(&tmp, "exec sleep 30", |_| Act::Done(Vec::new())) else {
+        return;
+    };
+    assert_eq!(simulation.state(), SimState::Running);
+    let again = simulation.start().unwrap_err().to_string();
+    assert!(again.contains("the Simulation is running"), "{again}");
+    simulation.stop();
+    assert_eq!(simulation.state(), SimState::Stopped);
+    let ecu = &simulation.ecus()[0];
+    assert_eq!((ecu.state, ecu.reason.as_deref()), (EcuState::Stopped, Some("stopped")));
+    let states = events.try_iter().filter_map(|e| match &*e {
+        Event::Simulation(state) => Some(*state),
+        _ => None,
+    });
+    assert_eq!(
+        states.collect::<Vec<_>>(),
+        [SimState::Starting, SimState::Running, SimState::Stopping, SimState::Stopped]
+    );
+}
+
+// An ECU started from its command (docs/design/simulation.md): its console, whose
+// last 200 lines are kept, and the note, as the command line shows it
+// (`netsim: door: starting …/door-run`)
+
+#[test]
+fn a_simulation_keeps_the_last_200_console_lines_of_an_ecu_in_order() {
+    let Some(openeac) = needs_openeac() else { return };
+    let tmp = TempDir::new();
+    let manifest = write_manifest(tmp.path(), &["Body"], "Door", None, "door.ecu.json");
+    // 250 lines, then it ends without its step pipes: it cannot start, but
+    // its console is read to the end.
+    let script = "i=0; while [ $i -lt 250 ]; do echo line$i; i=$((i+1)); done; exit 4";
+    change_json(&manifest, serde_json::json!({ "command": ["sh", "-c", script] }));
+    let simulation = SimulationSetup::new(vec![SetupEcu::new(&manifest, false)])
+        .with_network(door_star(&openeac), None)
+        .create(Duration::from_secs(30))
+        .unwrap();
+    simulation.start().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let console = loop {
+        let console = simulation.console("door");
+        if console.last().map(String::as_str) == Some("line249") || Instant::now() > deadline {
+            break console;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    simulation.stop();
+    let expected: Vec<String> = (50..250).map(|i| format!("line{i}")).collect();
+    assert_eq!(console, expected);
+    assert!(simulation.console("no such application").is_empty());
+}
+
+#[test]
+fn a_started_ecu_is_noted_with_its_command() {
+    let Some(openeac) = needs_openeac() else { return };
+    let tmp = TempDir::new();
+    let manifest = write_manifest(tmp.path(), &["Body"], "Door", None, "door.ecu.json");
+    // It exits at once: the start fails, after the note.
+    change_json(&manifest, serde_json::json!({"command": ["sh", "-c", "exit 0"]}));
+    let simulation = SimulationSetup::new(vec![SetupEcu::new(&manifest, false)])
+        .with_network(door_star(&openeac), None)
+        .create(Duration::from_secs(5))
+        .unwrap();
+    let subscription = simulation.subscribe(1024);
+    let _ = simulation.start();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut notes = Vec::new();
+    while !notes.iter().any(|n: &String| n.starts_with("door: starting ")) {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let Ok(event) = subscription.events.recv_timeout(left) else {
+            panic!("no starting note: {notes:?}")
+        };
+        if let Event::Note { text, .. } = &*event {
+            notes.push(text.clone());
+        }
+    }
+    simulation.stop();
+    assert!(notes.contains(&"door: starting sh -c exit 0".to_string()), "{notes:?}");
 }

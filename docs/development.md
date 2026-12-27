@@ -37,17 +37,17 @@ In `rust/`, by crate:
 |---|---|
 | `step_vectors.rs` | The step protocol: the spec's test vectors, read from `spec/step-protocol.md` itself. |
 | `spec_copy.rs` | `spec/step-protocol.md` is openEaC's, verbatim under its header. |
-| `network.rs`, `network_language.rs`, `network_lookups.rs` | Reading networks: values, choosing one, errors at their file and line, languages, lookups; `signal_bits` against `network.star`'s own; the `starlark` crate at openEaC's version. |
+| `network.rs` | Reading networks: values, choosing one, errors at their file and line, languages, lookups; `signal_bits` against `network.star`'s own; the `starlark` crate at openEaC's version. |
 | `codec_vectors.rs` | Encoding and decoding Signals, against 818 Signals of random layouts (below). |
-| `show.rs`, `show_conversions.rs`, `show_order.rs` | The text of `netsim show`, where openEaC's networks do not reach it. |
+| `show.rs` | The text of `netsim show`, where openEaC's networks do not reach it. |
 | `python_formats.rs` | Numbers and strings in Python's forms. |
 | `manifest.rs` | ECU Manifests: what is read, what is refused, paths. |
-| `ecu.rs`, `ecu_console_wakeup.rs`, `ecu_lifecycle.rs` | The ECU runner, on a stand-in process: its console, its exit status, stopping. |
+| `ecu.rs` | The ECU runner, on a stand-in process: its console, its exit status, stopping. |
 | `rest_of_bus.rs` | The Rest of Bus: which Frames, when, on change, silenced ECUs. The test holds the clock. |
 | `trace_entry.rs` | A Trace entry made from a Frame. |
-| `simulation_file.rs`, `simulation_file_text.rs`, `simulation_manifest_networks.rs` | Simulation files: what is read, what is refused, what is written; which network a Simulation plays. |
-| `simulation.rs`, `simulation_ends.rs`, `simulation_console.rs`, `simulation_starting_note.rs` | The Simulation: ECU states, events, who plays which ECU, consoles, notes; how it and its ECUs end. |
-| `event_json.rs`, `simulation_info_json.rs` | Its events and infos as JSON. |
+| `simulation_file.rs` | Simulation files: what is read, what is refused, what is written; which network a Simulation plays. |
+| `simulation.rs` | The Simulation: ECU states, events, who plays which ECU, consoles, notes; how it and its ECUs end. |
+| `json.rs` | Its events and infos as JSON. |
 | `simulation_time.rs` | Its clock, with fake ECUs on real pipes: Steps, the order of Frames, waiting, pace, ending, taking over. |
 | `connections.rs` | Outside connections, with a fake kind: both directions, ECUs played outside, what is flagged or dropped, opening and closing. |
 | `shared_clock.rs` | The Simulation following the clock of its outside connection, with a fake kind. |
@@ -55,10 +55,10 @@ In `rust/`, by crate:
 | Others | Check |
 |---|---|
 | `netsim-silkit/tests/silkit.rs` | The `silkit` connection against the real SIL Kit: an outside tool in C (`tests/peer/peer.c`, written against SIL Kit's headers), one that follows its virtual time (`clocked.c`), its registry and system controller, and what goes wrong. |
-| `netsim/tests/cli.rs`, `cli_*.rs` | The `netsim` command, run as a process against fake ECUs: its options, output and exit status. |
+| `netsim/tests/cli.rs`, `cli_silkit.rs` | The `netsim` command, run as a process against fake ECUs: its options, output and exit status. |
 | `netsim/tests/outputs.rs` | What `netsim` prints, whole: `show`, the Trace of edge cases, error messages (below). |
 | `netsim/src/gui/tests.rs` | The GUI's server through HTTP: who may call, editing, running, events, history. |
-| `netsim/tests/gui_*.rs` | The same through `netsim gui`, run as a process: answers and their headers, the event stream, reconnecting, the state's network, booleans. |
+| `netsim/tests/gui.rs` | `netsim gui`, run as a process: the command, answers and their headers, booleans, the state's network, the event stream, reconnecting. |
 | `netsim/tests/door_e2e.rs` | End to end against openEaC's Door ECU: through the command and an ECU Manifest, and through the library. |
 | unit tests in `netsim-core/src/` | The codec, numbers and strings in Python's forms, paths, plain values, `show`, reading a console to its end, the limits of a Step and a duration, the lock on an ECU's pipes. |
 | unit tests in `netsim-silkit/src/api.rs` | SIL Kit's structs are laid out as in its headers. |

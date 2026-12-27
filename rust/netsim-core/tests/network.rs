@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Networks read with the Config Generator's Starlark engine, from their
 //! file's path; signal_bits against network.star's own; the starlark crate at
-//! openEaC's version.
+//! openEaC's version; the Network Language; looking up Frames.
 
 mod common;
 
@@ -275,4 +275,65 @@ fn starlark_is_at_openeacs_version() {
     let ours = version(&common::root().join("rust/Cargo.lock"));
     let theirs = version(&openeac.join("generator/Cargo.lock"));
     assert_eq!(ours, theirs, "starlark: pin openEaC's version in rust/netsim-core/Cargo.toml");
+}
+
+// The Network Language: netsim knows 1 and refuses any other (docs/design/networks.md)
+
+fn with_language(tmp: &TempDir, language: &str) -> Result<network::Network, network::NetworkError> {
+    let file = tmp.write(
+        &format!("net{}.star", language.replace('.', "_")),
+        &format!("NET = {{\"language\": {language}, \"contributors\": [\"oem\"], \"buses\": [], \"ecus\": [], \"frames\": []}}\n"),
+    );
+    network::load(&file, None)
+}
+
+#[test]
+fn a_float_language_other_than_1_is_refused() {
+    let tmp = TempDir::new();
+    for language in ["2.0", "1.5", "0.0"] {
+        assert_eq!(
+            with_language(&tmp, language).unwrap_err().to_string(),
+            format!("network language {language} is not supported (known: [1])")
+        );
+    }
+}
+
+#[test]
+fn language_1_given_as_a_float_is_language_1() {
+    let tmp = TempDir::new();
+    let net = with_language(&tmp, "1.0").unwrap();
+    assert_eq!(net.contributors, ["oem"]);
+}
+
+// Looking up Frames by CAN id, and the names a network file assigns
+
+#[test]
+fn a_frame_is_found_by_its_bus_and_id() {
+    let Some(openeac) = needs_openeac() else { return };
+    let body = network::load(&body_star(&openeac), None).unwrap();
+    assert_eq!(body.frame_by_id("Body", 0x120).unwrap().name, "DoorStatus");
+    assert_eq!(body.frame_by_id("Body", 0x200).unwrap().name, "BcmCommand");
+    let index = body.frame_index_by_id("Body", 0x121).unwrap();
+    assert_eq!(body.frames()[index].name, "DoorWindow");
+}
+
+#[test]
+fn an_unknown_id_or_bus_finds_no_frame() {
+    let Some(openeac) = needs_openeac() else { return };
+    let body = network::load(&body_star(&openeac), None).unwrap();
+    assert!(body.frame_by_id("Body", 0x7FF).is_none());
+    assert!(body.frame_by_id("Chassis", 0x120).is_none());
+    assert!(body.frame_index_by_id("Chassis", 0x120).is_none());
+}
+
+#[test]
+fn a_network_file_lists_the_names_it_assigns() {
+    let Some(openeac) = needs_openeac() else { return };
+    assert!(network::evaluate(&body_star(&openeac))
+        .unwrap()
+        .top_level_names()
+        .contains(&"BODY".to_string()));
+    let door = network::evaluate(&door_star(&openeac)).unwrap().top_level_names();
+    assert!(door.contains(&"DOOR".to_string()));
+    assert!(!door.contains(&"BODY".to_string()), "a loaded name is not assigned: {door:?}");
 }

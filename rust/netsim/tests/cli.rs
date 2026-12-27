@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The netsim command, run as a process, against fake ECUs.
+//! The netsim command (docs/user/cli.md), run as a process, against fake ECUs;
+//! `netsim gui` is in gui.rs.
 
 #[path = "../../netsim-core/tests/common/mod.rs"]
 mod common;
 
-use std::io::Write;
+use common::{body_star, change_json, door_star, needs_openeac, write_manifest, Act, FakeStep, StepEcu, TempDir};
+use std::io::Read;
 use std::path::Path;
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::mpsc;
-use std::time::{Duration, Instant};
-
-use common::{body_star, change_json, door_star, needs_openeac, write_manifest, Act, FakeStep, StepEcu, TempDir};
+use std::time::Duration;
 
 fn netsim(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_netsim")).args(args).output().unwrap()
@@ -542,48 +542,6 @@ fn sigterm_while_starting_stops_netsim() {
 
 // --- netsim gui, as a process (the server's other tests are src/gui/tests.rs) -
 
-#[test]
-fn netsim_gui_prints_its_url_and_stops_on_sigterm() {
-    use std::io::{BufRead, BufReader, Read};
-    let tmp = TempDir::new();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_netsim"))
-        .args(["gui", "--port", "0", "--no-browser"])
-        .current_dir(tmp.path())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut stderr = BufReader::new(child.stderr.take().unwrap());
-    let mut line = String::new();
-    stderr.read_line(&mut line).unwrap();
-    let found = regex::Regex::new(r"^netsim: GUI at http://127\.0\.0\.1:(\d+)/#token=(\S+)\n$")
-        .unwrap()
-        .captures(&line);
-    let Some(found) = found else {
-        let _ = child.kill();
-        panic!("{line:?}");
-    };
-    let mut connection = std::net::TcpStream::connect(("127.0.0.1", found[1].parse::<u16>().unwrap())).unwrap();
-    write!(
-        connection,
-        "GET /api/state HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nX-Netsim-Token: {}\r\nConnection: close\r\n\r\n",
-        &found[1], &found[2]
-    )
-    .unwrap();
-    let mut answer = String::new();
-    connection.read_to_string(&mut answer).unwrap();
-    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
-    Command::new("kill").args(["-TERM", &child.id().to_string()]).status().unwrap();
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        if let Some(status) = child.try_wait().unwrap() {
-            assert_eq!(status.code(), Some(0));
-            break;
-        }
-        assert!(Instant::now() < deadline, "netsim gui did not stop");
-        sleep_ms(20);
-    }
-}
-
 /// The library knows nothing of the GUI: no HTTP crate in netsim-core.
 #[test]
 fn the_library_never_imports_the_gui() {
@@ -638,4 +596,121 @@ fn a_step_size_is_a_whole_number_of_microseconds() {
     let o = netsim(&["rest-of-bus", "--manifest", "m", "--step-size", "0.0001"]);
     assert_eq!(o.status.code(), Some(2));
     assert!(stderr(&o).contains("give a whole number of microseconds"), "{}", stderr(&o));
+}
+
+// `--connect-timeout S` that is not a number of seconds: refused before anything
+// is started or served
+
+fn refused(o: &Output) {
+    assert_eq!(
+        (o.status.code(), String::from_utf8_lossy(&o.stderr).as_ref()),
+        (Some(2), "netsim: --connect-timeout must be a number of seconds\n")
+    );
+    assert!(o.stdout.is_empty());
+}
+
+#[test]
+fn a_negative_or_endless_connect_timeout_is_refused() {
+    for timeout in ["-1", "inf", "nan"] {
+        let option = format!("--connect-timeout={timeout}");
+        for command in ["trace", "rest-of-bus"] {
+            refused(&netsim(&[command, "--manifest", "/nowhere/door.ecu.json", &option]));
+        }
+        refused(&netsim(&["gui", "--no-browser", "--port", "0", &option]));
+    }
+}
+
+#[test]
+fn a_connect_timeout_that_is_not_a_number_is_a_usage_error() {
+    let o = netsim(&["trace", "--manifest", "/nowhere/door.ecu.json", "--connect-timeout", "soon"]);
+    assert_eq!(o.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("--connect-timeout"));
+}
+
+// `--save`: `rest-of-bus` with the Rest of Bus, `trace` without it, each ECU's
+// attach as given. It saves before the ECUs are reached
+
+fn saved(command: &str, attach: bool) -> Option<serde_json::Value> {
+    let openeac = needs_openeac()?;
+    let tmp = TempDir::new();
+    // No ECU has these pipes: the run cannot reach it, after saving.
+    let door = write_manifest(tmp.path(), &["Body"], "Door", None, "door.ecu.json");
+    let file = tmp.join("door.sim.json");
+    let path = |p: &std::path::Path| p.to_str().unwrap().to_string();
+    let mut args = vec![
+        command.to_string(),
+        "--network".into(),
+        path(&door_star(&openeac)),
+        "--manifest".into(),
+        path(&door),
+    ];
+    if attach {
+        args.push("--attach".into());
+    }
+    args.extend([
+        "--connect-timeout".into(),
+        "0.1".into(),
+        "--quiet".into(),
+        "--save".into(),
+        path(&file),
+    ]);
+    let o = Command::new(env!("CARGO_BIN_EXE_netsim")).args(&args).output().unwrap();
+    assert_eq!(o.status.code(), Some(1), "{}", String::from_utf8_lossy(&o.stderr));
+    Some(serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap())
+}
+
+#[test]
+fn rest_of_bus_saves_a_simulation_with_the_rest_of_bus() {
+    let Some(file) = saved("rest-of-bus", true) else { return };
+    assert_eq!(file["rest_of_bus"], true);
+    assert_eq!(file["ecus"], serde_json::json!([{"manifest": "door.ecu.json", "attach": true}]));
+}
+
+#[test]
+fn trace_saves_a_simulation_without_the_rest_of_bus() {
+    let Some(file) = saved("trace", false) else { return };
+    assert_eq!(file["rest_of_bus"], false);
+    assert_eq!(file["ecus"], serde_json::json!([{"manifest": "door.ecu.json", "attach": false}]));
+}
+
+// Every Frame is printed: the Simulation waits for whatever reads stdout
+
+#[test]
+fn the_simulation_waits_for_a_reader_that_falls_behind() {
+    let Some(openeac) = needs_openeac() else { return };
+    let tmp = TempDir::new();
+    // more than what is kept between the Simulation and its output: 65,536 events
+    let door = StepEcu::new(tmp.path(), "door", |s| {
+        let us = (s.until_ns / 1000) as u32 - 50;
+        Act::Done(vec![(0, 0x120, vec![0; 8], us); 1000])
+    });
+    let manifest = door.manifest(tmp.path(), "door", "Door");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_netsim"))
+        .args(["trace", "--duration", "0.1", "--network"])
+        .arg(body_star(&openeac))
+        .arg("--manifest")
+        .arg(&manifest)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // Nobody reads stdout yet: once the pipe is full, the Trace waits, then the Simulation.
+    let mut steps = 0;
+    loop {
+        std::thread::sleep(Duration::from_millis(500));
+        let now = door.steps().len();
+        if now == steps && now > 0 {
+            break;
+        }
+        steps = now;
+    }
+    assert!(steps < 100, "it did not wait");
+    assert!(child.try_wait().unwrap().is_none());
+    let mut printed = String::new();
+    child.stdout.take().unwrap().read_to_string(&mut printed).unwrap();
+    let mut err = String::new();
+    child.stderr.take().unwrap().read_to_string(&mut err).unwrap();
+    assert_eq!(child.wait().unwrap().code(), Some(0), "{err}");
+    assert_eq!(printed.lines().count(), 100_000, "{err}");
+    assert!(!err.contains("not printed"), "{err}");
 }
