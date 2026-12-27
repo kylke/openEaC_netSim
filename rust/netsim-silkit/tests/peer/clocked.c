@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // An outside tool that follows SIL Kit's virtual time, for tests/silkit.rs:
 //
-//     clocked <registry> <name> <bus> <step us> <steps> <id>
+//     clocked <registry> <name> <bus> <step us> <steps> <id> [dynamic|fails]
 //
 // It starts and stops together with the others. In each of its steps it sends
 // the frame <id> with the number of the step, and prints "<time us> <id>" for
 // each frame it received that was sent before the step. After <steps> steps (0:
 // never) it stops the run. It prints "late" for a frame sent before a step it
-// has already begun: SIL Kit promises there is none.
+// has already begun: SIL Kit promises there is none. With `dynamic`, it asks
+// for steps of changing sizes; with `fails`, it reports an error before the start.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -25,6 +26,7 @@ static size_t queued;
 static uint64_t begun_ns;
 static uint64_t steps, last_step;
 static uint32_t own_id;
+static const char* option = "";
 static SilKit_CanController* can;
 static SilKit_LifecycleService* lifecycle;
 
@@ -53,7 +55,11 @@ static void received(void* context, SilKit_CanController* controller, SilKit_Can
 static void ready(void* context, SilKit_LifecycleService* service)
 {
     (void)context;
-    (void)service;
+    if (strcmp(option, "fails") == 0)
+    {
+        check("report", SilKit_LifecycleService_ReportError(service, "no model"));
+        return;
+    }
     check("start", SilKit_CanController_Start(can));
 }
 
@@ -96,11 +102,17 @@ int main(int argc, char** argv)
     SilKit_ParticipantState state;
     SilKit_HandlerId id;
 
-    if (argc != 7)
+    if (argc != 7 && argc != 8)
         return 2;
+    if (argc == 8)
+        option = argv[7];
     last_step = strtoull(argv[5], NULL, 10);
     own_id = (uint32_t)strtoul(argv[6], NULL, 16);
-    check("configuration", SilKit_ParticipantConfiguration_FromString(&config, "{\"Logging\": {\"Sinks\": []}}"));
+    check("configuration", SilKit_ParticipantConfiguration_FromString(
+                               &config, strcmp(option, "dynamic") == 0
+                                            ? "{\"Logging\": {\"Sinks\": []}, \"Experimental\": {\"TimeSynchronization\": "
+                                              "{\"DynamicSimulationStep\": true}}}"
+                                            : "{\"Logging\": {\"Sinks\": []}}"));
     check("participant", SilKit_Participant_Create(&participant, config, argv[2], argv[1]));
     check("controller", SilKit_CanController_Create(&can, participant, "CAN", argv[3]));
     check("handler", SilKit_CanController_AddFrameHandler(can, NULL, received, SilKit_Direction_Receive, &id));

@@ -547,9 +547,11 @@ impl Clock {
     /// came in, which is their sender's.
     fn take_arrived(&mut self, all: bool) -> Vec<Waiting> {
         let Some(outside) = &self.outside else { return Vec::new() };
-        let before_ns = match self.granted_ns {
-            _ if all => u64::MAX,
-            granted => granted - self.time().step_ns, // its step began then
+        let before_ns = match all {
+            // not what the outside sends without the Simulation, once it stopped
+            true => self.now_ns + 1,
+            // its step began then; none did when no ECU under test started
+            false => self.granted_ns.saturating_sub(self.time().step_ns),
         };
         let (mut due, later): (Vec<Arrived>, Vec<Arrived>) = {
             let mut arrived = lock(&self.time().arrived);

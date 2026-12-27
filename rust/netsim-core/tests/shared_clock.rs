@@ -396,3 +396,23 @@ TWO = network(language = 1, contributor = "oem", buses = [bus(name = b, bitrate 
     let one = "connections[1]: in simulation time there can be only one: the Simulation follows its clock";
     assert_eq!(error, one);
 }
+
+#[test]
+fn it_ends_when_no_ecu_under_test_starts() {
+    let tmp = TempDir::new();
+    let door = StepEcu::new(tmp.path(), "door", |_| Act::Done(Vec::new()));
+    let manifest = door.manifest(tmp.path(), "door", "Door");
+    let mut step: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&manifest).unwrap()).unwrap();
+    step["step"]["command"] = serde_json::json!(["false"]);
+    step["step"]["in"] = "none.in".into();
+    step["step"]["out"] = "none.out".into();
+    std::fs::write(&manifest, step.to_string()).unwrap();
+    let Some(setup) = setup(&[manifest], &[]) else { return };
+    let outside = Outside::new(|_, _| NextStep::Started);
+    let (simulation, events) = start(&setup, &outside, lasting(250 * MS));
+    assert!(simulation.wait(5 * SECOND));
+    assert!(!simulation.run_until(MS));
+    simulation.stop();
+    let (_, notes) = told(&events);
+    assert!(has(&notes, "door: "), "{notes:?}");
+}

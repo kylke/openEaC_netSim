@@ -62,7 +62,7 @@ netsim rest-of-bus --manifest examples/door.host.ecu.json --simulation-time --du
 Then start the tool `Bcm`. The three may start in any order; the clock starts when all are there. After 1 s of waiting, a note gives the command that is missing.
 
 - **The tool** must use SIL Kit's virtual time and the mode "coordinated", which for most is the default (Vector's FMU importer: both are). Its step size may differ from netsim's.
-- **They end together.** When netsim ends (its duration, Ctrl-C), the tools stop, and the system controller ends: start them again for the next run. When a tool stops the run, netsim ends too. When a tool crashes, the run cannot go on: netsim says so and exits with status 1.
+- **They end together.** When netsim ends (its duration, Ctrl-C), the tools stop, and the system controller ends: start them again for the next run. When a tool stops the run, netsim ends too. When a tool crashes or reports an error, before the start too, the run cannot go on: netsim says so and exits with status 1.
 - **Two runs are the same**, if the tools themselves do the same each time and you give a `--duration`. [Simulation time](../design/simulation-time.md#with-an-outside-connection) says when they are not.
 - **A Frame takes one Step** to reach a tool, and one back.
 
@@ -89,7 +89,9 @@ Then start the tool `Bcm`. The three may start in any order; the clock starts wh
 | `… Failed to connect to SIL Kit Registry …` | Start `sil-kit-registry`, or give its URI with `--silkit-registry`. |
 | `waiting for SIL Kit's system controller, …` | Run the command the note gives. |
 | `waiting for the programs that SIL Kit's system controller names …` | Start the missing one. Compare the names: the tool's, and `netsim` or the one of `--silkit-name`. |
-| `the run cannot go on, …` | A tool crashed, or reported an error: see its own output. Start all again, the system controller too. |
+| `the run cannot go on, …: Bcm was lost or reported an error …` | See the tool's own output. Start all again, the system controller too. |
+| `the run cannot go on, …: SIL Kit does not let netsim take part …` | Give the system controller `netsim` too, or the name of `--silkit-name`. |
+| `… does not take part in the run …` | The tool wants to start together with the others, but came later, or the system controller was not given its name. |
 | `… A participant with the same name 'netsim' already exists …` | Give another `--silkit-name`. |
 | `SilKitRegistry left SIL Kit` | The registry ended. Tools already joined go on; for others to join, start it again, then the Simulation too. |
 | The tool joined, but no Frame goes through | It must use the same CAN network name: the one after `=` in `--silkit-bus`, else the bus's. |

@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use netsim_core::connection::{ConnectionEvents, NextStep};
 
-use crate::api::{Api, Clock, ClockHandlers, Handle};
+use crate::api::{Api, Clock, ClockHandlers, Handle, STATE_ERROR, STATE_SHUTDOWN};
 use crate::Context;
 
 /// How often to ask whether to go on waiting. A step that comes ends the wait at once.
@@ -37,6 +37,8 @@ struct Tool {
     /// It starts and stops with others. SIL Kit does not say, of one that does,
     /// whether it follows the virtual time too.
     takes_part: bool,
+    /// Why it cannot take part (any more), if so.
+    failed: Option<String>,
     /// It was there when the clock started.
     from_start: bool,
     noted: bool,
@@ -50,9 +52,12 @@ struct State {
     granted: bool,
     /// The Simulation runs a step.
     running: bool,
+    /// How many steps were granted.
+    steps: u64,
     over: Option<NextStep>,
+    /// netsim's part has ended in order, and the others know.
     shut_down: bool,
-    /// The last program that was lost, or reported an error.
+    /// The last program that was lost, or reported an error, and why.
     lost: Option<String>,
     tools: BTreeMap<String, Tool>,
 }
@@ -64,16 +69,18 @@ pub struct Run {
     events: ConnectionEvents,
     registry: String,
     name: String,
+    step_ns: u64,
 }
 
 impl Run {
-    pub fn new(events: ConnectionEvents, registry: &CStr, name: &CStr) -> Run {
+    pub fn new(events: ConnectionEvents, registry: &CStr, name: &CStr, step: Duration) -> Run {
         Run {
             state: Mutex::default(),
             changed: Condvar::new(),
             events,
             registry: registry.to_string_lossy().into_owned(),
             name: name.to_string_lossy().into_owned(),
+            step_ns: step.as_nanos() as u64,
         }
     }
 
@@ -93,6 +100,7 @@ impl Run {
         let tool = Tool {
             joined: Instant::now(),
             takes_part: false,
+            failed: None,
             from_start: false,
             noted: false,
         };
@@ -104,26 +112,49 @@ impl Run {
         self.state().tools.remove(name);
     }
 
-    /// `lost`: it is gone without stopping, or reported an error.
-    pub fn takes_part(&self, name: &str, lost: bool) {
-        if lost {
-            self.state().lost = Some(name.to_string());
-        } else if name != self.name {
+    /// A program that starts and stops with others, netsim too, changed its state.
+    pub fn status(&self, name: &str, status: i16, reason: &str) {
+        let because = if reason.is_empty() { String::new() } else { format!(" ({reason})") };
+        if name == self.name {
+            // The end in order comes here after its handler, once the others know.
+            self.change(|state| match status {
+                STATE_SHUTDOWN => {
+                    state.over.get_or_insert(NextStep::Ended);
+                    state.shut_down = true;
+                }
+                STATE_ERROR => {
+                    let why = match state.started {
+                        // it was there, and the controller started without it
+                        None => {
+                            format!("SIL Kit does not let {name} take part{because}: is it among the names given to its system controller?")
+                        }
+                        Some(_) => format!("SIL Kit reports an error of {name}{because}"),
+                    };
+                    state.over.get_or_insert(NextStep::Broken(why));
+                }
+                _ => {}
+            });
+            return;
+        }
+        if status != STATE_ERROR {
             self.joined(name.to_string());
-            if let Some(tool) = self.state().tools.get_mut(name) {
-                tool.takes_part = true;
-            }
+        }
+        let mut state = self.state();
+        if status == STATE_ERROR {
+            state.lost = Some(format!("{name} was lost or reported an error{because}"));
+        }
+        if let Some(tool) = state.tools.get_mut(name) {
+            tool.takes_part = true;
+            tool.failed = (status == STATE_ERROR).then_some(because);
         }
     }
 
     /// A program that the run needs is lost: SIL Kit then grants nobody a step.
     pub fn failed(&self) {
         self.change(|state| {
-            if state.started.is_some() && state.over.is_none() {
-                let who = state.lost.as_deref().unwrap_or("a tool");
-                let why = format!("{who}, which started together with it, was lost or reported an error");
-                state.over = Some(NextStep::Broken(why));
-            }
+            let who = state.lost.as_deref().unwrap_or("a tool was lost or reported an error");
+            let why = format!("{who}, and all must start again together");
+            state.over.get_or_insert(NextStep::Broken(why));
         });
     }
 
@@ -221,10 +252,19 @@ impl Run {
 /// ends, so none has more time to say that it does.
 fn free_tools(state: &mut State, last: bool) -> Vec<String> {
     let Some(started) = state.started else { return Vec::new() };
+    if matches!(state.over, Some(NextStep::Broken(_))) {
+        return Vec::new(); // that says it
+    }
     let mut notes = Vec::new();
     for (name, tool) in &mut state.tools {
         let had_time = tool.joined.max(started).elapsed() >= PATIENCE || (last && tool.from_start);
-        if !tool.takes_part && !tool.noted && had_time {
+        if tool.noted || !had_time {
+            continue;
+        }
+        if let Some(because) = &tool.failed {
+            tool.noted = true;
+            notes.push(format!("{name} does not take part in the run{because}"));
+        } else if !tool.takes_part {
             tool.noted = true;
             notes.push(format!(
                 "{name} does not follow SIL Kit's shared clock: its Frames count when they arrive, so runs with it are not \
@@ -243,8 +283,20 @@ unsafe fn change(context: *mut c_void, change: impl FnOnce(&mut State)) {
     }
 }
 
-unsafe extern "C" fn on_step(context: *mut c_void, _time_sync: Handle, _now_ns: u64, _duration_ns: u64) {
-    change(context, |state| {
+unsafe extern "C" fn on_step(context: *mut c_void, _time_sync: Handle, now_ns: u64, duration_ns: u64) {
+    let Some(run) = &(*context.cast::<Context>()).run else { return };
+    run.change(|state| {
+        // The Simulation counts the steps: its time is SIL Kit's as long as they are all of one size.
+        if (now_ns, duration_ns) != (state.steps * run.step_ns, run.step_ns) {
+            let (now, size) = (now_ns as f64 / 1e9, duration_ns as f64 / 1e6);
+            let why = format!(
+                "SIL Kit granted a step of {size} ms at {now:.6} s, not the next of {} ms",
+                run.step_ns as f64 / 1e6
+            );
+            state.over.get_or_insert(NextStep::Broken(why));
+            return;
+        }
+        state.steps += 1;
         state.granted = true;
         if state.started.is_none() {
             state.started = Some(Instant::now());
@@ -261,8 +313,7 @@ unsafe extern "C" fn on_stopping(context: *mut c_void, _lifecycle: Handle) {
 
 unsafe extern "C" fn on_shut_down(context: *mut c_void, _lifecycle: Handle) {
     change(context, |state| {
-        state.over.get_or_insert(NextStep::Ended);
-        state.shut_down = true;
+        state.over.get_or_insert(NextStep::Ended); // `status` says when the others know
     });
 }
 

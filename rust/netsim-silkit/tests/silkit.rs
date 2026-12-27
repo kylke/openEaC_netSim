@@ -407,7 +407,7 @@ fn controller(silkit: &Path, registry: &str, names: &[&str]) -> Program {
     let child = Command::new(silkit.join("bin/sil-kit-system-controller"))
         .args(["--connect-uri", registry])
         .args(names)
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .expect("sil-kit-system-controller");
@@ -416,8 +416,14 @@ fn controller(silkit: &Path, registry: &str, names: &[&str]) -> Program {
 
 /// A tool that follows the shared clock; it stops the run after `steps`, if not 0.
 fn clocked(silkit: &Path, registry: &str, name: &str, step_us: u32, steps: u32, id: &str) -> Program {
+    clocked_with(silkit, registry, name, step_us, steps, id, None)
+}
+
+/// The same with an option of clocked.c.
+fn clocked_with(silkit: &Path, registry: &str, name: &str, step_us: u32, steps: u32, id: &str, option: Option<&str>) -> Program {
     let child = Command::new(clocked_program(silkit))
         .args([registry, name, "CAN1", &step_us.to_string(), &steps.to_string(), id])
+        .args(option)
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
@@ -478,7 +484,7 @@ fn tools_that_follow_the_shared_clock_run_together_with_the_ecus() {
     for _ in 0..3 {
         let tmp = TempDir::new();
         let (_registry, uri) = registry(&silkit);
-        let _controller = controller(&silkit, &uri, &["netsim", "Bcm", "Engine"]);
+        let controller = controller(&silkit, &uri, &["netsim", "Bcm", "Engine"]);
         let (door, simulation) = stepped_door(&tmp, &openeac, &silkit, &uri, lasting(Duration::from_millis(200)));
         let mut events = Events::of(&simulation);
         let bcm = clocked(&silkit, &uri, "Bcm", 1_000, 0, "200");
@@ -510,6 +516,9 @@ fn tools_that_follow_the_shared_clock_run_together_with_the_ecus() {
             let expected: Vec<String> = (1..=20).map(|n| format!("{} 120", n * 10_000)).collect();
             assert!(door.len() >= 19 && door.iter().zip(&expected).all(|(a, b)| **a == *b), "{door:?}");
         }
+        // SIL Kit knows that netsim ended in order.
+        let log = printed(controller).join("\n");
+        assert!(!log.contains("without gracefully") && !log.contains("error state"), "{log}");
         runs.push((trace, steps));
     }
     assert!(runs.iter().all(|r| *r == runs[0]));
@@ -570,7 +579,7 @@ fn the_simulation_waits_for_a_tool_and_ends_when_it_is_killed() {
     events.wait_note("silkit: Bcm left SIL Kit");
     assert!(simulation.wait(5 * SECOND), "{:?}", events.notes());
     assert!(simulation.clock_broke());
-    events.wait_note("s: Bcm, which started together with it, was lost or reported an error");
+    events.wait_note("s: Bcm was lost or reported an error");
     let since = Instant::now();
     simulation.stop();
     assert!(since.elapsed() < SECOND);
@@ -635,4 +644,53 @@ fn a_tool_that_does_not_follow_the_clock_is_noted_and_loses_no_frame() {
     simulation.stop();
     let notes = events.notes();
     assert_eq!(notes.iter().filter(|n| n.contains("does not follow")).count(), 1, "{notes:?}");
+}
+
+/// Nothing starts any more then: netsim says why and does not wait for ever.
+#[test]
+fn the_run_ends_when_it_cannot_start() {
+    let (Some(silkit), Some(openeac)) = (needs_silkit(), needs_openeac()) else {
+        return;
+    };
+    let _guard = with_others();
+    for (names, option, expected) in [
+        (&["netsim", "Bcm"][..], Some("fails"), "Bcm was lost or reported an error"),
+        (&["Bcm"], None, "SIL Kit does not let netsim take part"),
+    ] {
+        let tmp = TempDir::new();
+        let (_registry, uri) = registry(&silkit);
+        let (_door, simulation) = stepped_door(&tmp, &openeac, &silkit, &uri, lasting(Duration::from_millis(20)));
+        let mut events = Events::of(&simulation);
+        simulation.start().unwrap();
+        let _bcm = clocked_with(&silkit, &uri, "Bcm", 1_000, 0, "200", option);
+        let _controller = controller(&silkit, &uri, names);
+        assert!(simulation.wait(10 * SECOND), "{:?}", events.notes());
+        assert!(simulation.clock_broke());
+        events.wait_note(expected);
+        simulation.stop();
+        assert_eq!(trace(&mut events), []); // nothing of a run it had no part in
+    }
+}
+
+/// A tool may ask SIL Kit for steps of changing sizes. Those of netsim keep
+/// theirs, so its time stays SIL Kit's.
+#[test]
+fn a_tool_with_steps_of_changing_sizes_does_not_change_netsims() {
+    let (Some(silkit), Some(openeac)) = (needs_silkit(), needs_openeac()) else {
+        return;
+    };
+    let _guard = with_others();
+    let tmp = TempDir::new();
+    let (_registry, uri) = registry(&silkit);
+    let _controller = controller(&silkit, &uri, &["netsim", "Bcm"]);
+    let (_door, simulation) = stepped_door(&tmp, &openeac, &silkit, &uri, lasting(Duration::from_millis(20)));
+    let mut events = Events::of(&simulation);
+    let _bcm = clocked_with(&silkit, &uri, "Bcm", 400, 0, "200", Some("dynamic"));
+    simulation.start().unwrap();
+    assert!(simulation.wait(20 * SECOND), "{:?}", events.notes());
+    simulation.stop();
+    assert!(!simulation.clock_broke(), "{:?}", events.notes());
+    let times: Vec<u64> = trace(&mut events).iter().filter(|t| t.1 == 0x200).map(|t| t.0).collect();
+    let last = *times.last().unwrap();
+    assert!((19_000..=20_000).contains(&last), "{times:?}");
 }

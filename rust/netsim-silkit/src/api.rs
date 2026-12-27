@@ -28,6 +28,8 @@ const LIFECYCLE_VERSION: u64 = (83 << 56) | (75 << 48) | (7 << 40) | (2 << 32) |
 /// The state of a participant that was lost or reported an error, and of the
 /// whole run when it needs such a one: nobody gets another step then.
 pub const STATE_ERROR: i16 = 90;
+/// The last state of a participant that ended in order.
+pub const STATE_SHUTDOWN: i16 = 110;
 /// A participant that starts and stops together with the others.
 const COORDINATED: i8 = 10;
 
@@ -98,7 +100,8 @@ pub struct ParticipantStatus {
     header: StructHeader,
     name: *const c_char,
     pub state: i16,
-    // the reason and the times: not read
+    pub reason: *const c_char,
+    // the times: not read
 }
 
 #[repr(C)]
@@ -259,14 +262,16 @@ impl Api {
 
     /// A participant (SIL Kit's word for a program on its buses), connected to
     /// the registry. It logs nothing: its default log goes to stdout, where
-    /// netsim prints the Trace.
+    /// netsim prints the Trace. Its steps keep their size: SIL Kit otherwise
+    /// shortens them when a tool asks for steps of changing sizes. A version that
+    /// does not know this setting ignores it.
     pub fn participant(&self, name: &CStr, registry: &CStr) -> Result<Handle, String> {
-        let quiet = c"{\"Logging\": {\"Sinks\": []}}";
+        let settings = c"{\"Logging\": {\"Sinks\": []}, \"Experimental\": {\"TimeSynchronization\": {\"DynamicSimulationStep\": false}}}";
         let (mut config, mut participant) = (std::ptr::null_mut(), std::ptr::null_mut());
         // SAFETY: the strings live through the calls, which copy them; the
         // configuration is destroyed once, after its only use.
         unsafe {
-            self.done((self.f.config_from_string)(&mut config, quiet.as_ptr()))?;
+            self.done((self.f.config_from_string)(&mut config, settings.as_ptr()))?;
             let made = self.done((self.f.participant_create)(
                 &mut participant,
                 config,
@@ -399,7 +404,10 @@ mod tests {
             ),
             (32, 40)
         );
-        assert_eq!(offset_of!(ParticipantStatus, state), 40);
+        assert_eq!(
+            (offset_of!(ParticipantStatus, state), offset_of!(ParticipantStatus, reason)),
+            (40, 48)
+        );
         assert_eq!(LIFECYCLE_VERSION, 0x534b_0702_0100_0000);
         assert_eq!((offset_of!(CanFrameEvent, frame), size_of::<CanFrameEvent>()), (40, 64));
         assert_eq!(offset_of!(ParticipantConnection, name), 32);

@@ -125,7 +125,7 @@ impl SilKit {
             controllers: HashMap::new(),
             contexts: Vec::new(),
             left: self.left.clone(),
-            run: step.map(|_| Arc::new(Run::new(events.clone(), &registry, &name))),
+            run: step.map(|step| Arc::new(Run::new(events.clone(), &registry, &name, step))),
             clock: None,
         };
         if let Some(step) = step {
@@ -304,7 +304,7 @@ unsafe extern "C" fn on_left(context: *mut c_void, _monitor: *mut c_void, who: *
 
 unsafe extern "C" fn on_status(context: *mut c_void, _monitor: *mut c_void, name: *const c_char, status: *const ParticipantStatus) {
     if let Some(run) = &(*context.cast::<Context>()).run {
-        run.takes_part(&c_string(name), (*status).state == STATE_ERROR);
+        run.status(&c_string(name), (*status).state, &c_string((*status).reason));
     }
 }
 
