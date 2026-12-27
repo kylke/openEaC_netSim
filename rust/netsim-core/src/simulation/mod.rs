@@ -297,7 +297,7 @@ impl SimulationSetup {
         let checked = self.check()?;
         checked.check_simulation_time(kinds)?;
         let connection = checked.connect(kinds)?.pop(); // one at most
-        Simulation::in_simulation_time(
+        Simulation::on_shared_clock(
             checked.network,
             checked.ecus,
             checked.rest_of_bus,

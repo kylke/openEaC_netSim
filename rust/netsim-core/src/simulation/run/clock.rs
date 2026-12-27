@@ -815,9 +815,20 @@ pub(in crate::simulation) fn check_steps(ecus: &[(EcuManifest, bool)]) -> Result
 
 impl Simulation {
     /// As `new`, to run in simulation time (adr/0007). Fails when an ECU under
-    /// test cannot be stepped, and names it. It follows the clock of the outside
-    /// connection, if it has one; that is not checked here, as in `with_connections`.
+    /// test cannot be stepped, and names it.
     pub fn in_simulation_time(
+        network: Network,
+        ecus: Vec<(EcuManifest, bool)>,
+        rest_of_bus: bool,
+        connect_timeout: Duration,
+        time: SimulationTime,
+    ) -> Result<Simulation, SimulationError> {
+        Simulation::on_shared_clock(network, ecus, rest_of_bus, connect_timeout, time, None)
+    }
+
+    /// As `in_simulation_time`, following the clock of the outside connection, if
+    /// there is one. That is not checked here, as in `with_connections`.
+    pub(in crate::simulation) fn on_shared_clock(
         network: Network,
         ecus: Vec<(EcuManifest, bool)>,
         rest_of_bus: bool,
