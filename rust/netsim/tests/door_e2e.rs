@@ -199,3 +199,53 @@ fn the_library_runs_the_door_and_plays_the_bcm() {
         std::panic::resume_unwind(panic);
     }
 }
+
+/// Two runs of 2 s of simulation time, in the container: the same Trace.
+#[test]
+fn the_door_runs_in_simulation_time() {
+    let _one = ONE_DOOR.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(door) = door() else { return };
+    let tmp = TempDir::new();
+    let manifest = write_manifest(
+        tmp.path(),
+        &[("Body", door.socket.to_str().unwrap())],
+        "Door",
+        Some((&door_star(&door.openeac), None)),
+        "door.ecu.json",
+    );
+    let folder = door.socket.parent().unwrap();
+    let mut command = door.command();
+    command.push("--step".into());
+    change_json(
+        &manifest,
+        serde_json::json!({
+            "channels": [{"bus": "Body", "kind": "can", "controller": 0, "socket": door.socket}],
+            "step": {"command": command, "in": folder.join("door.step.in"), "out": folder.join("door.step.out")},
+        }),
+    );
+    let run = || {
+        let o = Command::new(env!("CARGO_BIN_EXE_netsim"))
+            .args(["rest-of-bus", "--manifest", manifest.to_str().unwrap(), "--connect-timeout", "60"])
+            .args(["--format", "jsonl", "--simulation-time", "--duration", "2"])
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&o.stderr).to_string();
+        assert_eq!(o.status.code(), Some(0), "{err}");
+        assert!(err.contains("door| LockRequest 0") && !err.contains("LockRequest lost"), "{err}");
+        String::from_utf8(o.stdout).unwrap()
+    };
+    let out = run();
+    let entries: Vec<serde_json::Value> = out.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    let times = |name: &str| -> Vec<i64> {
+        let sent = entries.iter().filter(|e| e["name"] == name);
+        sent.map(|e| e["sim_us"].as_i64().unwrap()).collect()
+    };
+    assert_eq!(times("BcmCommand"), (0..40).map(|k| 1_000 + 50_000 * k).collect::<Vec<_>>());
+    let status = times("DoorStatus");
+    assert_eq!(status.len(), 20, "{status:?}");
+    assert!(
+        status.windows(2).all(|w| (w[1] - w[0] - PERIOD_US).abs() <= TOLERANCE_US),
+        "{status:?}"
+    );
+    assert_eq!(run(), out);
+}

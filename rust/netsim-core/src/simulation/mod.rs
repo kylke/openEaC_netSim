@@ -16,7 +16,10 @@ use crate::paths::{abspath, normpath, relpath, share_only_the_root};
 mod json;
 mod run;
 
-pub use run::{EcuInfo, EcuState, Event, Failure, FramesSentBy, SimState, Simulation, SimulationInfo, Subscription};
+pub use run::{
+    EcuInfo, EcuState, Event, Failure, FramesSentBy, Pace, SimState, Simulation, SimulationInfo, SimulationTime, Subscription, MAX_STEP,
+    MIN_STEP,
+};
 
 pub const FORMAT: &str = "netsim-simulation/1";
 const KEYS: [&str; 5] = ["format", "network", "ecus", "connections", "rest_of_bus"];
@@ -253,6 +256,23 @@ impl SimulationSetup {
             connect_timeout,
             connections,
         ))
+    }
+
+    /// As `create`, to run in simulation time. Fails when an ECU under test
+    /// cannot, and names it, and when the setup has outside connections.
+    pub fn create_in_simulation_time(
+        &self,
+        connect_timeout: std::time::Duration,
+        time: SimulationTime,
+    ) -> Result<Simulation, SimulationError> {
+        let checked = self.check()?;
+        if let Some(c) = checked.connections.first() {
+            return Err(SimulationError::Setup(format!(
+                "connections[0]: buses cannot be shared through {} in simulation time yet",
+                c.kind
+            )));
+        }
+        Simulation::in_simulation_time(checked.network, checked.ecus, checked.rest_of_bus, connect_timeout, time)
     }
 
     /// Loads the manifests and the network and checks them against each other.

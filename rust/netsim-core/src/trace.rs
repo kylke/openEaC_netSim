@@ -47,6 +47,8 @@ pub struct Entry {
     pub network_frame: Option<usize>,
     /// The host time, in µs since the Trace started (rounded).
     pub host_us: i64,
+    /// In a Simulation that runs in simulation time: when it was sent, in µs.
+    pub sim_us: Option<u64>,
     /// Each Signal's raw value, in the PDU's order.
     pub raws: Vec<i128>,
     pub problem: Option<String>,
@@ -117,12 +119,19 @@ impl Entry {
             bus,
             ecu,
             host_us: micros(start, frame.host_time),
+            sim_us: None,
             frame,
             network_frame: index,
             raws,
             problem,
             network: network.clone(),
         }
+    }
+
+    /// The same entry, at a simulation time.
+    pub fn at(mut self, sim_us: u64) -> Entry {
+        self.sim_us = Some(sim_us);
+        self
     }
 
     /// The network's Frame, if known.
@@ -138,6 +147,7 @@ impl Entry {
     /// The entry's text line.
     pub fn text(&self) -> String {
         let mut line = match self.dir {
+            _ if self.sim_us.is_some() => format!("sim {:>10} us", self.sim_us.unwrap_or(0)),
             Dir::Rx => format!("ecu {:>10} us", self.frame.time_us),
             Dir::Tx | Dir::Ext => format!("host {:>9} us", self.host_us),
         };
@@ -206,7 +216,11 @@ impl Entry {
             }
             None => out.push_str(", \"time_us\": null"),
         }
-        let _ = write!(out, ", \"host_us\": {}, \"data\": \"", self.host_us);
+        // Not both: the host time would make two equal runs differ.
+        let _ = match self.sim_us {
+            Some(t) => write!(out, ", \"sim_us\": {t}, \"data\": \""),
+            None => write!(out, ", \"host_us\": {}, \"data\": \"", self.host_us),
+        };
         push_hex(out, self.frame.data());
         out.push('"');
         out.push_str(", \"signals\": {");

@@ -83,6 +83,8 @@ pub struct Builder {
     on_console: Option<ConsoleListener>,
     queue_received: bool,
     exits_with_ecu: bool,
+    /// The pipe an ECU in simulation time stands still at.
+    step_input: Option<PathBuf>,
 }
 
 impl Builder {
@@ -126,6 +128,13 @@ impl Builder {
     /// launcher that returns at once): connecting gives up as soon as it exits.
     pub fn exits_with_ecu(mut self, b: bool) -> Self {
         self.exits_with_ecu = b;
+        self
+    }
+
+    /// The ECU runs in simulation time and stands still at this pipe: stopping
+    /// wakes it, since it would not see the SIGTERM there.
+    pub fn stands_at(mut self, step_input: impl AsRef<Path>) -> Self {
+        self.step_input = Some(step_input.as_ref().to_path_buf());
         self
     }
 
@@ -236,6 +245,7 @@ impl Ecu {
             on_console: None,
             queue_received: true,
             exits_with_ecu: false,
+            step_input: None,
         }
     }
 
@@ -371,6 +381,10 @@ fn stop(inner: &Inner) {
             crate::sys::terminate(c.id());
             let deadline = Instant::now() + STOP_GRACE;
             loop {
+                // again each time: the signal may take a while to reach the emulator (a container)
+                if let Some(input) = &inner.builder.step_input {
+                    crate::step::wake(input);
+                }
                 match c.try_wait() {
                     Ok(Some(_)) | Err(_) => break,
                     Ok(None) if Instant::now() >= deadline => {

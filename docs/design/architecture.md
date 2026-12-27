@@ -34,12 +34,14 @@ Each part is a module of `netsim-core` (`rust/netsim-core/src/`), but for silkit
 | codec | Placing Signals in a Frame, encoding and decoding them, Conversions. | [Networks and Signals](networks.md#signals-in-a-frame) |
 | show | The text and JSON forms of a network (`netsim show`). | [Networks and Signals](networks.md#netsim-show) |
 | channel | netsim's side of one Bus Channel: connecting, how it starts, hellos, records, its reader thread. | [The Bus Channel client](bus-channel-client.md) |
+| step | The step protocol: its records, and netsim's end of an ECU's pipes. | [Simulation time](simulation-time.md) |
 | ecu | Running an ECU Application's command, connecting its Bus Channels, reading its console, stopping it. | [The library API](library-api.md#ecu) |
 | manifest | Reading and checking ECU Manifests. | [spec/ecu-manifest.md](../../spec/ecu-manifest.md) |
 | simulation | `SimulationSetup` (what a Simulation is made of, and Simulation files) and `Simulation` (running it, its events). | [The Simulation](simulation.md), [spec/simulation-file.md](../../spec/simulation-file.md) |
 | connection | What every kind of outside connection does; it knows no kind. | [The Simulation](simulation.md#outside-connections) |
 | rest_of_bus | Sending the Frames of the ECUs that are not under test. | [The Rest of Bus](rest-of-bus.md) |
 | trace | Turning a Frame into a Trace entry, and an entry into a line of text. | [The Trace](trace.md) |
+| simulation's `clock` | Running a Simulation in simulation time. | [Simulation time](simulation-time.md) |
 | paths, pyfmt | Paths and numbers written as netsim writes them in files, messages and the Trace. | [The library API](library-api.md) |
 | silkit | The outside connection of kind `silkit`. | [The SIL Kit connection](sil-kit.md) |
 | cli (`main.rs`, `signals.rs`) | The `netsim` command: parsing, printing events, exit status, Ctrl-C. | [The command line](../user/cli.md) |
@@ -55,7 +57,7 @@ Each part is a module of `netsim-core` (`rust/netsim-core/src/`), but for silkit
 - **The network model is openEaC's.** netsim evaluates network files from their path and never copies `network.star`. The one exception is `signal_bits`, checked against the original by a test ([ADR 0001](../../adr/0001-python-reading-network-files-by-path.md)).
 - **One client per Bus Channel.** The ECU side serves a single client, so everything that must see a channel (the Trace, the Rest of Bus, the other ECUs under test) goes through netsim's one connection to it.
 - **The core knows no kind of outside connection.** `netsim-core` defines what one does (`ConnectionKind`, `OutsideConnection`); each kind is a crate of its own (`netsim-silkit`), which the front ends give to the Simulation ([ADR 0006](../../adr/0006-outside-tools-join-buses-through-outside-connections.md)).
-- **netsim judges no timing.** It schedules the Rest of Bus in host time and shows each Frame's ECU time, but judges neither: an ECU under test's periods and timeouts can only be judged in the `time_us` of its Frames, never in when their bytes arrive (as openEaC's Black-box Tests do), and its real timing on hardware ([ADR 0005](../../adr/0005-netsim-judges-no-timing.md)).
+- **netsim judges no timing.** It schedules the Rest of Bus, in host time or simulation time, and shows each Frame's ECU time, but judges neither: an ECU under test's periods and timeouts can only be judged in the `time_us` of its Frames, never in when their bytes arrive (as openEaC's Black-box Tests do), and its real timing on hardware ([ADR 0005](../../adr/0005-netsim-judges-no-timing.md)).
 
 ## Threads
 
@@ -69,11 +71,12 @@ A Simulation is concurrent. Every part that waits has a thread of its own, so th
 | SIL Kit's own | Receive the Frames of a SIL Kit bus, and tell of tools that join and leave. | `silkit` connection |
 | Rest of Bus (`rest-of-bus`) | Sends the periodic Frames when due. | Simulation |
 | `watcher` | Every 50 ms, looks for ECUs under test that ended. | Simulation |
+| `clock` | In simulation time only, in place of the channel readers, the writers, the Rest of Bus and the watcher. | Simulation |
 | printer | Prints the events of the CLI's subscription. | `netsim` command |
 | Workspace runner (`gui-run`), forwarder (`gui-events`) | Starts a Simulation, waits for it to end or be stopped, stops it; numbers the events of the Workspace's subscription. | GUI Simulation |
 | HTTP | tokio's threads carry connections; each request is handled on a blocking thread, and each open event stream has a thread of its own (`gui-stream`). | request |
 
-Events are emitted on whichever thread caused them, into a bounded channel per subscriber. Emitting never waits: a subscriber that falls behind loses events and is told how many (`Event::Lagged`).
+Events are emitted on whichever thread caused them, into a bounded channel per subscriber. Emitting never waits: a subscriber that falls behind loses events and is told how many (`Event::Lagged`). In simulation time, the Simulation waits for it instead.
 
 ## Events
 

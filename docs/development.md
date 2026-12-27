@@ -8,7 +8,7 @@
 rust/               netsim (adr/0004): a Cargo workspace; netsim-core/ is the library, netsim-silkit/ its connection to SIL Kit, netsim/ the netsim command and its GUI server
 gui/                the GUI's front end: React + TypeScript + Vite (dist/static/: its build, embedded in netsim)
 bench/              load scenarios and the performance gate (Python's standard library only)
-spec/               file formats and protocols: bus-channel.md (openEaC's copy), ecu-manifest.md, simulation-file.md
+spec/               file formats and protocols: bus-channel.md and step-protocol.md (openEaC's copies), ecu-manifest.md, simulation-file.md
 adr/                decisions
 docs/               this documentation: user/ (how to use netsim), design/ (how it works)
 examples/           an ECU Manifest of openEaC's Door (its Host Run), seen from this clone; openeac-blackbox/, openEaC's Black-box Tests in Rust
@@ -36,7 +36,8 @@ Clone openEaC next to this repository (`../openEaC`) to run the tests that need 
 | Tests | Check |
 |---|---|
 | `netsim-core/tests/spec_vectors.rs` | The Bus Channel protocol: the spec's test vectors, read from `spec/bus-channel.md` itself. |
-| `netsim-core/tests/spec_copy.rs` | `spec/bus-channel.md` is openEaC's, verbatim under its header. |
+| `netsim-core/tests/step_vectors.rs` | The step protocol: the spec's test vectors, read from `spec/step-protocol.md` itself. |
+| `netsim-core/tests/spec_copy.rs` | `spec/bus-channel.md` and `spec/step-protocol.md` are openEaC's, verbatim under their header. |
 | `netsim-core/tests/bus_channel.rs` | The client: how a channel starts, joining a running ECU, hello requests, sending. |
 | `netsim-core/tests/network.rs` | Reading networks: values, choosing one, errors at their file and line, languages; `signal_bits` against `network.star`'s own; the `starlark` crate at openEaC's version. |
 | `netsim-core/tests/codec_vectors.rs` | Encoding and decoding Signals, against 818 Signals of random layouts (below). |
@@ -44,6 +45,7 @@ Clone openEaC next to this repository (`../openEaC`) to run the tests that need 
 | `netsim-core/tests/manifest.rs`, `simulation_file.rs` | ECU Manifests and Simulation files: what is read, what is refused, paths. |
 | `netsim-core/tests/ecu.rs` | The ECU runner's console (`wait_console`, `drain_console`), on a stand-in process. |
 | `netsim-core/tests/simulation.rs`, `simulation_ends.rs` | The Simulation: routers, ECU states, events, falling behind; how it and its ECUs end. |
+| `netsim-core/tests/simulation_time.rs` | Simulation time, with fake ECUs on real pipes: Steps, the order of Frames, waiting, pace, ending, taking over. |
 | `netsim-core/tests/connections.rs` | Outside connections, with a fake kind: both directions, ECUs played outside, what is flagged or dropped, opening and closing. |
 | `netsim-silkit/tests/silkit.rs` | The `silkit` connection against the real SIL Kit: an outside tool in C (`tests/peer/peer.c`, written against SIL Kit's headers), its registry, and what goes wrong. |
 | `netsim/tests/cli.rs` | The `netsim` command, run as a process against fake ECU sides. |
@@ -129,10 +131,11 @@ Node 22 or later. With `npm run dev`, open `http://localhost:5173/#token=<the to
 
 ## The link with openEaC
 
-netsim reads three things from openEaC, and openEaC uses netsim:
+netsim reads four things from openEaC, and openEaC uses netsim:
 
 - **The network model.** Network files `load()` openEaC's `network.star`. netsim never copies it. When openEaC changes how Signals are placed, `signal_bits_is_network_stars` in `netsim-core/tests/network.rs` fails: change `codec::signal_bits` to match ([ADR 0001](../adr/0001-python-reading-network-files-by-path.md)).
 - **The Bus Channel spec.** `spec/bus-channel.md` is openEaC's, copied verbatim under a header that says so. When openEaC's changes, `spec_copy.rs` fails: copy it again under the same header, read what changed, and make the client follow.
+- **The step protocol.** `spec/step-protocol.md`, in the same way.
 - **The Starlark engine's version.** The `starlark` crate is at the version of openEaC's `generator/Cargo.lock`, the engine of its Config Generator. `starlark_is_at_openeacs_version` in `netsim-core/tests/network.rs` checks it.
 - **openEaC uses netsim** as its submodule `tools/netsim`, pinned at a commit, for its Black-box Tests (`testbed/blackbox/`, a copy of `examples/openeac-blackbox/` with its own path to `netsim-core`). What they call is an API ([The library API](design/library-api.md)). Work in a clone of this repository, never in openEaC's copy of it.
 

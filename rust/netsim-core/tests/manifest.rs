@@ -212,3 +212,50 @@ fn an_attach_only_manifest_has_no_process() {
     let error = m.ecu_process().err().unwrap().to_string();
     assert!(error.contains("can only be attached to"), "{error}");
 }
+
+#[test]
+fn how_to_run_it_in_simulation_time() {
+    let tmp = TempDir::new();
+    let step = json!({"command": ["./door-run", "--step"], "in": "door.step.in", "out": "/pipes/out"});
+    let m = manifest::load(&write(tmp.path(), &with(json!({ "step": step })))).unwrap();
+    assert!(m.step_process().is_some());
+    let step = m.step.unwrap();
+    assert_eq!(step.command.unwrap(), [tmp.join("door-run").to_str().unwrap(), "--step"]);
+    assert_eq!((step.input, step.output), (tmp.join("door.step.in"), PathBuf::from("/pipes/out")));
+    let m = manifest::load(&write(tmp.path(), &door())).unwrap();
+    assert!(m.step.is_none() && m.step_process().is_none());
+}
+
+#[test]
+fn a_step_that_is_refused() {
+    let tmp = TempDir::new();
+    let step = json!({"in": "i", "out": "o"});
+    let channels = |ids: [Value; 2]| -> Value {
+        let [a, b] = ids;
+        json!([{"bus": "A", "kind": "can", "controller": a, "socket": "a"}, {"bus": "B", "kind": "can", "controller": b, "socket": "b"}])
+    };
+    for (change, text) in [
+        (json!({"step": 1}), "step must be an object"),
+        (json!({"step": {"in": "i"}}), "step.out must be a non-empty string"),
+        (json!({"step": {"in": "i", "out": "o", "speed": 1}}), "unknown step key 'speed'"),
+        (
+            json!({"step": {"in": "i", "out": "o", "command": []}}),
+            "step.command must be a non-empty list of strings",
+        ),
+        (
+            json!({"step": step, "channels": channels([json!(0), json!(null)])}),
+            "step: channels[1] needs its controller",
+        ),
+        (
+            json!({"step": step, "channels": channels([json!(2), json!(2)])}),
+            "step: controller 2 has two channels",
+        ),
+        (
+            json!({"step": step, "channels": channels([json!(0), json!(32)])}),
+            "step: channels[1].controller 32 is not between 0 and 31",
+        ),
+    ] {
+        let error = manifest::load(&write(tmp.path(), &with(change))).unwrap_err().to_string();
+        assert!(error.ends_with(text), "{error}");
+    }
+}

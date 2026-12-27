@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! spec/bus-channel.md is openEaC's, copied verbatim under a header: fails
+//! spec/bus-channel.md and spec/step-protocol.md are openEaC's, copied verbatim under a header: fails
 //! when openEaC's copy changed (then copy it again, and look at what changed).
 //! Without openEaC, it passes with a note, unless NETSIM_REQUIRE_OPENEAC is
 //! set.
@@ -21,12 +21,16 @@ fn read(path: &Path) -> String {
 }
 
 #[test]
-fn the_spec_is_openeacs() {
+fn the_specs_are_openeacs() {
     let Some(openeac) = needs_openeac() else { return };
-    let copy = root().join("spec/bus-channel.md");
-    let original = openeac.join("spec/bus-channel.md");
+    for name in ["spec/bus-channel.md", "spec/step-protocol.md"] {
+        same(&root().join(name), &openeac.join(name));
+    }
+}
+
+fn same(copy: &Path, original: &Path) {
     assert!(
-        body(&read(&copy)) == read(&original),
+        body(&read(copy)) == read(original),
         "{} differs from {}: copy it again",
         copy.display(),
         original.display()

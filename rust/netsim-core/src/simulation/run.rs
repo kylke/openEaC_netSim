@@ -19,6 +19,10 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+mod clock;
+
+pub use clock::{Pace, SimulationTime, MAX_STEP, MIN_STEP};
+
 use super::SimulationError;
 use crate::channel::{BusChannel, ConnectOptions, Frame, Start, MAX_LENGTH};
 use crate::connection::{ConnectionEvents, ConnectionKind, OutsideConnection, OutsideFrame, SetupConnection};
@@ -192,6 +196,8 @@ struct Subscriber {
     /// An event that does not fit is lost, and counted.
     sender: SyncSender<Arc<Event>>,
     missed: Arc<AtomicU64>,
+    /// It unsubscribed: a Simulation that waits for it goes on.
+    gone: Arc<AtomicBool>,
 }
 
 /// What changes while an ECU under test runs.
@@ -523,6 +529,8 @@ struct Inner {
     connect_timeout: Duration,
     ecus: Vec<EcuUnderTest>,
     connections: Vec<Connection>,
+    /// It runs in simulation time.
+    time: Option<clock::TimeState>,
     /// In the network's order.
     routers: Vec<Arc<Router>>,
     state: Mutex<SimState>,
@@ -547,7 +555,13 @@ impl Inner {
         let event = Arc::new(event);
         let subscribers = lock(&self.subscribers).clone();
         let mut gone = Vec::new();
-        for Subscriber { id, sender, missed } in subscribers.iter() {
+        for Subscriber {
+            id,
+            sender,
+            missed,
+            gone: left,
+        } in subscribers.iter()
+        {
             let id = *id;
             // taken, not read: two threads emitting at once report a loss once
             let lost = missed.swap(0, Ordering::Relaxed);
@@ -564,7 +578,14 @@ impl Inner {
                     }
                 }
             }
-            match sender.try_send(event.clone()) {
+            let mut sent = sender.try_send(event.clone());
+            // Simulation time can wait for a slow subscriber: every run then
+            // gives each of them the same events.
+            while self.time.is_some() && matches!(sent, Err(TrySendError::Full(_))) && !left.load(Ordering::Relaxed) && !self.stopping() {
+                std::thread::sleep(clock::ROOM_RETRY);
+                sent = sender.try_send(event.clone());
+            }
+            match sent {
                 Ok(()) => {}
                 Err(TrySendError::Full(_)) => {
                     missed.fetch_add(1, Ordering::Relaxed);
@@ -579,6 +600,9 @@ impl Inner {
 
     fn unsubscribe(&self, gone: impl Fn(&Subscriber) -> bool) {
         let mut subscribers = lock(&self.subscribers);
+        for s in subscribers.iter().filter(|s| gone(s)) {
+            s.gone.store(true, Ordering::Relaxed);
+        }
         let kept: Vec<Subscriber> = subscribers.iter().filter(|s| !gone(s)).cloned().collect();
         *subscribers = Arc::new(kept);
     }
@@ -1067,6 +1091,22 @@ impl Simulation {
         connect_timeout: Duration,
         connections: Vec<(Arc<dyn ConnectionKind>, SetupConnection)>,
     ) -> Simulation {
+        Simulation::make(network, ecus, rest_of_bus, connect_timeout, connections, None)
+    }
+
+    fn make(
+        network: Network,
+        ecus: Vec<(EcuManifest, bool)>,
+        rest_of_bus: bool,
+        connect_timeout: Duration,
+        connections: Vec<(Arc<dyn ConnectionKind>, SetupConnection)>,
+        time: Option<clock::TimeState>,
+    ) -> Simulation {
+        let stepped = time.is_some();
+        let can_start = |m: &EcuManifest| match &m.step {
+            Some(step) if stepped => step.command.is_some(),
+            _ => m.command.is_some(),
+        };
         let network = Arc::new(network);
         let inner = Arc::new_cyclic(|weak: &Weak<Inner>| Inner {
             routers: network
@@ -1083,7 +1123,7 @@ impl Simulation {
             ecus: ecus
                 .into_iter()
                 .map(|(m, attach)| EcuUnderTest {
-                    attach: attach || m.command.is_none(),
+                    attach: attach || !can_start(&m),
                     explicit_attach: attach,
                     application: Arc::from(m.application.as_str()),
                     ecu: Arc::from(m.ecu.as_str()),
@@ -1102,6 +1142,7 @@ impl Simulation {
                 })
                 .collect(),
             network,
+            time,
             rest_of_bus,
             connect_timeout,
             state: Mutex::new(SimState::Stopped),
@@ -1168,7 +1209,8 @@ impl Simulation {
 
     /// Every later event, through a channel of `capacity` events. A subscriber
     /// that falls behind loses events and then gets one `Event::Lagged`; it
-    /// never slows the bus.
+    /// never slows the bus. In simulation time it loses none: the Simulation,
+    /// `start()` included, waits until its channel has room.
     pub fn subscribe(&self, capacity: usize) -> Subscription {
         let (sender, events) = mpsc::sync_channel(capacity.max(1));
         let id = self.inner.next_id.fetch_add(1, Ordering::Relaxed);
@@ -1178,6 +1220,7 @@ impl Simulation {
             id,
             sender,
             missed: Arc::new(AtomicU64::new(0)),
+            gone: Arc::default(),
         });
         *subscribers = Arc::new(list);
         Subscription { id, events }
@@ -1217,12 +1260,21 @@ impl Simulation {
             sim.set_state(SimState::Stopped);
             return Err(SimulationError::Setup(error));
         }
+        let mut stepped = Vec::new();
         for i in 0..sim.ecus.len() {
             if sim.stopping() {
                 break;
             }
-            sim.start_ecu(i);
+            if sim.time.is_some() {
+                stepped.extend(sim.start_stepped(i));
+            } else {
+                sim.start_ecu(i);
+            }
         }
+        let connected = |r: &Router| match &sim.time {
+            Some(_) => stepped.iter().any(|e| e.is_on(&r.name)),
+            None => r.connected(),
+        };
         if sim.rest_of_bus && !sim.stopping() {
             // An ECU under test that could not start is played by the Rest of Bus, as any other.
             // One played outside is not, whether a tool plays it or not.
@@ -1233,7 +1285,7 @@ impl Simulation {
                 .map(|e| e.ecu.to_string())
                 .chain(sim.connections.iter().flat_map(|c| c.setup.ecus.iter().cloned()))
                 .collect();
-            let played: Vec<&Arc<Router>> = sim.routers.iter().filter(|r| r.connected()).collect();
+            let played: Vec<&Arc<Router>> = sim.routers.iter().filter(|r| connected(r)).collect();
             for (i, e) in sim.ecus.iter().enumerate() {
                 // played only where an ECU under test runs (a note below names the other buses)
                 if e.state() != EcuState::Running && e.manifest.channels.iter().any(|c| played.iter().any(|r| *r.name == c.bus)) {
@@ -1243,7 +1295,7 @@ impl Simulation {
                 }
             }
             for router in &sim.routers {
-                if !router.connected() {
+                if !connected(router) {
                     sim.note(
                         None,
                         &format!("bus {} has no ECU under test running: its Frames are not played", router.name),
@@ -1264,11 +1316,27 @@ impl Simulation {
                     }
                 }
             }
-            let sinks = played.iter().map(|r| (r.name.to_string(), (*r).clone() as Arc<dyn FrameSink>));
-            match RestOfBus::new(sim.network.clone(), not_played, sinks).start() {
+            let sinks = played.iter().map(|r| {
+                let sink: Arc<dyn FrameSink> = match &sim.time {
+                    Some(time) => time.sink(&r.name),
+                    None => (*r).clone(),
+                };
+                (r.name.to_string(), sink)
+            });
+            let rest = RestOfBus::new(sim.network.clone(), not_played, sinks);
+            // in simulation time, the clock makes it send
+            match if sim.time.is_some() { Ok(rest) } else { rest.start() } {
                 Ok(rest) => *lock(&sim.rest) = Some(rest),
                 Err(e) => sim.note(None, &format!("cannot start the Rest of Bus: {}", strerror(&e))),
             }
+        }
+        if sim.time.is_some() {
+            // before the first Step, so that its events come after it
+            if !sim.stopping() {
+                sim.set_state(SimState::Running);
+            }
+            sim.start_clock(stepped);
+            return Ok(());
         }
         let watcher = sim.clone();
         *lock(&sim.watcher) = std::thread::Builder::new()
@@ -1282,7 +1350,7 @@ impl Simulation {
     }
 
     /// Waits until no ECU under test runs any more (each one closed, exited
-    /// or failed); true when so. A Simulation that has none runs until stopped.
+    /// or failed), or the duration given in simulation time has passed; true when so. A Simulation that has none runs until stopped.
     pub fn wait(&self, timeout: Duration) -> bool {
         let ended = lock(&self.inner.ended);
         let (ended, _) = self

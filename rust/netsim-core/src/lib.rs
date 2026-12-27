@@ -4,6 +4,7 @@
 //! library's, call for call (`docs/design/library-api.md`, "The Rust API").
 //!
 //! - [`channel`]: the Bus Channel protocol (`spec/bus-channel.md`) and its client.
+//! - [`step`]: the step protocol (`spec/step-protocol.md`) and netsim's end of its pipes.
 //! - [`network`]: networks, read from their Starlark file; [`value`]: their plain data.
 //! - [`codec`]: Signal values in Frame data, and their physical values.
 //! - [`show`]: a network as text or JSON.
@@ -26,6 +27,7 @@ mod pyfmt;
 pub mod rest_of_bus;
 pub mod show;
 pub mod simulation;
+pub mod step;
 mod sys;
 pub mod trace;
 pub mod value;

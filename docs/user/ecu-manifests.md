@@ -48,6 +48,20 @@ A manifest answers four questions:
 }
 ```
 
+## Running it in simulation time
+
+To run with `--simulation-time`, a manifest also needs a `step`: how to start the ECU one Step at a time, and its two pipes. For the Door built on the host:
+
+```json
+"step": {
+  "command": ["../../openEaC/testbed/build/host-mps2-an386/apps/door/door-run", "--step"],
+  "in": "../../openEaC/testbed/build/host-mps2-an386/apps/door/door.step.in",
+  "out": "../../openEaC/testbed/build/host-mps2-an386/apps/door/door.step.out"
+}
+```
+
+The ECU must speak the [step protocol](../../spec/step-protocol.md), and each channel must give its `controller`.
+
 ## An ECU that netsim attaches to
 
 Without `command`, netsim never starts the ECU: it connects to sockets already served. Use it for an ECU started under a debugger, or by another tool:

@@ -155,6 +155,43 @@ impl Inner {
     }
 }
 
+/// When a Rest of Bus that runs in simulation time sends: the one who holds
+/// the clock calls `send_due` as it moves on, on its own thread.
+pub struct Schedule {
+    inner: Arc<Inner>,
+    /// Each periodic Frame: its place, its period and when it is due (ns).
+    /// `None` before the first call.
+    periodic: Option<Vec<(usize, u64, u64)>>,
+}
+
+impl Schedule {
+    /// Sends the Frames due at `now_ns`: at the first call, as a Rest of Bus
+    /// that starts; then each periodic one whose time has come, once.
+    pub fn send_due(&mut self, now_ns: u64) -> io::Result<()> {
+        let inner = &self.inner;
+        if self.periodic.is_none() {
+            let mut periodic = Vec::new();
+            for (k, &i) in inner.frames.iter().enumerate() {
+                let pdu = &inner.frame(i).pdu;
+                match pdu.period_ms.filter(|_| pdu.send != SendMode::OnChange) {
+                    Some(period) => periodic.push((k, period as u64 * 1_000_000, now_ns)),
+                    None if pdu.send == SendMode::OnChange => inner.send(k)?,
+                    None => {}
+                }
+            }
+            self.periodic = Some(periodic);
+        }
+        for (k, period, due) in self.periodic.iter_mut().flatten() {
+            if *due <= now_ns {
+                inner.send(*k)?;
+                // a period shorter than a Step is sent once per Step
+                *due += *period * ((now_ns - *due) / *period + 1);
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Plays every Frame that an ECU not under test sends on the buses it was
 /// given: periodic and mixed Frames every `period_ms` from the start, on-change
 /// Frames once at start with their Signals' initial values, and on-change and
@@ -230,6 +267,14 @@ impl RestOfBus {
         })?;
         *lock(&self.thread) = Some(thread);
         Ok(self)
+    }
+
+    /// When it sends in simulation time, instead of `start()`.
+    pub fn schedule(&self) -> Schedule {
+        Schedule {
+            inner: self.inner.clone(),
+            periodic: None,
+        }
     }
 
     /// The Frames it sends.

@@ -1,5 +1,5 @@
 ---
-status: accepted; amends 0006 ("Host time first"); built in steps, until which Simulations run in host time
+status: accepted; amends 0006 ("Host time first"); built in steps (so far: the command line and the library, on request), until which Simulations run in host time
 ---
 
 # Simulations run in simulation time
