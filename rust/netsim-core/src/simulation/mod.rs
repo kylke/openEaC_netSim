@@ -16,7 +16,10 @@ use crate::paths::{abspath, normpath, relpath, share_only_the_root};
 mod json;
 mod run;
 
-pub use run::{EcuInfo, EcuState, Event, Failure, FramesSentBy, Pace, SimState, Simulation, SimulationInfo, SimulationTime, Subscription};
+pub use run::{
+    EcuInfo, EcuState, Event, Failure, FramesSentBy, Pace, SimState, Simulation, SimulationInfo, SimulationTime, Subscription, MAX_STEP,
+    MIN_STEP,
+};
 
 pub const FORMAT: &str = "netsim-simulation/1";
 const KEYS: [&str; 5] = ["format", "network", "ecus", "connections", "rest_of_bus"];

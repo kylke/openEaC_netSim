@@ -16,7 +16,7 @@ Neither the command line nor the GUI calls `set()` yet: from them, every Frame c
 
 ## When
 
-In host time, on its own thread, once started ([Simulation time](simulation-time.md#the-clock) has its own schedule, which never skips a send):
+In host time, on its own thread, once started ([Simulation time](simulation-time.md#the-clock) has its own schedule):
 
 1. Each **on-change** Frame is sent once, at once, with its initial values.
 2. Each **periodic** and **mixed** Frame is sent at once, then every `period_ms`, in host time. The protocol gives the bus side no bus time, so host time is all there is.

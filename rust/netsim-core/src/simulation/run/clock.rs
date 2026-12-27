@@ -24,6 +24,15 @@ use crate::trace::{Dir, Entry};
 
 /// The size of a Step, unless asked otherwise.
 pub const DEFAULT_STEP: Duration = Duration::from_millis(1);
+/// An ECU ends each Step a few microseconds late: with smaller ones, it would
+/// spend its time on that and not on its software.
+pub const MIN_STEP: Duration = Duration::from_micros(100);
+/// An ECU's `time_us` wraps: a longer Step would leave open when a Frame was sent.
+pub const MAX_STEP: Duration = Duration::from_secs(30 * 60);
+/// The Rest of Bus starts at the end of the first Step at or after this: an
+/// ECU then has started its CAN controllers, or it would miss the Frames sent
+/// once at start.
+const REST_OF_BUS_START_NS: u64 = 1_000_000;
 /// How long an ECU may take for a Step before a note names it.
 const SLOW_STEP: Duration = Duration::from_secs(1);
 /// At real time, the delay that is made up for; a longer one is not.
@@ -43,7 +52,7 @@ pub enum Pace {
 /// How a Simulation runs in simulation time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SimulationTime {
-    /// The size of a Step: whole microseconds.
+    /// The size of a Step: whole microseconds, from `MIN_STEP` to `MAX_STEP`.
     pub step: Duration,
     pub pace: Pace,
     /// The Simulation ends once this much time has passed in it. Whole microseconds.
@@ -80,8 +89,13 @@ impl TimeState {
                 .filter(|ns| *ns > 0 && ns % 1000 == 0 && *ns < 1 << 62);
             ns.ok_or_else(|| SimulationError::Setup(format!("the {what} must be a whole number of microseconds, at least 1")))
         };
+        let step_ns = whole(time.step, "size of a Step")?;
+        if !(MIN_STEP..=MAX_STEP).contains(&time.step) {
+            let text = "the size of a Step must be from 0.1 ms to 30 minutes";
+            return Err(SimulationError::Setup(text.into()));
+        }
         Ok(TimeState {
-            step_ns: whole(time.step, "size of a Step")?,
+            step_ns,
             end_ns: time.duration.map(|d| whole(d, "duration")).transpose()?,
             pace: Mutex::new(time.pace),
             now_ns: AtomicU64::new(0),
@@ -297,6 +311,9 @@ impl Clock {
     fn run(mut self) {
         let end_ns = self.time().end_ns.unwrap_or(u64::MAX);
         while !self.sim.stopping() {
+            if self.ecus.is_empty() {
+                self.now_ns = end_ns; // no later Step: what they sent last counts too
+            }
             self.deliver();
             if self.now_ns >= end_ns || self.ecus.is_empty() {
                 break;
@@ -324,10 +341,8 @@ impl Clock {
             let ecu = self.sim.ecus[w.from].ecu.clone();
             self.trace(Dir::Rx, w.bus, w.frame, Some(ecu), w.time_us);
         }
-        // Before the first Step no CAN controller is started: an ECU would
-        // miss the Frames sent once at start.
-        let ended = self.time().end_ns.is_some_and(|end| self.now_ns >= end);
-        if self.now_ns > 0 && !ended {
+        let ended = self.ecus.is_empty() || self.time().end_ns.is_some_and(|end| self.now_ns >= end);
+        if self.now_ns >= REST_OF_BUS_START_NS && !ended {
             if let Some(schedule) = &mut self.schedule {
                 let _ = schedule.send_due(self.now_ns); // its sinks never fail
             }
@@ -390,8 +405,22 @@ impl Clock {
                     ecu.at_ns = time_ns;
                     patience.done();
                 }
-                StepEnd::Restarted { time_ns } => {
+                StepEnd::Restarted { .. } => {
                     // It misses the rest of this Step, and goes on with the next.
+                    // Records for its earlier life may still be in the pipe, an old
+                    // `run` among them: the answer to a request comes after them all.
+                    let token = new_token();
+                    let mut request = Vec::new();
+                    push_step_hello_request(token, &mut request);
+                    ecu.pipes.write(&request, &mut || patience.wait());
+                    let time_ns = match ecu.pipes.hello(token, || patience.wait()) {
+                        Ok((_, time_ns)) => time_ns,
+                        Err(_) if sim.stopping() => return,
+                        Err(end) => {
+                            ended.push((k, end));
+                            continue;
+                        }
+                    };
                     ecu.at_ns = time_ns;
                     ecu.ahead_ns = time_ns as i64 - until_ns as i64;
                     let at = until_ns as f64 / 1e9;
@@ -572,5 +601,8 @@ mod tests {
         assert!(time(Duration::from_nanos(1500), None).is_err());
         assert!(time(DEFAULT_STEP, Some(Duration::ZERO)).is_err());
         assert!(time(Duration::MAX, None).is_err());
+        assert!(time(Duration::from_micros(99), None).is_err());
+        assert!(time(MAX_STEP, None).is_ok());
+        assert!(time(MAX_STEP + MIN_STEP, None).is_err());
     }
 }

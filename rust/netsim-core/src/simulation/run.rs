@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 
 mod clock;
 
-pub use clock::{Pace, SimulationTime};
+pub use clock::{Pace, SimulationTime, MAX_STEP, MIN_STEP};
 
 use super::SimulationError;
 use crate::channel::{BusChannel, ConnectOptions, Frame, Start, MAX_LENGTH};
@@ -196,6 +196,8 @@ struct Subscriber {
     /// An event that does not fit is lost, and counted.
     sender: SyncSender<Arc<Event>>,
     missed: Arc<AtomicU64>,
+    /// It unsubscribed: a Simulation that waits for it goes on.
+    gone: Arc<AtomicBool>,
 }
 
 /// What changes while an ECU under test runs.
@@ -553,7 +555,13 @@ impl Inner {
         let event = Arc::new(event);
         let subscribers = lock(&self.subscribers).clone();
         let mut gone = Vec::new();
-        for Subscriber { id, sender, missed } in subscribers.iter() {
+        for Subscriber {
+            id,
+            sender,
+            missed,
+            gone: left,
+        } in subscribers.iter()
+        {
             let id = *id;
             // taken, not read: two threads emitting at once report a loss once
             let lost = missed.swap(0, Ordering::Relaxed);
@@ -573,7 +581,7 @@ impl Inner {
             let mut sent = sender.try_send(event.clone());
             // Simulation time can wait for a slow subscriber: every run then
             // gives each of them the same events.
-            while self.time.is_some() && matches!(sent, Err(TrySendError::Full(_))) && !self.stopping() {
+            while self.time.is_some() && matches!(sent, Err(TrySendError::Full(_))) && !left.load(Ordering::Relaxed) && !self.stopping() {
                 std::thread::sleep(clock::ROOM_RETRY);
                 sent = sender.try_send(event.clone());
             }
@@ -592,6 +600,9 @@ impl Inner {
 
     fn unsubscribe(&self, gone: impl Fn(&Subscriber) -> bool) {
         let mut subscribers = lock(&self.subscribers);
+        for s in subscribers.iter().filter(|s| gone(s)) {
+            s.gone.store(true, Ordering::Relaxed);
+        }
         let kept: Vec<Subscriber> = subscribers.iter().filter(|s| !gone(s)).cloned().collect();
         *subscribers = Arc::new(kept);
     }
@@ -1198,7 +1209,8 @@ impl Simulation {
 
     /// Every later event, through a channel of `capacity` events. A subscriber
     /// that falls behind loses events and then gets one `Event::Lagged`; it
-    /// never slows the bus.
+    /// never slows the bus. In simulation time it loses none: the Simulation,
+    /// `start()` included, waits until its channel has room.
     pub fn subscribe(&self, capacity: usize) -> Subscription {
         let (sender, events) = mpsc::sync_channel(capacity.max(1));
         let id = self.inner.next_id.fetch_add(1, Ordering::Relaxed);
@@ -1208,6 +1220,7 @@ impl Simulation {
             id,
             sender,
             missed: Arc::new(AtomicU64::new(0)),
+            gone: Arc::default(),
         });
         *subscribers = Arc::new(list);
         Subscription { id, events }

@@ -370,6 +370,48 @@ impl StepEcu {
         StepEcu { input, output, steps }
     }
 
+    /// Sends a Frame for each one it gets, at once: not only when its Step ends.
+    pub fn answering(folder: &Path, name: &str, can_id: u32) -> StepEcu {
+        let (input, output) = (folder.join(format!("{name}.step.in")), folder.join(format!("{name}.step.out")));
+        let made = std::process::Command::new("mkfifo").args([&input, &output]).status().unwrap();
+        assert!(made.success());
+        let open = |p: &Path| std::fs::OpenOptions::new().read(true).write(true).open(p).unwrap();
+        let (mut from, mut to) = (open(&input), open(&output));
+        std::thread::spawn(move || {
+            let (mut now, mut buffer, mut chunk) = (0u64, Vec::new(), [0u8; 256]);
+            loop {
+                let n = from.read(&mut chunk).unwrap();
+                buffer.extend_from_slice(&chunk[..n]);
+                while let Some(zero) = buffer.iter().position(|b| *b == 0) {
+                    let run: Vec<u8> = buffer.drain(..=zero).collect();
+                    let mut record = Vec::new();
+                    cobs_decode(&run[..zero], &mut record).unwrap();
+                    let mut answer = Vec::new();
+                    match record[0] {
+                        0x01 => {
+                            answer.extend([0x01, 0]);
+                            frame_record(can_id, &[0xff; 8], false, (now / 1000) as u32 + 5, &mut answer);
+                        }
+                        0x02 => {
+                            to.write_all(&[0]).unwrap();
+                            answer.extend([0x00, 1, 1, 0, 0, 0]);
+                            answer.extend(now.to_le_bytes());
+                            answer.extend(&record[1..5]);
+                        }
+                        _ => {
+                            now = u64::from_le_bytes(record[1..9].try_into().unwrap()) + 10_000;
+                            answer.push(0x04);
+                            answer.extend(now.to_le_bytes());
+                        }
+                    }
+                    to.write_all(&step_wire(&answer)).unwrap();
+                }
+            }
+        });
+        let steps = Arc::default();
+        StepEcu { input, output, steps }
+    }
+
     /// The Steps it ran so far.
     pub fn steps(&self) -> Vec<FakeStep> {
         self.steps.lock().unwrap().clone()

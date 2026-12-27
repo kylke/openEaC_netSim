@@ -353,7 +353,7 @@ fn simulate(setup: Result<SimulationSetup, String>, running: &RunningArgs, save:
     note(&format!("network {}: {}", network.name, network.contributors.join(", ")));
     // A slow reader of the output must not slow the bus (docs/user/cli.md,
     // Output): past this many events waiting, the Trace loses entries and a
-    // note says so.
+    // note says so. In simulation time, the Simulation waits instead.
     let subscription = simulation.subscribe(OUTPUT_BUFFER);
     let (format, quiet) = (running.format, running.quiet);
     let printer = std::thread::spawn(move || print_events(subscription.events, format, quiet));

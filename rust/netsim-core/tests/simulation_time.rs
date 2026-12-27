@@ -277,7 +277,7 @@ fn another_simulation_takes_over() {
     assert_eq!(steps[5].until_ns, 5_002_000 + 10_000 + 1_000_000); // where it stood, 10 µs late
 }
 
-/// More Frames in a Step than a pipe holds, both ways at once.
+/// More Frames in a Step than a pipe holds.
 #[test]
 fn a_full_pipe_loses_nothing() {
     const MANY: usize = 5_000;
@@ -436,4 +436,107 @@ fn an_ecu_that_starts_again_goes_on_from_the_end_of_the_step() {
     assert_eq!(end.trace.iter().map(|t| t.0).collect::<Vec<_>>(), [600, 1_600, 2_600, 3_600, 4_600]);
     let note = "door: started again: its clock goes on from 0.003000 s, the end of this Step";
     assert!(end.notes.iter().any(|n| n == note), "{:?}", end.notes);
+}
+
+/// An ECU that answers each Frame while the others still come: both pipes are
+/// full at once, and netsim must read while it writes.
+#[test]
+fn both_pipes_full_at_once() {
+    const MANY: usize = 6_000;
+    let tmp = TempDir::new();
+    let door = StepEcu::new(tmp.path(), "door", |s| {
+        let us = (s.from_ns / 1000) as u32 + 20;
+        Act::Done((0..MANY).map(|_| (0, 0x120, vec![0xff; 8], us)).collect())
+    });
+    let bcm = StepEcu::answering(tmp.path(), "bcm", 0x200);
+    let manifests = [door.manifest(tmp.path(), "door", "Door"), bcm.manifest(tmp.path(), "bcm", "Bcm")];
+    let Some(setup) = setup(&manifests, false) else { return };
+    let end = Run::start(&setup, time(3 * MS)).end();
+    assert_eq!(end.trace.iter().filter(|t| t.2 == 0x200).count(), 2 * MANY);
+}
+
+/// Reading its pipe would take the records the first one waits for.
+#[test]
+fn a_second_simulation_of_the_same_ecu_is_refused() {
+    let tmp = TempDir::new();
+    let door = StepEcu::new(tmp.path(), "door", quiet);
+    let Some(setup) = setup(&[door.manifest(tmp.path(), "door", "Door")], false) else {
+        return;
+    };
+    let first = Run::start(&setup, SimulationTime::default());
+    let second = Run::start(&setup, time(5 * MS));
+    let reason = second.simulation.ecus()[0].reason.clone().unwrap();
+    assert_eq!(reason, "cannot reach it through its step pipes: another netsim drives this ECU");
+    second.simulation.stop();
+    // the first one lost nothing, and goes on
+    let steps = door.steps().len();
+    std::thread::sleep(100 * MS);
+    assert!(door.steps().len() > steps);
+    first.simulation.stop();
+}
+
+#[test]
+fn a_subscriber_that_unsubscribes_no_longer_holds_it() {
+    let tmp = TempDir::new();
+    let door = StepEcu::new(tmp.path(), "door", |s| {
+        Act::Done(vec![(0, 0x120, STATUS.to_vec(), (s.until_ns / 1000) as u32 - 10)])
+    });
+    let Some(setup) = setup(&[door.manifest(tmp.path(), "door", "Door")], false) else {
+        return;
+    };
+    let simulation = setup.create_in_simulation_time(5 * SECOND, time(SECOND)).unwrap();
+    let unread = simulation.subscribe(100);
+    simulation.start().unwrap();
+    assert!(!simulation.wait(200 * MS), "it waits for its subscriber");
+    simulation.unsubscribe(unread.id);
+    assert!(simulation.wait(10 * SECOND));
+}
+
+#[test]
+fn what_the_last_ecu_sent_late_counts() {
+    let tmp = TempDir::new();
+    let door = StepEcu::new(tmp.path(), "door", |s| match s.until_ns {
+        2_002_000 => Act::End(vec![(0, 0x120, STATUS.to_vec(), 2_007)]),
+        _ => Act::Done(Vec::new()),
+    });
+    let Some(setup) = setup(&[door.manifest(tmp.path(), "door", "Door")], false) else {
+        return;
+    };
+    let end = Run::start(&setup, SimulationTime::default()).end();
+    assert_eq!(end.trace, [(2_005, Dir::Rx, 0x120)]);
+}
+
+#[test]
+fn small_steps_start_the_rest_of_bus_no_sooner() {
+    let tmp = TempDir::new();
+    let door = StepEcu::new(tmp.path(), "door", quiet);
+    let Some(setup) = setup(&[door.manifest(tmp.path(), "door", "Door")], true) else {
+        return;
+    };
+    let small = SimulationTime {
+        step: Duration::from_micros(300),
+        ..time(10 * MS)
+    };
+    let end = Run::start(&setup, small).end();
+    assert_eq!(end.trace[0].0, 1_200); // the first end of a Step from 1 ms on
+}
+
+/// A file named by mistake must not be written to.
+#[test]
+fn a_file_in_place_of_a_pipe_is_left_alone() {
+    let tmp = TempDir::new();
+    let file = tmp.path().join("precious.bin");
+    std::fs::write(&file, b"0123456789").unwrap();
+    let manifest = common::write_manifest(tmp.path(), &[("Body", "unused.sock")], "Door", None, "door.ecu.json");
+    let changes = serde_json::json!({
+        "channels": [{"bus": "Body", "kind": "can", "controller": 0, "socket": "unused.sock"}],
+        "step": {"command": ["sleep", "5"], "in": file, "out": file},
+    });
+    common::change_json(&manifest, changes);
+    let Some(setup) = setup(&[manifest], false) else { return };
+    let run = Run::start(&setup, time(5 * MS));
+    let reason = run.simulation.ecus()[0].reason.clone().unwrap();
+    assert!(reason.ends_with("is not a pipe"), "{reason}");
+    run.simulation.stop();
+    assert_eq!(std::fs::read(&file).unwrap(), b"0123456789");
 }

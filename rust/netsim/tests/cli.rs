@@ -715,7 +715,7 @@ fn simulation_time_prints_the_same_trace_twice() {
     let out = run();
     let lines: Vec<&str> = out.lines().map(|l| &l[..17]).collect();
     // 0.5 ms Steps: two of them end in the 10th and the 110th ms
-    let times = [500, 9_700, 10_200, 50_500, 100_500, 109_700, 110_200];
+    let times = [1_000, 9_700, 10_200, 51_000, 101_000, 109_700, 110_200];
     assert_eq!(lines, times.map(|t| format!("sim {t:>10} us")), "{out}");
     assert_eq!(run(), out);
 }

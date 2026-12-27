@@ -4,7 +4,7 @@
 //! This module holds the records, and netsim's end of an ECU's pipes, which
 //! the clock of a Simulation drives (`docs/design/simulation-time.md`).
 
-use std::fs::{File, OpenOptions};
+use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
@@ -136,7 +136,8 @@ pub struct StepPipes {
 
 impl StepPipes {
     /// Opens the pipes once an ECU holds them: `None` while none does (they
-    /// may not even exist yet).
+    /// may not even exist yet). Fails when another program that drives the
+    /// ECU through `StepPipes` has them: reading here would take its records.
     pub fn open(input: &Path, output: &Path) -> io::Result<Option<StepPipes>> {
         let opened = |path: &Path, options: &mut OpenOptions| match options.custom_flags(O_NONBLOCK).open(path) {
             Ok(file) => Ok(Some(file)),
@@ -151,10 +152,14 @@ impl StepPipes {
             return Ok(None);
         };
         for (path, file) in [(input, &input_file), (output, &output_file)] {
-            use std::os::unix::fs::FileTypeExt;
-            if !file.metadata()?.file_type().is_fifo() {
+            if !is_pipe(file)? {
                 return Err(io::Error::other(format!("{} is not a pipe", path.display())));
             }
+        }
+        match output_file.try_lock() {
+            Ok(()) => {}
+            Err(TryLockError::WouldBlock) => return Err(io::Error::other("another netsim drives this ECU")),
+            Err(TryLockError::Error(e)) => return Err(e),
         }
         Ok(Some(StepPipes {
             path: output.to_path_buf(),
@@ -292,11 +297,17 @@ impl StepPipes {
                 on_frame(controller, frame);
                 None
             }
-            // No earlier request is open: hello() has read the last answer.
-            StepRecord::Hello { time_ns, .. } => Some(StepEnd::Restarted { time_ns }),
+            StepRecord::Hello { time_ns, token: 0, .. } => Some(StepEnd::Restarted { time_ns }),
+            // it answers a request, such as wake()'s of another netsim that gave up
+            StepRecord::Hello { .. } => None,
         });
         done.unwrap_or_else(|end| end)
     }
+}
+
+fn is_pipe(file: &File) -> io::Result<bool> {
+    use std::os::unix::fs::FileTypeExt;
+    Ok(file.metadata()?.file_type().is_fifo())
 }
 
 /// Wakes the ECU that stands still at this pipe, if one does, without letting
@@ -306,7 +317,9 @@ pub(crate) fn wake(input: &Path) {
     let mut wire = Vec::new();
     push_step_hello_request(TOKEN_WAKE, &mut wire);
     if let Ok(mut pipe) = OpenOptions::new().write(true).custom_flags(O_NONBLOCK).open(input) {
-        let _ = pipe.write(&wire);
+        if is_pipe(&pipe).unwrap_or(false) {
+            let _ = pipe.write(&wire);
+        }
     }
 }
 
