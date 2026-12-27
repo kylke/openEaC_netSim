@@ -717,6 +717,74 @@ fn a_browser_that_reads_misses_nothing_and_one_that_does_not_is_left_behind() {
     drop(stuck);
 }
 
+/// On a bus so busy that the Simulation is always ahead of its readers.
+#[test]
+fn a_stop_tells_the_last_step_whole() {
+    let Some(openeac) = needs_openeac() else { return };
+    let tmp = TempDir::new();
+    let gui = stepped(&tmp, &openeac, |s| {
+        let us = (s.until_ns / 1000) as u32 - 50;
+        Act::Done((0..500).map(|_| (0, 0x120, vec![2, 1, 0, 0, 0, 0, 0, 0], us)).collect())
+    });
+    gui.ok("PUT", "/api/rest-of-bus", Some(json!({"enabled": false})));
+    gui.ok("PUT", "/api/pace", Some(json!({"pace": "fastest"})));
+    let browser = gui.events(0);
+    gui.ok("POST", "/api/start", None);
+    gui.wait_until(|s| time_us(s) > 30_000);
+    gui.ok("POST", "/api/stop", None);
+    gui.wait_until(|s| s["running"] == false);
+    browser.wait(|s| {
+        s.all()
+            .last()
+            .is_some_and(|e| e["type"] == "state" && e["state"]["running"] == false)
+    });
+    let lost: Vec<Value> = browser
+        .all()
+        .into_iter()
+        .filter(|e| e["type"] == "note" && e["text"].as_str().unwrap().contains("were lost"))
+        .collect();
+    assert_eq!(lost, [Value::Null; 0]);
+    assert_eq!(browser.traces().len() % 500, 0);
+}
+
+/// Of two threads that change the state, the later change is the later event.
+#[test]
+fn the_last_state_event_is_the_state() {
+    let workspace = Workspace::new(SimulationSetup::new(Vec::new()), None, Duration::from_secs(5), Vec::new());
+    for _ in 0..1000 {
+        let listener = workspace.subscribe();
+        std::thread::scope(|scope| {
+            for pace in ["fastest", "real_time"].repeat(4) {
+                let workspace = &workspace;
+                scope.spawn(move || workspace.set_pace(pace).unwrap());
+            }
+        });
+        let events = listener.take();
+        let last: Value = serde_json::from_str(&events.last().unwrap().json).unwrap();
+        let now: Value = serde_json::from_str(&workspace.state()).unwrap();
+        assert_eq!(last["state"]["pace"], now["pace"]);
+        workspace.unsubscribe(&listener);
+    }
+}
+
+/// What starts it in simulation time is the command of its `step`.
+#[test]
+fn the_command_shown_is_the_one_that_would_start_the_ecu() {
+    let Some(openeac) = needs_openeac() else { return };
+    let tmp = TempDir::new();
+    let gui = stepped(&tmp, &openeac, |_| Act::Done(Vec::new()));
+    let command = |state: &Value| state["setup"]["ecus"][0]["command"].clone();
+    let manifest = gui.ok("GET", "/api/state", None)["setup"]["ecus"][0]["manifest"].clone();
+    let manifest = Path::new(manifest.as_str().unwrap());
+    let mut step: Value = serde_json::from_str::<Value>(&std::fs::read_to_string(manifest).unwrap()).unwrap()["step"].clone();
+    step["command"] = json!(["stepped"]);
+    change_json(manifest, json!({"command": ["plain"], "step": step}));
+    let state = gui.ok("GET", "/api/state", None);
+    assert_eq!(command(&state), json!(["stepped"]), "{state}");
+    let state = gui.ok("PUT", "/api/simulation-time", Some(json!({"enabled": false})));
+    assert_eq!(command(&state), json!(["plain"]));
+}
+
 #[test]
 fn a_reconnecting_browser_gets_only_what_it_missed() {
     let Some(openeac) = needs_openeac() else { return };

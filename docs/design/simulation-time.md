@@ -49,7 +49,7 @@ The size of a Step is 1 ms unless asked otherwise. A smaller one brings Frames t
 
 netsim waits for an ECU for as long as it takes: at a breakpoint, the whole Simulation stands still. After 1 s it notes "door: the Simulation waits for it, at 12.345000 s: it has not finished its Step" and `waits_for()` names it; once it has finished, it notes "door: finished its Step after 75.2 s: the Simulation goes on".
 
-It waits for its subscribers too: when the channel of one is full, the Simulation stands still until there is room, so that no subscriber loses an event (once `stop()` is called, it no longer waits). A subscriber that stops reading must unsubscribe.
+It waits for its subscribers too: when the channel of one is full, the Simulation stands still until there is room, so that no subscriber loses an event (once `stop()` is called, for at most 1 s more, so that a subscriber that reads gets the last Step whole). A subscriber that stops reading must unsubscribe.
 
 ## Pace
 

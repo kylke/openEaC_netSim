@@ -335,8 +335,10 @@ impl Workspace {
     }
 
     fn emit_state(&self) -> bool {
-        let state = self.state();
-        self.emit(Kind::Other, None, &format!("{{\"type\": \"state\", \"state\": {state}}}"))
+        // Numbered under the lock: of two threads, the later state is the later event.
+        let state = lock(&self.state);
+        let json = self.state_json(&state);
+        self.emit(Kind::Other, None, &format!("{{\"type\": \"state\", \"state\": {json}}}"))
     }
 
     /// A Simulation's event, numbered; a `state` follows each change of state.
@@ -407,7 +409,10 @@ impl Workspace {
 
     /// The state the browser shows, as JSON.
     pub fn state(&self) -> String {
-        let state = lock(&self.state);
+        self.state_json(&lock(&self.state))
+    }
+
+    fn state_json(&self, state: &State) -> String {
         let ecus: Vec<Value> = state
             .setup
             .ecus
@@ -420,7 +425,12 @@ impl Workspace {
                         item["application"] = m.application.into();
                         item["ecu"] = m.ecu.into();
                         item["buses"] = m.channels.iter().map(|c| c.bus.clone()).collect::<Vec<_>>().into();
-                        item["command"] = m.command.map_or(Value::Null, Into::into);
+                        // the one that would start it: without, it is attached to
+                        let command = match m.step {
+                            Some(step) if state.simulation_time => step.command,
+                            _ => m.command,
+                        };
+                        item["command"] = command.map_or(Value::Null, Into::into);
                         item["problem"] = Value::Null;
                     }
                     Err(error) => item["problem"] = error.to_string().into(),
@@ -682,13 +692,11 @@ impl Workspace {
             "speed": speed.map(|s| (s * 100.0).round() / 100.0),
             "waits_for": simulation.waits_for(),
         });
-        {
-            let mut state = lock(&self.state);
-            if state.clock.as_ref() == Some(&clock) {
-                return;
-            }
-            state.clock = Some(clock.clone());
+        let mut state = lock(&self.state); // until it is numbered, as in emit_state
+        if state.clock.as_ref() == Some(&clock) {
+            return;
         }
+        state.clock = Some(clock.clone());
         self.emit(Kind::Other, None, &json!({"type": "clock", "clock": clock}).to_string());
     }
 

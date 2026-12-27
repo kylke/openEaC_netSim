@@ -52,7 +52,7 @@ export function EcuList({ state, run, pick }: Props) {
                   </div>
                 )}
                 <div className="ecu-actions">
-                  <label title={e.command ? "connect to the ECU already running instead of starting it" : "the manifest has no command"}>
+                  <label title={e.command ? "connect to the ECU already running instead of starting it" : "the manifest has no command that starts it"}>
                     <input
                       type="checkbox"
                       checked={e.attach || !e.command}

@@ -37,6 +37,8 @@ const REST_OF_BUS_START_NS: u64 = 1_000_000;
 const SLOW_STEP: Duration = Duration::from_secs(1);
 /// At real time, the delay that is made up for; a longer one is not.
 const MAKE_UP: Duration = Duration::from_millis(100);
+/// How long after a stop a subscriber that is behind is still waited for, in all.
+pub(super) const STOP_PATIENCE: Duration = Duration::from_secs(1);
 /// How often to look for room in the channel of a subscriber that is behind.
 pub(super) const ROOM_RETRY: Duration = Duration::from_micros(500);
 

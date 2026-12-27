@@ -45,7 +45,7 @@ The setup can only change while no Simulation runs ("stop the Simulation first")
 
 ### A Simulation in simulation time
 
-- **It waits for the browsers**, so that none loses a Frame of the Trace and none is flooded: while a browser has 2000 events waiting, the forwarder stops reading, the subscription (4096 events here) fills, and the clock stands still. A browser gets a batch every 50 ms, so the most it is sent is some 40,000 events a second. One that has taken nothing for 5 s is **left behind**: its stream ends, and it catches up from the history when it connects again. Once `stop` is asked, nothing waits.
+- **It waits for the browsers**, so that none loses a Frame of the Trace and none is flooded: while a browser has 2000 events waiting, the forwarder stops reading, the subscription (4096 events here) fills, and the clock stands still. A browser gets a batch every 50 ms, so the most it is sent is some 40,000 events a second. One that has taken nothing for 5 s is **left behind**: its stream ends, and it catches up from the history when it connects again. Once `stop` is asked, the forwarder waits for no browser: it takes what is left of the last Step at once.
 - **It says where its clock is**: every 200 ms, when that changed, the Workspace emits a `clock` event: the time reached, the speed over the last second, and the ECU Application it waits for, if it has for more than 1 s.
 
 ### Its state
@@ -57,7 +57,7 @@ The setup can only change while no Simulation runs ("stop the Simulation first")
  "setup": {"network": {"file": path | null, "value": name | null},
            "rest_of_bus": bool,
            "ecus": [{"index", "manifest", "attach",
-                     "application", "ecu", "buses", "command": [args] | null,   (when the manifest loads)
+                     "application", "ecu", "buses", "command": [args] | null,   (when the manifest loads; in simulation time, its `step`'s command)
                      "problem": text | null}],
            "connections": [{"kind", "buses": [{"bus", "name"}], "ecus"}]},    name: the bus's name outside
  "simulation_time": bool, "pace": "real_time" | "fastest",
