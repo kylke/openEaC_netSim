@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+
 ---
 status: accepted; amended by 0004 (the server moves to Rust)
 ---

@@ -8,7 +8,7 @@ use std::io::{self, Read};
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -22,28 +22,34 @@ const CONSOLE_RETRY: Duration = Duration::from_micros(200);
 /// A listener of console lines.
 pub type ConsoleListener = Arc<dyn Fn(&str) + Send + Sync>;
 
-/// No console line matched in time, or the pattern is not a regular
-/// expression. Its message shows the whole console.
+/// Why `wait_console()` gave no line.
 #[derive(Debug, Clone)]
-pub struct ConsoleTimeout {
-    pub pattern: String,
-    pub timeout: Duration,
-    pub console: Vec<String>,
+pub enum ConsoleError {
+    /// No line matched in time. Its message shows the whole console.
+    Timeout {
+        pattern: String,
+        timeout: Duration,
+        console: Vec<String>,
+    },
+    /// The pattern is not a regular expression.
+    Pattern(regex::Error),
 }
 
-impl fmt::Display for ConsoleTimeout {
+impl fmt::Display for ConsoleError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "no console line matching {} within {} s; console: {:?}",
-            crate::pyfmt::str_repr(&self.pattern),
-            crate::pyfmt::seconds(self.timeout),
-            self.console
-        )
+        match self {
+            ConsoleError::Timeout { pattern, timeout, console } => write!(
+                f,
+                "no console line matching {} within {} s; console: {console:?}",
+                crate::pyfmt::str_repr(pattern),
+                crate::pyfmt::seconds(*timeout),
+            ),
+            ConsoleError::Pattern(error) => write!(f, "bad console pattern: {error}"),
+        }
     }
 }
 
-impl std::error::Error for ConsoleTimeout {}
+impl std::error::Error for ConsoleError {}
 
 /// How to run an ECU: `Ecu::new(command)`, then options, then `start()`.
 #[derive(Clone)]
@@ -91,7 +97,7 @@ impl Builder {
         let child = command.spawn()?;
         drop(command); // closes our copies of the pipe's write end
         let inner = Arc::new(Inner {
-            pid: AtomicU32::new(child.id()),
+            pid: child.id(),
             child: Mutex::new(Some(child)),
             status: Mutex::new(None),
             console: Arc::new(ConsoleState::default()),
@@ -127,7 +133,7 @@ struct ConsoleState {
 }
 
 struct Inner {
-    pid: AtomicU32,
+    pid: u32,
     child: Mutex<Option<Child>>,
     /// Its exit status, once it ended (negative: the signal that ended it).
     status: Mutex<Option<i32>>,
@@ -164,7 +170,7 @@ impl Ecu {
 
     /// The command's process id.
     pub fn pid(&self) -> u32 {
-        self.inner.pid.load(Ordering::Relaxed)
+        self.inner.pid
     }
 
     /// Its exit status once it has ended (negative: the signal that ended
@@ -197,12 +203,8 @@ impl Ecu {
     /// among the lines not read yet: each line is read once, by a
     /// wait_console() (the lines before the match too) or by drain_console().
     /// A pattern that is not a regular expression fails at once.
-    pub fn wait_console(&self, pattern: &str, timeout: Duration) -> Result<String, ConsoleTimeout> {
-        let regex = regex::Regex::new(pattern).map_err(|_| ConsoleTimeout {
-            pattern: pattern.into(),
-            timeout,
-            console: self.console(),
-        })?;
+    pub fn wait_console(&self, pattern: &str, timeout: Duration) -> Result<String, ConsoleError> {
+        let regex = regex::Regex::new(pattern).map_err(ConsoleError::Pattern)?;
         let deadline = Instant::now() + timeout;
         let mut console = lock(&self.inner.console.lines);
         loop {
@@ -213,7 +215,7 @@ impl Ecu {
             }
             let now = Instant::now();
             if now >= deadline {
-                return Err(ConsoleTimeout {
+                return Err(ConsoleError::Timeout {
                     pattern: pattern.into(),
                     timeout,
                     console: console.lines.clone(),
@@ -260,37 +262,36 @@ impl Ecu {
     }
 }
 
-/// What `Ecu::stop` does.
+/// What `Ecu::stop` does. It takes the child's lock only for a moment each
+/// time, so that `poll()` answers meanwhile.
 fn stop(inner: &Inner) {
-    let mut code = None;
-    let mut child = lock(&inner.child);
-    if let Some(c) = child.as_mut() {
-        if matches!(c.try_wait(), Ok(None)) {
-            crate::sys::terminate(c.id());
-            let deadline = Instant::now() + STOP_GRACE;
-            loop {
-                // again each time: the signal may take a while to reach the emulator (a container)
-                if let Some(input) = &inner.builder.step_input {
-                    crate::step::wake(input);
-                }
-                match c.try_wait() {
-                    Ok(Some(_)) | Err(_) => break,
-                    Ok(None) if Instant::now() >= deadline => {
-                        let _ = c.kill();
-                        let _ = c.wait();
-                        break;
-                    }
-                    Ok(None) => std::thread::sleep(Duration::from_millis(10)),
-                }
+    let ended = || match lock(&inner.child).as_mut().map(|c| c.try_wait()) {
+        Some(Ok(None)) => None,
+        Some(Ok(Some(status))) => Some(Some(exit_code(status))),
+        Some(Err(_)) | None => Some(None),
+    };
+    let mut end = ended();
+    if end.is_none() {
+        crate::sys::terminate(inner.pid);
+        let deadline = Instant::now() + STOP_GRACE;
+        while end.is_none() && Instant::now() < deadline {
+            // again each time: the signal may take a while to reach the emulator (a container)
+            if let Some(input) = &inner.builder.step_input {
+                crate::step::wake(input);
             }
+            std::thread::sleep(Duration::from_millis(10));
+            end = ended();
         }
-        if let Ok(Some(s)) = c.try_wait() {
-            code = Some(exit_code(s));
+        if end.is_none() {
+            if let Some(child) = lock(&inner.child).as_mut() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+            end = ended();
         }
     }
-    drop(child); // poll() takes the status, then the child: never both the other way
-    if code.is_some() {
-        *lock(&inner.status) = code;
+    if let Some(Some(code)) = end {
+        *lock(&inner.status) = Some(code);
     }
 }
 

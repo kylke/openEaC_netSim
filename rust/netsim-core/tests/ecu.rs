@@ -5,7 +5,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use netsim_core::ecu::Ecu;
+use netsim_core::ecu::{ConsoleError, Ecu};
 
 /// Prints "A 1", "B", "A 2", 50 ms apart, then sleeps.
 fn stand_in() -> Ecu {
@@ -41,6 +41,18 @@ fn each_line_is_read_once() {
     let error = ecu.wait_console("^B", Duration::from_millis(100)).unwrap_err();
     assert!(error.to_string().contains("no console line matching"), "{error}");
     assert_eq!(ecu.console(), ["A 1", "B", "A 2"]);
+    ecu.stop();
+}
+
+#[test]
+fn a_pattern_that_is_no_regular_expression_says_so_and_reads_no_line() {
+    let ecu = stand_in();
+    let started = Instant::now();
+    let error = ecu.wait_console("(", WAIT).unwrap_err();
+    assert!(matches!(error, ConsoleError::Pattern(_)));
+    assert!(error.to_string().starts_with("bad console pattern: "), "{error}");
+    assert!(started.elapsed() < WAIT);
+    assert_eq!(ecu.wait_console("^A", WAIT).unwrap(), "A 1");
     ecu.stop();
 }
 

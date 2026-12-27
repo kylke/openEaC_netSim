@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+
 ---
 status: accepted; amends 0004 (a third crate, `libloading` on the allowed list); its "Host time first" is amended by 0007
 ---

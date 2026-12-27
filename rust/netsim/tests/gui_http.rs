@@ -198,11 +198,20 @@ fn a_body_of_exactly_1_mib_is_read() {
 }
 
 #[test]
-fn an_ecu_route_with_more_segments_is_not_found() {
+fn a_route_with_more_segments_is_not_found() {
     let gui = Gui::start();
     for method in ["PATCH", "DELETE"] {
         let answer = gui.request(method, "/api/ecus/0/attach", "{\"attach\": true}");
         assert_eq!(answer.status, 404, "{method}: {}", answer.body);
         answer.has_the_common_headers();
+    }
+    for (method, path) in [
+        ("GET", "/api/state/more"),
+        ("GET", "/api/browse/more"),
+        ("PUT", "/api/rest-of-bus/more"),
+        ("POST", "/api/stop/more"),
+    ] {
+        let answer = gui.request(method, path, "{}");
+        assert_eq!(answer.status, 404, "{method} {path}: {}", answer.body);
     }
 }

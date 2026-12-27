@@ -458,6 +458,15 @@ impl Workspace {
     // Editing (only while stopped)
 
     fn edit(&self, change: impl FnOnce(&SimulationSetup) -> Result<SimulationSetup, WorkspaceError>) -> Result<(), WorkspaceError> {
+        self.edit_and(change, |_| {})
+    }
+
+    /// `edit()`, and `also` under the same lock: nobody sees one without the other.
+    fn edit_and(
+        &self,
+        change: impl FnOnce(&SimulationSetup) -> Result<SimulationSetup, WorkspaceError>,
+        also: impl FnOnce(&mut State),
+    ) -> Result<(), WorkspaceError> {
         {
             let mut state = lock(&self.state);
             if state.active {
@@ -465,6 +474,7 @@ impl Workspace {
             }
             let setup = change(&state.setup)?;
             state.setup = setup;
+            also(&mut state);
             state.changed(&self.kinds);
         }
         self.emit_state();
@@ -553,10 +563,7 @@ impl Workspace {
 
     pub fn open(&self, path: &str) -> Result<(), WorkspaceError> {
         let setup = SimulationSetup::load(Path::new(path)).map_err(|e| WorkspaceError(e.to_string()))?;
-        self.edit(|_| Ok(setup))?;
-        lock(&self.state).file = Some(abspath(Path::new(path)));
-        self.emit_state();
-        Ok(())
+        self.edit_and(|_| Ok(setup), |state| state.file = Some(abspath(Path::new(path))))
     }
 
     /// Saves to `path`, or to the file it was opened from or saved to.

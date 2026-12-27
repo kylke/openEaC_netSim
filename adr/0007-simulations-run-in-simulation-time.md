@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+
 ---
 status: accepted; amends 0006 ("Host time first"); built in steps, now complete: host time is gone, with the Bus Channels and the counting of lost Frames
 ---

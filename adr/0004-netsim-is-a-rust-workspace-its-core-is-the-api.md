@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+
 ---
 status: accepted; amended by 0006 (a crate for SIL Kit, and `libloading`) and by 0007 (one clock's thread, in place of the reader and writer threads)
 ---
