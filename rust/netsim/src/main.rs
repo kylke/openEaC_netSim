@@ -127,20 +127,20 @@ impl SilKitArgs {
     }
 }
 
-/// Running in simulation time (adr/0007).
+/// Running in simulation time, unless told otherwise (adr/0007).
 #[derive(Args)]
 struct TimeArgs {
-    /// run in simulation time: one clock for every ECU under test and the Rest of Bus, as fast as the computer can. Needs ECU Manifests with a `step`
+    /// run in host time instead of simulation time: every ECU under test on a clock of its own, through its Bus Channels. For ECU Manifests without a `step`
     #[arg(long)]
-    simulation_time: bool,
+    host_time: bool,
     /// the size of a Step, in milliseconds (default 1)
-    #[arg(long, value_name = "MS", requires = "simulation_time", value_parser = |text: &str| micros(text, 1e3))]
+    #[arg(long, value_name = "MS", conflicts_with = "host_time", value_parser = |text: &str| micros(text, 1e3))]
     step_size: Option<Duration>,
     /// at most as fast as real time
-    #[arg(long, requires = "simulation_time")]
+    #[arg(long, conflicts_with = "host_time")]
     real_time: bool,
     /// stop after this much simulation time, in seconds
-    #[arg(long, value_name = "S", requires = "simulation_time", value_parser = |text: &str| micros(text, 1e6))]
+    #[arg(long, value_name = "S", conflicts_with = "host_time", value_parser = |text: &str| micros(text, 1e6))]
     duration: Option<Duration>,
 }
 
@@ -157,7 +157,7 @@ fn micros(text: &str, unit: f64) -> Result<Duration, String> {
 impl TimeArgs {
     fn simulation_time(&self) -> Option<SimulationTime> {
         let default = SimulationTime::default();
-        self.simulation_time.then_some(SimulationTime {
+        (!self.host_time).then_some(SimulationTime {
             step: self.step_size.unwrap_or(default.step),
             pace: if self.real_time { Pace::RealTime } else { Pace::Fastest },
             duration: self.duration,
@@ -339,8 +339,8 @@ fn simulate(setup: Result<SimulationSetup, String>, running: &RunningArgs, save:
     let setup = setup?;
     let timeout = Duration::try_from_secs_f64(running.connect_timeout).map_err(|_| "--connect-timeout must be a number of seconds")?;
     let simulation = match running.time.simulation_time() {
-        Some(time) => setup.create_in_simulation_time(timeout, time, &running.library.kinds()),
-        None => setup.create_with(timeout, &running.library.kinds()),
+        Some(time) => setup.create_with(timeout, time, &running.library.kinds()),
+        None => setup.create_in_host_time(timeout, &running.library.kinds()),
     };
     let simulation = Arc::new(simulation.map_err(|e| e.to_string())?);
     if let Some(path) = save {

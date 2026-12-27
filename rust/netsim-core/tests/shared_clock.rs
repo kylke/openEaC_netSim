@@ -162,7 +162,7 @@ fn setup(manifests: &[PathBuf], ecus_outside: &[&str]) -> Option<SimulationSetup
 }
 
 fn start(setup: &SimulationSetup, outside: &Outside, time: SimulationTime) -> (Simulation, Subscription) {
-    let simulation = setup.create_in_simulation_time(5 * SECOND, time, &outside.kinds()).unwrap();
+    let simulation = setup.create_with(5 * SECOND, time, &outside.kinds()).unwrap();
     let events = simulation.subscribe(1 << 16);
     simulation.start().unwrap();
     (simulation, events)
@@ -376,7 +376,7 @@ fn only_one_connection_with_a_clock_can_be_followed() {
     };
     let kinds = Outside::new(|_, _| NextStep::Started).kinds();
     let refused = |setup: &SimulationSetup, kinds: &[Arc<dyn ConnectionKind>]| {
-        let made = setup.create_in_simulation_time(SECOND, SimulationTime::default(), kinds);
+        let made = setup.create_with(SECOND, SimulationTime::default(), kinds);
         made.err().unwrap().to_string()
     };
     assert_eq!(

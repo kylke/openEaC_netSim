@@ -21,7 +21,7 @@ fn a_simulation_keeps_the_last_200_console_lines_of_an_ecu_in_order() {
     change_json(&manifest, serde_json::json!({ "command": ["sh", "-c", script] }));
     let simulation = SimulationSetup::new(vec![SetupEcu::new(&manifest, false)])
         .with_network(door_star(&openeac), None)
-        .create(Duration::from_secs(30))
+        .create_in_host_time(Duration::from_secs(30), &[])
         .unwrap();
     simulation.start().unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);

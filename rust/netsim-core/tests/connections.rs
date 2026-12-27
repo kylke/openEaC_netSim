@@ -195,7 +195,7 @@ fn frames_go_both_ways_and_the_ecu_played_outside_is_left_out() {
     let tmp = TempDir::new();
     let fake = Fake::default();
     let (side, setup) = door(&tmp, &openeac, vec![shares(&[("Body", Some("CAN1"))], &["Bcm"])]);
-    let simulation = Arc::new(setup.create_with(5 * SECOND, &fake.kinds()).unwrap());
+    let simulation = Arc::new(setup.create_in_host_time(5 * SECOND, &fake.kinds()).unwrap());
     let mut events = Events::new(&simulation);
     start(&simulation, &[&side]);
     assert_eq!(simulation.played_frames(), Some(vec![])); // the Bcm is played outside
@@ -236,7 +236,7 @@ fn the_rest_of_bus_goes_outside_too() {
     let tmp = TempDir::new();
     let fake = Fake::default();
     let (side, setup) = door(&tmp, &openeac, vec![shares(&[("Body", None)], &[])]);
-    let simulation = Arc::new(setup.create_with(5 * SECOND, &fake.kinds()).unwrap());
+    let simulation = Arc::new(setup.create_in_host_time(5 * SECOND, &fake.kinds()).unwrap());
     start(&simulation, &[&side]);
     until(|| fake.sent().iter().any(|f| f.1 == 0x200) && !side.frames().is_empty());
     simulation.stop();
@@ -249,7 +249,7 @@ fn frames_that_contradict_the_network_are_delivered_with_their_problem() {
     let tmp = TempDir::new();
     let fake = Fake::default();
     let (side, setup) = door(&tmp, &openeac, vec![shares(&[("Body", None)], &["Bcm"])]);
-    let simulation = Arc::new(setup.create_with(5 * SECOND, &fake.kinds()).unwrap());
+    let simulation = Arc::new(setup.create_in_host_time(5 * SECOND, &fake.kinds()).unwrap());
     let mut events = Events::new(&simulation);
     start(&simulation, &[&side]);
     fake.receive("Body", can(0x555, &[0xab]));
@@ -268,7 +268,7 @@ fn frames_a_bus_channel_cannot_carry_are_dropped_and_counted() {
     let tmp = TempDir::new();
     let fake = Fake::default();
     let (side, setup) = door(&tmp, &openeac, vec![shares(&[("Body", None)], &["Bcm"])]);
-    let simulation = Arc::new(setup.create_with(5 * SECOND, &fake.kinds()).unwrap());
+    let simulation = Arc::new(setup.create_in_host_time(5 * SECOND, &fake.kinds()).unwrap());
     let mut events = Events::new(&simulation);
     start(&simulation, &[&side]);
     for _ in 0..3 {
@@ -311,7 +311,7 @@ fn a_connection_that_cannot_open_stops_the_simulation_from_starting() {
         ..Fake::default()
     };
     let (side, setup) = door(&tmp, &openeac, vec![shares(&[("Body", None)], &["Bcm"])]);
-    let simulation = setup.create_with(5 * SECOND, &fake.kinds()).unwrap();
+    let simulation = setup.create_in_host_time(5 * SECOND, &fake.kinds()).unwrap();
     let mut events = Events::new(&simulation);
     assert_eq!(simulation.start().unwrap_err().to_string(), "fake: nobody there");
     assert_eq!(simulation.state(), SimState::Stopped);
@@ -354,7 +354,7 @@ fn an_ecu_played_outside_is_silent_on_a_bus_not_shared() {
     let tmp = TempDir::new();
     let fake = Fake::default();
     let (side, setup) = three_buses(&tmp, &openeac, vec![shares(&[("Chassis", None)], &["Bcm"])]);
-    let simulation = Arc::new(setup.create_with(5 * SECOND, &fake.kinds()).unwrap());
+    let simulation = Arc::new(setup.create_in_host_time(5 * SECOND, &fake.kinds()).unwrap());
     let mut events = Events::new(&simulation);
     start(&simulation, &[&side]);
     let notes = events.notes();
@@ -375,7 +375,7 @@ fn the_connections_already_open_are_closed_when_one_cannot_open() {
     };
     let both = vec![shares(&[("Body", None)], &[]), shares(&[("Chassis", None)], &[])];
     let (_side, setup) = three_buses(&tmp, &openeac, both);
-    let simulation = setup.create_with(5 * SECOND, &fake.kinds()).unwrap();
+    let simulation = setup.create_in_host_time(5 * SECOND, &fake.kinds()).unwrap();
     assert_eq!(simulation.start().unwrap_err().to_string(), "fake: nobody there");
     let state = fake.state.lock().unwrap();
     assert_eq!((state.opened, state.closed), (1, 1));
@@ -391,7 +391,7 @@ fn a_stop_while_a_connection_opens_opens_no_other() {
     fake.stick(true);
     let both = vec![shares(&[("Body", None)], &[]), shares(&[("Chassis", None)], &[])];
     let (side, setup) = three_buses(&tmp, &openeac, both);
-    let simulation = Arc::new(setup.create_with(5 * SECOND, &fake.kinds()).unwrap());
+    let simulation = Arc::new(setup.create_in_host_time(5 * SECOND, &fake.kinds()).unwrap());
     let starting = simulation.clone();
     let start = std::thread::spawn(move || starting.start().unwrap());
     until(|| simulation.state() == SimState::Starting);
@@ -412,7 +412,7 @@ fn an_outside_that_does_not_take_frames_delays_only_itself() {
     let tmp = TempDir::new();
     let fake = Fake::default();
     let (side, setup) = door(&tmp, &openeac, vec![shares(&[("Body", None)], &["Bcm"])]);
-    let simulation = Arc::new(setup.create_with(5 * SECOND, &fake.kinds()).unwrap());
+    let simulation = Arc::new(setup.create_in_host_time(5 * SECOND, &fake.kinds()).unwrap());
     let mut events = Events::new(&simulation);
     start(&simulation, &[&side]);
     fake.stick(true);
@@ -445,7 +445,7 @@ fn a_simulation_without_an_ecu_under_test_runs_until_stopped() {
     assert_eq!(error, "no network: give one, or ECU Manifests that name one");
     let simulation = setup
         .with_network(door_star(&openeac), None)
-        .create_with(SECOND, &fake.kinds())
+        .create_in_host_time(SECOND, &fake.kinds())
         .unwrap();
     let mut events = Events::new(&simulation);
     simulation.start().unwrap();
@@ -466,7 +466,7 @@ fn a_simulation_started_again_connects_again() {
     let tmp = TempDir::new();
     let fake = Fake::default();
     let (side, setup) = door(&tmp, &openeac, vec![shares(&[("Body", None)], &["Bcm"])]);
-    let simulation = Arc::new(setup.create_with(SECOND / 5, &fake.kinds()).unwrap());
+    let simulation = Arc::new(setup.create_in_host_time(SECOND / 5, &fake.kinds()).unwrap());
     start(&simulation, &[&side]);
     simulation.stop();
     let _ = simulation.start(); // the fake ECU side serves one client: only the connection matters
@@ -483,7 +483,7 @@ fn a_shared_bus_is_played_without_an_ecu_under_test_on_it() {
     let tmp = TempDir::new();
     let fake = Fake::default();
     let (side, setup) = three_buses(&tmp, &openeac, vec![shares(&[("Chassis", None)], &[])]);
-    let simulation = Arc::new(setup.create_with(5 * SECOND, &fake.kinds()).unwrap());
+    let simulation = Arc::new(setup.create_in_host_time(5 * SECOND, &fake.kinds()).unwrap());
     let mut events = Events::new(&simulation);
     start(&simulation, &[&side]);
     until(|| !fake.sent().is_empty());
@@ -540,11 +540,15 @@ fn a_kind_netsim_does_not_have_and_settings_its_kind_refuses() {
     connection.settings.insert("sped".into(), 1.into());
     let (_side, setup) = door(&tmp, &openeac, vec![connection]);
     assert_eq!(
-        setup.create(SECOND).err().unwrap().to_string(),
+        setup.create_in_host_time(SECOND, &[]).err().unwrap().to_string(),
         "connections[0]: this netsim has no outside connection of kind `fake`"
     );
     assert_eq!(
-        setup.create_with(SECOND, &Fake::default().kinds()).err().unwrap().to_string(),
+        setup
+            .create_in_host_time(SECOND, &Fake::default().kinds())
+            .err()
+            .unwrap()
+            .to_string(),
         "connections[0]: unknown key `sped`"
     );
 }
@@ -555,7 +559,7 @@ fn a_kind_without_a_clock_is_refused_in_simulation_time() {
     let Some(openeac) = needs_openeac() else { return };
     let tmp = TempDir::new();
     let (_side, setup) = door(&tmp, &openeac, vec![shares(&[("Body", None)], &["Bcm"])]);
-    let made = setup.create_in_simulation_time(SECOND, Default::default(), &Fake::default().kinds());
+    let made = setup.create_with(SECOND, Default::default(), &Fake::default().kinds());
     assert_eq!(
         made.err().unwrap().to_string(),
         "connections[0]: buses cannot be shared through fake in simulation time"

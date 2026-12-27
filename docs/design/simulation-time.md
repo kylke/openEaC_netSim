@@ -2,15 +2,15 @@
 
 # Simulation time
 
-A Simulation runs in **host time** ([The Simulation](simulation.md)) unless it is asked to run in **simulation time**: one clock for the ECUs under test, the Rest of Bus and the Trace, which moves on only when every ECU under test has finished its Step ([ADR 0007](../../adr/0007-simulations-run-in-simulation-time.md)). Two runs of the same Simulation then give the same Trace, however busy the computer is, and a run may be faster or slower than real time. This page says what differs from host time; everything it does not name is the same.
+A Simulation runs in **simulation time** unless it is asked to run in **host time** ([The Simulation](simulation.md)): one clock for the ECUs under test, the Rest of Bus and the Trace, which moves on only when every ECU under test has finished its Step ([ADR 0007](../../adr/0007-simulations-run-in-simulation-time.md)). Two runs of the same Simulation then give the same Trace, however busy the computer is, and a run may be faster or slower than real time. This page says what differs from host time; everything it does not name is the same.
 
-The command line asks for it with [`--simulation-time`](../user/cli.md#simulation-time), the library with `create_in_simulation_time()`, the GUI with [**run in simulation time**](../user/gui.md#simulation-time).
+Host time is asked for with [`--host-time`](../user/cli.md#simulation-time) on the command line, with `create_in_host_time()` in the library, and by unticking [**run in simulation time**](../user/gui.md#simulation-time) in the GUI.
 
 ## What it needs
 
 Making the Simulation fails when:
 
-- an ECU Manifest has no `step` ([spec](../../spec/ecu-manifest.md#simulation-time)): "…/door.ecu.json: door cannot run in simulation time: its ECU Manifest has no `step`";
+- an ECU Manifest has no `step` ([spec](../../spec/ecu-manifest.md#simulation-time)): "…/door.ecu.json: door cannot run in simulation time: its ECU Manifest has no `step`. Add one, which says how to run it one Step at a time (spec/ecu-manifest.md, Simulation time), or run in host time";
 - the setup has more than one outside connection: the Simulation [follows its clock](#with-an-outside-connection), and can follow only one. Or its kind has no clock to follow (SIL Kit's has one);
 - the size of a Step, or the duration, is not a whole number of microseconds;
 - the size of a Step is less than 0.1 ms (an ECU ends each Step some 10 µs late, and would spend its time on that) or more than 30 minutes (the times of its Frames wrap).

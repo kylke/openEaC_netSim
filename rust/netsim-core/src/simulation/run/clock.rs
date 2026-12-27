@@ -808,7 +808,8 @@ pub(in crate::simulation) fn check_steps(ecus: &[(EcuManifest, bool)]) -> Result
     match ecus.iter().find(|(m, _)| m.step.is_none()) {
         None => Ok(()),
         Some((m, _)) => Err(SimulationError::Setup(format!(
-            "{}: {} cannot run in simulation time: its ECU Manifest has no `step`",
+            "{}: {} cannot run in simulation time: its ECU Manifest has no `step`. Add one, which says how to run \
+             it one Step at a time (spec/ecu-manifest.md, Simulation time), or run in host time",
             m.path.display(),
             m.application
         ))),

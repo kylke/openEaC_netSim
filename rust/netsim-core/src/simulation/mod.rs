@@ -263,32 +263,17 @@ impl SimulationSetup {
     }
 
     /// Loads the manifests and the network, checks them against each other,
-    /// and makes the Simulation (stopped). It has no outside connections:
-    /// [`create_with`](Self::create_with) makes one that does.
+    /// and makes the Simulation (stopped), which runs in simulation time, as fast
+    /// as the computer can (adr/0007). Fails when an ECU under test cannot, and
+    /// names it. It has no outside connections: [`create_with`](Self::create_with)
+    /// makes one that does.
     pub fn create(&self, connect_timeout: std::time::Duration) -> Result<Simulation, SimulationError> {
-        self.create_with(connect_timeout, &[])
+        self.create_with(connect_timeout, SimulationTime::default(), &[])
     }
 
-    /// As `create`, with the kinds of outside connections it may use.
+    /// As `create`, with how simulation time goes and the kinds of outside
+    /// connections it may use.
     pub fn create_with(
-        &self,
-        connect_timeout: std::time::Duration,
-        kinds: &[Arc<dyn ConnectionKind>],
-    ) -> Result<Simulation, SimulationError> {
-        let checked = self.check()?;
-        let connections = checked.connect(kinds)?;
-        Ok(Simulation::with_connections(
-            checked.network,
-            checked.ecus,
-            checked.rest_of_bus,
-            connect_timeout,
-            connections,
-        ))
-    }
-
-    /// As `create`, to run in simulation time. Fails when an ECU under test
-    /// cannot, and names it, and when the setup has outside connections.
-    pub fn create_in_simulation_time(
         &self,
         connect_timeout: std::time::Duration,
         time: SimulationTime,
@@ -305,6 +290,23 @@ impl SimulationSetup {
             time,
             connection,
         )
+    }
+
+    /// As `create_with`, to run in host time, through the ECUs' Bus Channels.
+    pub fn create_in_host_time(
+        &self,
+        connect_timeout: std::time::Duration,
+        kinds: &[Arc<dyn ConnectionKind>],
+    ) -> Result<Simulation, SimulationError> {
+        let checked = self.check()?;
+        let connections = checked.connect(kinds)?;
+        Ok(Simulation::with_connections(
+            checked.network,
+            checked.ecus,
+            checked.rest_of_bus,
+            connect_timeout,
+            connections,
+        ))
     }
 
     /// Loads the manifests and the network and checks them against each other.

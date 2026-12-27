@@ -169,7 +169,7 @@ class Run:
         self.lock = threading.Lock()
         self.first_tx = threading.Event()
         if front_end == "cli":
-            args = ["rest-of-bus", "--network", self.network, "--format", "jsonl"]
+            args = ["rest-of-bus", "--host-time", "--network", self.network, "--format", "jsonl"]
             for m in self.manifests:
                 args += ["--manifest", m]
             self.proc = subprocess.Popen(netsim + args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=self.folder)
@@ -183,6 +183,7 @@ class Run:
             for m in self.manifests:
                 self.call("POST", "/api/ecus", {"manifest": m})
             self.call("PUT", "/api/network", {"file": self.network})
+            self.call("PUT", "/api/simulation-time", {"enabled": False})
 
     def call(self, method, path, body=None):
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)

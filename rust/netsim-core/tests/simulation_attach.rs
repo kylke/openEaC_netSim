@@ -30,7 +30,7 @@ fn join_a_running_door(tmp: &TempDir, answer: Option<Vec<u8>>) -> (Arc<Simulatio
     let simulation = Arc::new(
         SimulationSetup::new(vec![SetupEcu::new(&manifest, false)])
             .with_network(door_star(&openeac), None)
-            .create(5 * SECOND)
+            .create_in_host_time(5 * SECOND, &[])
             .unwrap(),
     );
     let events = simulation.subscribe(1 << 16).events;

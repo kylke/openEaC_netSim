@@ -12,18 +12,19 @@
 ## What you need
 
 - SIL Kit 5 for Linux: unpack a [release](https://github.com/vectorgrp/sil-kit/releases). netsim uses its `lib/libSilKit.so`, and does not contain it.
-- Its registry running, through which programs find each other: `sil-kit-registry`, in the release's `bin/`. netsim does not start it.
+- From the release's `bin/`: `sil-kit-registry`, through which programs find each other, and `sil-kit-system-controller`, which starts them together. netsim starts neither.
 
 ## Running
 
 ```
 sil-kit-registry &
-netsim rest-of-bus --manifest examples/door.host.ecu.json \
+sil-kit-system-controller netsim Bcm &
+netsim rest-of-bus --manifest examples/door.host.ecu.json --duration 10 \
     --silkit-bus Body=CAN1 --silkit-ecu Bcm \
     --silkit-library ~/SilKit/lib/libSilKit.so
 ```
 
-This shares the bus `Body` under the name `CAN1`, and leaves the ECU `Bcm` to an outside tool. Then start the tool, with the same registry and the CAN network (SIL Kit's word for a bus) `CAN1`. Programs may start in any order after the registry, and join and leave while the Simulation runs: notes say so. But a tool that needs a Frame sent only on change must be there before netsim: the Rest of Bus sends such a Frame once, when the Simulation starts.
+This shares the bus `Body` under the name `CAN1`, and leaves the ECU `Bcm` to an outside tool. Then start the tool, here named `Bcm` too, with the same registry and the CAN network (SIL Kit's word for a bus) `CAN1`. Programs may start in any order after the registry; notes say who joins and leaves.
 
 ```
 netsim: silkit: SIL Kit 5.0.9: joined silkit://localhost:8500 as netsim
@@ -36,30 +37,11 @@ What outside tools send is in the Trace as `ext`. `--save` keeps the options (bu
 
 **Name every ECU that a tool plays.** Otherwise the Rest of Bus plays it as well, and both send its Frames. The Trace flags the tool's: `[sent by Bcm in the network]`. The other way round, an ECU you name and no tool plays is silent. It is also silent on the buses you do not share, with a note: `Bcm is not played on bus Chassis, which silkit does not share`.
 
-## Without an ECU under test
-
-netsim can also play a network for outside tools alone: leave `--manifest` out, and give the network. It runs until you stop it.
-
-```
-netsim rest-of-bus --network ../openEaC/testbed/networks/oem/body.star \
-    --silkit-bus Body=CAN1 --silkit-ecu Bcm --silkit-library ~/SilKit/lib/libSilKit.so
-```
-
-`netsim trace` with the same options only listens, and prints what the tools send.
-
 ## In simulation time
 
-With [`--simulation-time`](cli.md#simulation-time) (in the GUI, [run in simulation time](gui.md#simulation-time)), netsim, its ECUs and the outside tools share one clock, SIL Kit's **virtual time**: nobody runs ahead, and no Frame is lost. All start together, so SIL Kit must be told who takes part. Its release has a program for that, the system controller. Give it `netsim` and the name of each tool that follows virtual time:
+netsim, its ECUs and the outside tools share one clock, SIL Kit's **virtual time**: nobody runs ahead, and no Frame is lost. All start together, so SIL Kit must be told who takes part. That is what the system controller above is for: give it `netsim` and the name of each tool that follows virtual time.
 
-```
-sil-kit-registry &
-sil-kit-system-controller netsim Bcm &
-netsim rest-of-bus --manifest examples/door.host.ecu.json --simulation-time --duration 10 \
-    --silkit-bus Body=CAN1 --silkit-ecu Bcm \
-    --silkit-library ~/SilKit/lib/libSilKit.so
-```
-
-Then start the tool `Bcm`. The three may start in any order; the clock starts when all are there. After 1 s of waiting, a note gives the command that is missing.
+The clock starts when all are there. After 1 s of waiting, a note gives the command that is missing.
 
 - **The tool** must use SIL Kit's virtual time and the mode "coordinated", which for most is the default (Vector's FMU importer: both are). Its step size may differ from netsim's.
 - **They end together.** When netsim ends (its duration, Ctrl-C), the tools stop, and the system controller ends: start them again for the next run. When a tool stops the run, netsim ends too. When a tool crashes or reports an error, before the start too, the run cannot go on: netsim says so and exits with status 1.
@@ -67,6 +49,22 @@ Then start the tool `Bcm`. The three may start in any order; the clock starts wh
 - **A Frame takes one Step** to reach a tool, and one back.
 
 **A tool without virtual time** can take part as well; do not name it to the system controller (`sil-kit-system-controller netsim` if there is no other tool). Its Frames count when they arrive, so runs are not repeatable. Add `--real-time`: otherwise the Simulation runs faster than the tool. A note names such a tool, unless it takes part in SIL Kit's lifecycle all the same.
+
+## In host time
+
+With `--host-time` (in the GUI, untick **run in simulation time**), there is no common clock and no system controller, and programs may join and leave at any time. But a tool that needs a Frame sent only on change must be there before netsim: the Rest of Bus sends such a Frame once, when the Simulation starts.
+
+## Without an ECU under test
+
+netsim can also play a network for outside tools alone: leave `--manifest` out, and give the network. It runs until you stop it, or for its `--duration`.
+
+```
+sil-kit-system-controller netsim Bcm &
+netsim rest-of-bus --network ../openEaC/testbed/networks/oem/body.star \
+    --silkit-bus Body=CAN1 --silkit-ecu Bcm --silkit-library ~/SilKit/lib/libSilKit.so
+```
+
+`netsim trace` with the same options only listens, and prints what the tools send.
 
 ## Limits
 
