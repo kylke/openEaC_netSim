@@ -105,7 +105,7 @@ export function TraceView({ trace, units }: Props) {
                 style={{ position: "absolute", top: 0, left: 0, right: 0, height: ROW, transform: `translateY(${item.start}px)` }}
                 onClick={() => setSelected(e)}
               >
-                <span className={`num clock-${time.clock}`} title={time.clock === "ecu" ? "ECU time" : "host time"}>
+                <span className={`num clock-${time.clock}`} title={`${time.clock === "ecu" ? "ECU" : time.clock} time`}>
                   {time.text}
                 </span>
                 <span className="dir">{e.dir}</span>

@@ -48,6 +48,10 @@ export function apply(held: Held, events: Event[], trace: TraceStore): Held | nu
         notes = bounded([...notes, { seq: event.seq, text: event.text }], NOTES);
         changed = true;
         break;
+      case "clock":
+        if (state !== null) state = { ...state, clock: event.clock };
+        changed = true;
+        break;
       case "state":
         state = event.state;
         changed = true;

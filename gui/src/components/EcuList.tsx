@@ -131,6 +131,11 @@ export function EcuList({ state, run, pick }: Props) {
           Rest of Bus
         </label>
         <p className="muted small">Off: only the Trace of the ECUs under test.</p>
+        <label>
+          <input type="checkbox" checked={state.simulation_time} disabled={running} onChange={(ev) => run(() => api.setSimulationTime(ev.target.checked))} /> run
+          in simulation time
+        </label>
+        <p className="muted small">On: each run gives the same Trace, however busy this computer is.</p>
       </section>
 
       {state.problem && state.setup.ecus.length + state.setup.connections.length > 0 && (

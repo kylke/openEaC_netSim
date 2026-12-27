@@ -91,6 +91,19 @@ pub struct CheckedSetup {
     pub connections: Vec<SetupConnection>,
 }
 
+impl CheckedSetup {
+    /// Whether it can run in simulation time; the error says what cannot.
+    pub fn check_simulation_time(&self) -> Result<(), SimulationError> {
+        if let Some(c) = self.connections.first() {
+            return Err(SimulationError::Setup(format!(
+                "connections[0]: buses cannot be shared through {} in simulation time yet",
+                c.kind
+            )));
+        }
+        run::check_steps(&self.ecus)
+    }
+}
+
 impl SimulationSetup {
     pub fn new(ecus: Vec<SetupEcu>) -> SimulationSetup {
         SimulationSetup {
@@ -266,12 +279,7 @@ impl SimulationSetup {
         time: SimulationTime,
     ) -> Result<Simulation, SimulationError> {
         let checked = self.check()?;
-        if let Some(c) = checked.connections.first() {
-            return Err(SimulationError::Setup(format!(
-                "connections[0]: buses cannot be shared through {} in simulation time yet",
-                c.kind
-            )));
-        }
+        checked.check_simulation_time()?;
         Simulation::in_simulation_time(checked.network, checked.ecus, checked.rest_of_bus, connect_timeout, time)
     }
 

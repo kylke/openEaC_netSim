@@ -4,7 +4,7 @@
 
 A Simulation runs in **host time** ([The Simulation](simulation.md)) unless it is asked to run in **simulation time**: one clock for the ECUs under test, the Rest of Bus and the Trace, which moves on only when every ECU under test has finished its Step ([ADR 0007](../../adr/0007-simulations-run-in-simulation-time.md)). Two runs of the same Simulation then give the same Trace, however busy the computer is, and a run may be faster or slower than real time. This page says what differs from host time; everything it does not name is the same.
 
-The command line asks for it with [`--simulation-time`](../user/cli.md#simulation-time), the library with `create_in_simulation_time()`. The GUI cannot yet.
+The command line asks for it with [`--simulation-time`](../user/cli.md#simulation-time), the library with `create_in_simulation_time()`, the GUI with [**run in simulation time**](../user/gui.md#simulation-time).
 
 ## What it needs
 
@@ -47,14 +47,14 @@ The size of a Step is 1 ms unless asked otherwise. A smaller one brings Frames t
 
 ## Waiting
 
-netsim waits for an ECU for as long as it takes: at a breakpoint, the whole Simulation stands still. After 1 s it notes "door: the Simulation waits for it, at 12.345000 s: it has not finished its Step", and once it has, "door: finished its Step after 75.2 s: the Simulation goes on".
+netsim waits for an ECU for as long as it takes: at a breakpoint, the whole Simulation stands still. After 1 s it notes "door: the Simulation waits for it, at 12.345000 s: it has not finished its Step" and `waits_for()` names it; once it has finished, it notes "door: finished its Step after 75.2 s: the Simulation goes on".
 
 It waits for its subscribers too: when the channel of one is full, the Simulation stands still until there is room, so that no subscriber loses an event (once `stop()` is called, it no longer waits). A subscriber that stops reading must unsubscribe.
 
 ## Pace
 
-- **Fastest** (the default): the next Step starts as soon as the last one is finished.
-- **At most real time**: before each Step, the clock waits until as much time has passed on the host. It makes up for a delay of at most 100 ms; after a longer one, it goes on from there.
+- **Fastest** (the default, but in the GUI): the next Step starts as soon as the last one is finished.
+- **At most real time** (the GUI's default): before each Step, the clock waits until as much time has passed on the host. It makes up for a delay of at most 100 ms; after a longer one, it goes on from there.
 
 `set_pace()` changes it at any moment. It never changes the Trace.
 

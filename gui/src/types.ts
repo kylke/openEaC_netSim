@@ -9,7 +9,8 @@ export interface Entry {
   extended: boolean;
   name: string | null; // null: not in the network
   time_us: number | null; // ECU time (rx)
-  host_us: number; // host time since the Simulation started
+  host_us?: number; // host time since the Simulation started
+  sim_us?: number; // in simulation time, in place of host_us
   data: string; // hex
   signals: Record<string, number>;
   physical: Record<string, number | string>;
@@ -59,6 +60,15 @@ export interface NetworkInfo {
   units: Record<string, string>;
 }
 
+export type Pace = "real_time" | "fastest";
+
+/** Where the clock of a Simulation in simulation time is. */
+export interface Clock {
+  time_us: number;
+  speed: number | null; // times real time, lately; null when it does not run
+  waits_for: string | null; // the ECU Application that has not finished its Step for long
+}
+
 export interface State {
   file: string | null;
   setup: {
@@ -67,6 +77,9 @@ export interface State {
     ecus: SetupEcu[];
     connections: SetupConnection[];
   };
+  simulation_time: boolean; // the next Simulation runs in simulation time
+  pace: Pace;
+  clock: Clock | null;
   problem: string | null;
   network: NetworkInfo | null;
   simulation: { state: "starting" | "running" | "stopping" | "stopped"; ecus: RunningEcu[] } | null;
@@ -79,6 +92,7 @@ export type Event =
   | { seq: number; type: "note"; application: string | null; text: string }
   | { seq: number; type: "console"; application: string; line: string; gap?: true } // gap: lines missed are gone
   | { seq: number; type: "state"; state: State }
+  | { seq: number; type: "clock"; clock: Clock }
   | { seq: number; type: "reset" }
   | { seq: number; type: "simulation"; state: string }
   | ({ seq: number; type: "ecu" } & RunningEcu);

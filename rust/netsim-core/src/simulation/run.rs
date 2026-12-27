@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 
 mod clock;
 
+pub(super) use clock::check_steps;
 pub use clock::{Pace, SimulationTime, MAX_STEP, MIN_STEP};
 
 use super::SimulationError;

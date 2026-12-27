@@ -31,6 +31,7 @@ The events of a batch are applied in order:
 - `console`: its line is added to its application's console; a gap event adds `[netsim: earlier lines are no longer kept]` instead. Only the last 500 are kept.
 - `note`: its text is added to the notes; the last 500 are kept.
 - `state`: becomes the state.
+- `clock`: replaces the state's `clock`.
 - `simulation` and `ecu`: ignored, since the `state` event after them carries the same.
 
 The last `seq` seen becomes the highest of the batch.
@@ -58,7 +59,7 @@ A row is shown when all of these hold:
 ### Display rules
 
 - **id**: `0x` and its hexadecimal value, padded to 3 digits, or 8 for an extended id.
-- **time**: in seconds with 6 decimals. For `rx` with a `time_us`: the ECU time, labelled "ECU time". Otherwise: `host_us`, labelled "host time".
+- **time**: in seconds with 6 decimals. With a `sim_us` (a Simulation in simulation time): that, labelled "simulation time". For `rx` with a `time_us`: the ECU time, labelled "ECU time". Otherwise: `host_us`, labelled "host time".
 - **Signals**: each `Name=<physical>`, with ` <unit>` when the network gives the Signal a unit, separated by two spaces. Numbers: integers as they are, others with 10 significant digits, as the command line does. An unknown Frame shows its data, or `-`. A problem follows in brackets.
 - **Export** writes the rows shown, each as one JSON line, as the command line's `--format jsonl` does, into `trace.jsonl`.
 

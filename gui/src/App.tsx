@@ -9,7 +9,8 @@ import { FilePicker, type PickerRequest } from "./components/FilePicker";
 import { LogPanel } from "./components/LogPanel";
 import { TraceView } from "./components/TraceView";
 import { apply, connected, NOTHING, type Held } from "./events";
-import { TraceStore } from "./trace";
+import { clockText, TraceStore } from "./trace";
+import type { Pace } from "./types";
 
 const trace = new TraceStore();
 
@@ -69,6 +70,18 @@ export function App() {
         </span>
         <span className={`badge state-${simulation}`}>{simulation}</span>
         {!up && <span className="badge state-failed">disconnected</span>}
+        {state.clock && <span className="clock">{clockText(state.clock)}</span>}
+        {state.clock?.waits_for && (
+          <span className="badge state-closed" title="it has not finished its Step: at a breakpoint, say. The Simulation goes on once it has.">
+            waits for {state.clock.waits_for}
+          </span>
+        )}
+        {state.simulation_time && (
+          <select value={state.pace} onChange={(e) => run(() => api.setPace(e.target.value as Pace))} aria-label="pace" title="It never changes the Trace.">
+            <option value="real_time">at most real time</option>
+            <option value="fastest">as fast as possible</option>
+          </select>
+        )}
         <span className="grow" />
         <span className="muted file" title={state.file ?? ""}>
           {state.file ? state.file.split("/").pop() : "unsaved Simulation"}
