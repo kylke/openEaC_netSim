@@ -12,7 +12,7 @@ A manifest answers five questions:
 4. **Which CAN controller is on which bus?** One entry per controller (`"channels"`).
 5. **Through which pipes is it run?** Two files that the ECU's emulator reads and writes (`"step"`).
 
-The ECU must be able to run one Step at a time, through the [step protocol](../../spec/step-protocol.md): `<app>-run --step` does it for openEaC's ECU Applications.
+The ECU must be able to run one Step at a time, through the [step protocol](../../spec/step-protocol.md): `<app>-run` does it for openEaC's ECU Applications.
 
 ## openEaC's Door, in the dev container
 
@@ -24,7 +24,7 @@ The ECU must be able to run one Step at a time, through the [step protocol](../.
   "application": "door",
   "ecu": "Door",
   "network": {"file": "../../networks/door-supplier/door.star", "value": "DOOR"},
-  "command": ["../../../tools/dev", "../../build/mps2-an386/apps/door/door-run", "--step"],
+  "command": ["../../../tools/dev", "../../build/mps2-an386/apps/door/door-run"],
   "channels": [
     {"bus": "Body", "kind": "can", "controller": 0}
   ],
@@ -48,7 +48,7 @@ The ECU must be able to run one Step at a time, through the [step protocol](../.
   "application": "door",
   "ecu": "Door",
   "network": {"file": "../../openEaC/testbed/networks/door-supplier/door.star", "value": "DOOR"},
-  "command": ["../../openEaC/testbed/build/host-mps2-an386/apps/door/door-run", "--step"],
+  "command": ["../../openEaC/testbed/build/host-mps2-an386/apps/door/door-run"],
   "channels": [
     {"bus": "Body", "kind": "can", "controller": 0}
   ],

@@ -171,7 +171,7 @@ fn start_door(rest_of_bus: bool) -> Door {
     // A Door that stands still sees no Ctrl-C: it must not outlive an
     // interrupted test, or it would hold its pipes against the next.
     let run = directory.join("door-run").display().to_string();
-    manifest.command = Some(["setpriv", "--pdeathsig", "KILL", &run, "--step"].map(String::from).to_vec());
+    manifest.command = Some(["setpriv", "--pdeathsig", "KILL", &run].map(String::from).to_vec());
     manifest.step.input = directory.join("door.step.in");
     manifest.step.output = directory.join("door.step.out");
     let network = Network::clone(&door_network());

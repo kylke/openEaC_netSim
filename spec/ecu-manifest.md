@@ -16,7 +16,7 @@ openEaC's Door, for its container build (next to its Config Source, in `testbed/
   "application": "door",
   "ecu": "Door",
   "network": {"file": "../../networks/door-supplier/door.star", "value": "DOOR"},
-  "command": ["../../../tools/dev", "../../build/mps2-an386/apps/door/door-run", "--step"],
+  "command": ["../../../tools/dev", "../../build/mps2-an386/apps/door/door-run"],
   "channels": [
     {"bus": "Body", "kind": "can", "controller": 0}
   ],
@@ -69,7 +69,7 @@ Started from its `command`, the ECU says a hello by itself (`spec/step-protocol.
 In the format before, an ECU's Frames could also go through a socket per controller, and `step` was optional, with a command of its own. To move a manifest that has a `step`:
 
 1. `format` is `"netsim-ecu/2"`;
-2. the `command` of `step` replaces the manifest's `command`;
+2. the `command` of `step` replaces the manifest's `command`, without `--step` for an openEaC ECU Application: its `<app>-run` has no option any more;
 3. each channel loses its `socket`, and must have its `controller`.
 
 One without a `step` describes an ECU that could not be run one Step at a time: its emulator must speak the step protocol first.
