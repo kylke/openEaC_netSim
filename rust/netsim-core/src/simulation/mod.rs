@@ -164,7 +164,7 @@ impl SimulationSetup {
             }
             network_file = Some(normpath(&folder.join(network["file"].as_str().expect("a file"))));
             match network.get("value") {
-                None | Some(Json::Null) => {}
+                None => {}
                 Some(Json::String(v)) if !v.is_empty() => network_value = Some(v.clone()),
                 Some(_) => return Err(fail("network.value must be a non-empty string".into())),
             }

@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+
 ---
 status: accepted; openEaC writes its manifests by hand, not from its build (see Amendment); it names step pipes, not sockets, since 0007
 ---

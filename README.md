@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+
 # Network Simulator (`netsim`)
 
 netsim plays the CAN buses of emulated ECUs. It does three things:

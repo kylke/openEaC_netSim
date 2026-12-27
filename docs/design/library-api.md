@@ -57,7 +57,7 @@ Raw values are `i128`: an unsigned 64-bit Signal goes beyond `i64`. Numbers of t
 | Member | |
 |---|---|
 | `console() -> Vec<String>` | Every console line so far, in order. |
-| `wait_console(pattern: &str, timeout) -> Result<String, ConsoleTimeout>` | Waits for the next console line matching the regular expression, among lines not read yet, and returns it. `ConsoleTimeout` carries the console. Each line is read once: lines before the match are read too, and lines printed before the call count. A pattern that is not a regular expression gives a `ConsoleTimeout` at once. |
+| `wait_console(pattern: &str, timeout) -> Result<String, ConsoleError>` | Waits for the next console line matching the regular expression, among lines not read yet, and returns it. `ConsoleError::Timeout` carries the console. Each line is read once: lines before the match are read too, and lines printed before the call count. A pattern that is not a regular expression gives `ConsoleError::Pattern` at once. |
 | `drain_console()` | Marks every line so far as read. |
 | `pid()`, `poll()` | The command's process, and its exit status once it has exited. |
 | `terminate()` | Sends `SIGTERM`, and does not wait. |

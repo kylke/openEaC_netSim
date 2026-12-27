@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+
 ---
 status: accepted; since 0007, netsim schedules the Rest of Bus in simulation time
 ---

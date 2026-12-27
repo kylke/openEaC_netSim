@@ -1,7 +1,5 @@
 # Python: bench/'s scripts import each other
 __pycache__/
-.venv/
-*.sock
 # The GUI front end's dependencies
 gui/node_modules/
 

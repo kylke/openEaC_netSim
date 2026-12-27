@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+
 # netsim: performance and the Rust rewrite
 
 Analysis and plan only: nothing in `src/` has changed. The decisions behind it were settled in one design session (Q1–Q24, summarized under [Decisions](#decisions)). Measured on 2026-11-29: Fedora 44, 8 cores, Python 3.14.10, netsim at `d9694f9`.

@@ -435,43 +435,44 @@ impl Server {
     fn api(&self, method: &Method, path: &str, query: &HashMap<String, String>, parts: &Parts, raw: &[u8]) -> Result<String, ApiError> {
         let ws = &self.workspace;
         let segments: Vec<&str> = path.trim_matches('/').split('/').skip(1).collect();
-        let first = segments.first().copied().unwrap_or("");
-        let index = || {
-            segments
-                .get(1)
-                .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
-                .and_then(|s| s.parse::<usize>().ok())
+        // the index of an ECU under test, in digits only: usize would take "+1" too
+        let index = |s: &str| {
+            if s.bytes().all(|b| b.is_ascii_digit()) {
+                s.parse::<usize>().ok()
+            } else {
+                None
+            }
         };
-        match (method.as_str(), first) {
-            ("GET", "state") => {}
-            ("GET", "browse") => {
+        match (method.as_str(), segments.as_slice()) {
+            ("GET", ["state"]) => {}
+            ("GET", ["browse"]) => {
                 let path = query.get("path").map(String::as_str).unwrap_or("");
                 if path.contains('\0') {
                     return Err(ApiError(StatusCode::BAD_REQUEST, "bad path".into()));
                 }
                 return Ok(browse(path)?.to_string());
             }
-            ("POST", "ecus") if segments.len() == 1 => {
+            ("POST", ["ecus"]) => {
                 let body = body(parts, raw)?;
                 ws.add_ecu(text(&body, "manifest")?, truthy(body.get("attach")))?;
             }
-            ("DELETE", "ecus") if segments.len() == 2 && index().is_some() => ws.remove_ecu(index().unwrap())?,
-            ("PATCH", "ecus") if segments.len() == 2 && index().is_some() => {
+            ("DELETE", ["ecus", i]) if index(i).is_some() => ws.remove_ecu(index(i).unwrap())?,
+            ("PATCH", ["ecus", i]) if index(i).is_some() => {
                 let attach = truthy(body(parts, raw)?.get("attach"));
-                ws.set_attach(index().unwrap(), attach)?;
+                ws.set_attach(index(i).unwrap(), attach)?;
             }
-            ("PUT", "network") => {
+            ("PUT", ["network"]) => {
                 let body = body(parts, raw)?;
                 ws.set_network(optional(&body, "file")?, optional(&body, "value")?)?;
             }
-            ("PUT", "rest-of-bus") => ws.set_rest_of_bus(truthy(body(parts, raw)?.get("enabled")))?,
-            ("PUT", "pace") => ws.set_pace(text(&body(parts, raw)?, "pace")?)?,
-            ("POST", "open") => ws.open(text(&body(parts, raw)?, "path")?)?,
-            ("POST", "save") => {
+            ("PUT", ["rest-of-bus"]) => ws.set_rest_of_bus(truthy(body(parts, raw)?.get("enabled")))?,
+            ("PUT", ["pace"]) => ws.set_pace(text(&body(parts, raw)?, "pace")?)?,
+            ("POST", ["open"]) => ws.open(text(&body(parts, raw)?, "path")?)?,
+            ("POST", ["save"]) => {
                 ws.save(optional(&body(parts, raw)?, "path")?)?;
             }
-            ("POST", "start") => ws.start()?,
-            ("POST", "stop") => ws.stop(),
+            ("POST", ["start"]) => ws.start()?,
+            ("POST", ["stop"]) => ws.stop(),
             _ => return Err(ApiError(StatusCode::NOT_FOUND, format!("no {method} {path}"))),
         }
         Ok(ws.state())

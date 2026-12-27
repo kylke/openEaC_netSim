@@ -181,6 +181,10 @@ fn refused_too() {
             "network.value must be a non-empty string",
         ),
         (
+            json!({"format": "netsim-simulation/1", "ecus": [{"manifest": "a"}], "network": {"file": "n.star", "value": null}}).to_string(),
+            "network.value must be a non-empty string",
+        ),
+        (
             json!({"format": "netsim-simulation/1", "ecus": [{"manifest": "a"}], "network": {"file": ""}}).to_string(),
             "network must be an object with a file",
         ),

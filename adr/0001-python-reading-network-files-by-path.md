@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+
 ---
 status: accepted; its choice of Python is superseded by 0004; since 0007 the spec copied from openEaC is the step protocol's (`spec/step-protocol.md`)
 ---
