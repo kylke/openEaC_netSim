@@ -66,7 +66,7 @@ For tests, the library can make the clock stand still. With `SimulationTime { he
 - the Frames the ECUs sent up to t have been handed over and told to the subscribers, and the Rest of Bus's of t have not: what `set()`, `silence()` and `resume()` change while it stands counts from t;
 - every console line an ECU wrote up to t has been told, so a test can also see that a line did **not** come. This needs a command that is the emulator, or becomes it: one that passes the console on (such as `tools/dev`) may be late.
 
-It returns false when the Simulation ends or is stopped first. In a Simulation that is not held, it makes it stand still from the first end of a Step at or after t.
+It returns false when the Simulation ends or is stopped first. In a Simulation that is not held, it makes it stand still from the first end of a Step at or after t. When several threads call it, the Simulation runs to the latest of their times, and all of them return there.
 
 The thread that calls it cannot read its subscription meanwhile: the channel needs room for all the events up to t, or the Simulation waits for ever.
 

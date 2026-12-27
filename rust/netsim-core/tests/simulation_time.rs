@@ -5,7 +5,7 @@
 mod common;
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -650,4 +650,98 @@ fn waiting_for_a_time_that_never_comes() {
     );
     assert!(run.simulation.run_until(5 * MS));
     assert!(!run.simulation.run_until(6 * MS));
+}
+
+/// Two ECUs, of which `door` has a console: once it was started, a shell script
+/// says its hello, runs `script`, and stays.
+fn with_console(tmp: &TempDir, script: &str, act: impl FnMut(&common::FakeStep) -> Act + Send + 'static) -> Option<SimulationSetup> {
+    let door = StepEcu::new(tmp.path(), "door", act);
+    let manifest = door.manifest(tmp.path(), "door", "Door");
+    let bcm = StepEcu::new(tmp.path(), "bcm", quiet).manifest(tmp.path(), "bcm", "Bcm");
+    let mut hello = vec![0x00, 1];
+    hello.extend(1u32.to_le_bytes());
+    hello.extend([0; 12]); // at 0 of its clock, not asked for
+    let wire: String = common::step_wire(&hello).iter().map(|b| format!("\\{b:03o}")).collect();
+    let script = format!("printf '\\000{wire}' > {}; {script}; exec sleep 20", door.output.display());
+    common::change_json(
+        &manifest,
+        serde_json::json!({"step": {"in": door.input, "out": door.output, "command": ["sh", "-c", script]}}),
+    );
+    setup(&[manifest, bcm], false)
+}
+
+const LINES: &str = "i=0; while [ $i -lt 300 ]; do echo line $i; i=$((i+1)); done";
+
+/// Its listener takes 1 ms for each event; counts the console lines.
+fn slow_listener(simulation: &Simulation) -> Arc<AtomicUsize> {
+    let events = simulation.subscribe(4).events;
+    let lines = Arc::new(AtomicUsize::new(0));
+    let told = lines.clone();
+    std::thread::spawn(move || {
+        for event in events {
+            if matches!(&*event, Event::Console { .. }) {
+                told.fetch_add(1, Ordering::SeqCst);
+            }
+            std::thread::sleep(MS);
+        }
+    });
+    lines
+}
+
+/// The clock is about to stand still, and still waits for the console.
+#[test]
+fn a_run_until_that_comes_before_it_stands_is_not_lost() {
+    let tmp = TempDir::new();
+    let Some(setup) = with_console(&tmp, LINES, quiet) else { return };
+    let simulation = setup.create_in_simulation_time(5 * SECOND, held()).unwrap();
+    let lines = slow_listener(&simulation);
+    simulation.start().unwrap();
+    std::thread::sleep(50 * MS);
+    assert!(lines.load(Ordering::SeqCst) < 200, "it does not stand yet");
+    assert!(simulation.run_until(2 * MS));
+    assert_eq!(simulation.simulation_time(), Some(2 * MS));
+}
+
+#[test]
+fn the_last_lines_of_an_ecu_that_ends_are_told() {
+    let tmp = TempDir::new();
+    let go = tmp.join("go");
+    let script = format!("while [ ! -e {} ]; do sleep 0.01; done; {LINES}; exit 3", go.display());
+    let Some(setup) = with_console(&tmp, &script, move |_| {
+        std::fs::write(&go, "").unwrap();
+        std::thread::sleep(100 * MS);
+        Act::End(Vec::new())
+    }) else {
+        return;
+    };
+    let simulation = setup.create_in_simulation_time(5 * SECOND, held()).unwrap();
+    let lines = slow_listener(&simulation);
+    simulation.start().unwrap();
+    assert!(simulation.run_until(5 * MS), "the other one goes on");
+    assert!(lines.load(Ordering::SeqCst) > 290, "{lines:?}"); // the rest is in its channel
+}
+
+#[test]
+fn run_until_makes_a_free_simulation_stand_and_the_latest_time_counts() {
+    let tmp = TempDir::new();
+    let door = StepEcu::new(tmp.path(), "door", quiet);
+    let Some(setup) = setup(&[door.manifest(tmp.path(), "door", "Door")], false) else {
+        return;
+    };
+    let run = Run::start(&setup, SimulationTime::default());
+    let sim = &run.simulation;
+    std::thread::sleep(50 * MS);
+    assert!(sim.run_until(MS)); // long passed
+    let stands = sim.simulation_time().unwrap();
+    std::thread::sleep(20 * MS);
+    assert_eq!(sim.simulation_time(), Some(stands));
+
+    let (late, early) = (stands + SECOND, stands + 5 * MS);
+    std::thread::scope(|scope| {
+        let first = scope.spawn(|| sim.run_until(late));
+        while sim.simulation_time() == Some(stands) {}
+        assert!(sim.run_until(early));
+        assert!(first.join().unwrap());
+    });
+    assert_eq!(sim.simulation_time(), Some(late));
 }

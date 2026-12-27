@@ -375,8 +375,12 @@ impl Clock {
             return Some(until);
         }
         self.read_consoles();
-        self.sim.set_hold(Hold::Stands);
         let mut stop = lock(&sim.stop);
+        // a run_until() may have come meanwhile: it is not lost
+        if may_go(*lock(hold), self.now_ns).is_none() {
+            *lock(hold) = Hold::Stands;
+            sim.stop_changed.notify_all();
+        }
         let until = loop {
             if *stop {
                 return None;
@@ -393,7 +397,13 @@ impl Clock {
 
     /// Waits until the console lines the ECUs wrote so far are told.
     fn read_consoles(&self) {
-        for process in self.ecus.iter().filter_map(|e| e.process.as_ref()) {
+        for ecu in &self.ecus {
+            self.read_console(ecu);
+        }
+    }
+
+    fn read_console(&self, ecu: &Stepped) {
+        if let Some(process) = &ecu.process {
             process.wait_console_read(|| !self.sim.stopping());
         }
     }
@@ -516,6 +526,7 @@ impl Clock {
                     None => (EcuState::Closed, "its step pipes closed".to_string(), None),
                 },
             };
+            self.read_console(&ecu); // no later read_consoles() knows it
             sim.end(ecu.ecu, state, reason, failure);
         }
     }
@@ -651,8 +662,8 @@ impl Simulation {
     /// still there: true once it does. What the ECUs sent and wrote on their
     /// consoles up to then has been told; what `set()` and `silence()` then
     /// change counts from there. False when the Simulation ended or was stopped
-    /// before, does not run, or is in host time. A time already reached
-    /// changes nothing.
+    /// before, does not run, or is in host time. Where it stands at a later
+    /// time already, it stays; of several callers, the latest time counts.
     ///
     /// It waits for ever for an ECU, and for a subscriber whose channel is full:
     /// one read by this same thread needs room for all that comes meanwhile.
@@ -668,15 +679,18 @@ impl Simulation {
         if *lock(&state.hold) == Hold::NoClock {
             return false;
         }
-        if !reached() {
-            *lock(&state.hold) = Hold::Until(target);
-            sim.stop_changed.notify_all();
+        {
+            let mut hold = lock(&state.hold);
+            *hold = match *hold {
+                Hold::Stands if reached() => Hold::Stands,
+                Hold::Until(other) => Hold::Until(other.max(target)), // another caller's
+                _ => Hold::Until(target),
+            };
         }
+        sim.stop_changed.notify_all();
         loop {
-            match *lock(&state.hold) {
-                Hold::Stands | Hold::NoClock => return reached() && !*stop,
-                Hold::Free if reached() => return true,
-                Hold::Free | Hold::Until(_) => {}
+            if matches!(*lock(&state.hold), Hold::Stands | Hold::NoClock) {
+                return reached() && !*stop;
             }
             stop = sim.stop_changed.wait(stop).unwrap_or_else(|e| e.into_inner());
         }

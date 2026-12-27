@@ -7,6 +7,7 @@
 
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
@@ -22,7 +23,8 @@ use regex::Regex;
 /// The Door's hand-written ECU Manifests repeat it (manifests.rs).
 pub const DOOR_BUSES: [(&str, u64); 1] = [("Body", 0)];
 
-/// Host time, as CONSOLE: only a guard against a hang, never a test of timing.
+/// Host time, as CONSOLE: only a guard against a hang (in one `run_until`, or
+/// at the start), never a test of timing.
 pub const HANG: Duration = Duration::from_secs(10);
 /// How long `wait_console` waits, unless a test says otherwise.
 pub const CONSOLE: Duration = Duration::from_secs(2);
@@ -130,7 +132,18 @@ pub struct Seen {
 impl Door {
     /// Runs until `ms` of simulation time, counted from the Door's start.
     pub fn run_until(&mut self, ms: u64) -> Seen {
-        let reached = self.simulation.run_until(Duration::from_millis(ms));
+        let simulation = &self.simulation;
+        let reached = std::thread::scope(|scope| {
+            let (done, watched) = std::sync::mpsc::channel::<()>();
+            scope.spawn(move || {
+                if watched.recv_timeout(HANG) == Err(RecvTimeoutError::Timeout) {
+                    simulation.abort(); // the notes below say what it waited for
+                }
+            });
+            let reached = simulation.run_until(Duration::from_millis(ms));
+            drop(done);
+            reached
+        });
         let mut seen = Seen { frames: Vec::new(), console: Vec::new() };
         let mut notes = Vec::new();
         for event in self.events.events.try_iter() {
@@ -142,7 +155,7 @@ impl Door {
             }
         }
         self.console.extend(seen.console.iter().cloned());
-        assert!(reached, "the Door ended before {ms} ms: {notes:?}, console: {:?}", self.console);
+        assert!(reached, "the Door did not get to {ms} ms: {notes:?}, console: {:?}", self.console);
         seen
     }
 }
@@ -169,7 +182,10 @@ fn start_door(rest_of_bus: bool) -> Door {
     // The manifest, but for where the Door was built and that it runs right here.
     let mut manifest = manifest::load(&sim_dir().join("apps/door/door.ecu.json")).unwrap_or_else(|e| panic!("{e}"));
     let step = manifest.step.as_mut().unwrap();
-    step.command = Some(vec![directory.join("door-run").display().to_string(), "--step".into()]);
+    // A Door that stands still sees no Ctrl-C: it must not outlive an
+    // interrupted test, or it would hold its pipes against the next.
+    let run = directory.join("door-run").display().to_string();
+    step.command = Some(["setpriv", "--pdeathsig", "KILL", &run, "--step"].map(String::from).to_vec());
     step.input = directory.join("door.step.in");
     step.output = directory.join("door.step.out");
     let network = Network::clone(&door_network());
