@@ -10,10 +10,11 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use super::{lock, EcuState, Event, Failure, FramesSentBy, Inner, Node, Simulation, SimulationError, EXIT_GRACE};
+use super::{EcuState, Event, Failure, FramesSentBy, Inner, Node, Simulation, SimulationError, EXIT_GRACE};
 use crate::connection::{NextStep, OutsideConnection};
 use crate::ecu::Ecu;
 use crate::frame::Frame;
+use crate::lock;
 use crate::paths::strerror;
 use crate::pyfmt::seconds;
 use crate::rest_of_bus::{FrameSink, Schedule};
@@ -207,8 +208,11 @@ impl Stepped {
 
 /// The outside connection, whose clock the Simulation follows.
 struct Outside {
-    /// Its index in the Simulation.
-    i: usize,
+    kind: String,
+    /// The buses it shares.
+    buses: Vec<String>,
+    /// The ECUs played outside.
+    ecus: Vec<String>,
     open: Arc<dyn OutsideConnection>,
     /// Those of its buses where sending failed: noted once each.
     failing: Vec<Arc<str>>,
@@ -337,16 +341,18 @@ impl Inner {
             schedule: lock(&self.rest).as_ref().map(|rest| rest.schedule()),
             now_ns: 0,
             // Without an ECU under test, the Rest of Bus plays for the outside.
-            plays_alone: self.ecus.is_empty() && !self.connections.is_empty(),
-            outside: self.connections.iter().enumerate().find_map(|(i, c)| {
+            plays_alone: self.ecus.is_empty() && self.connection.is_some(),
+            outside: self.connection.as_ref().and_then(|c| {
                 let open = lock(&c.open).clone()?;
                 Some(Outside {
-                    i,
+                    kind: c.kind.name().to_string(),
+                    buses: c.setup.buses.iter().map(|b| b.bus.clone()).collect(),
+                    ecus: c.setup.ecus.clone(),
                     open,
                     failing: Vec::new(),
                 })
             }),
-            granted_ns: if self.connections.is_empty() { u64::MAX } else { 0 },
+            granted_ns: if self.connection.is_some() { 0 } else { u64::MAX },
             given_us: 0,
             ecus,
             waiting: Vec::new(),
@@ -424,13 +430,13 @@ impl Clock {
     fn next_shared_step(&mut self) -> bool {
         let sim = self.sim.clone();
         let Some(outside) = &self.outside else { return false }; // it stopped while opening
-        let kind = sim.connections[outside.i].kind.name();
+        let kind = &outside.kind;
         let at = self.now_ns as f64 / 1e9;
         let (since, mut slow) = (Instant::now(), false);
         let next = outside.open.next_step(&mut || {
             if !slow && since.elapsed() >= SLOW_STEP {
                 slow = true;
-                *lock(&self.time().waits_for) = Some(kind.to_string());
+                *lock(&self.time().waits_for) = Some(kind.clone());
                 // the connection says itself what its start waits for
                 if self.now_ns > 0 {
                     let text = "the Simulation waits for the outside tools";
@@ -527,8 +533,8 @@ impl Clock {
                     let ecu = self.sim.ecus[i].ecu.clone();
                     self.trace(Dir::Rx, w.bus, w.frame, Some(ecu), w.time_us);
                 }
-                Node::Outside(i) => {
-                    let ecus = &self.sim.connections[i].setup.ecus;
+                Node::Outside => {
+                    let ecus = self.outside.as_ref().map_or(&[][..], |o| &o.ecus);
                     let entry = Entry::outside(&self.sim.network, w.bus, w.frame, ecus, w.time_us);
                     self.sim.emit(Event::Trace(entry));
                 }
@@ -542,7 +548,9 @@ impl Clock {
     /// buses and the ids. Only those of one id on one bus keep the order they
     /// came in, which is their sender's.
     fn take_arrived(&mut self, all: bool) -> Vec<Waiting> {
-        let Some(outside) = &self.outside else { return Vec::new() };
+        if self.outside.is_none() {
+            return Vec::new();
+        }
         let before_ns = match all {
             // not what the outside sends without the Simulation, once it stopped
             true => self.now_ns + 1,
@@ -557,11 +565,10 @@ impl Clock {
         lock(&self.time().arrived).splice(0..0, later);
         let place = |bus: &str| self.sim.buses.iter().position(|b| **b == *bus);
         due.sort_by_cached_key(|(time_ns, bus, f)| (*time_ns, place(bus), f.extended, f.can_id));
-        let from = Node::Outside(outside.i);
         let due = due.into_iter().map(|(time_ns, bus, frame)| Waiting {
             // the Trace never goes back
             time_us: (time_ns / 1000).max(self.given_us),
-            from,
+            from: Node::Outside,
             bus,
             frame,
         });
@@ -593,15 +600,14 @@ impl Clock {
                 push_step_frame(*controller, frame.can_id, frame.data(), frame.extended, &mut ecu.wire);
             }
         }
-        let Some(outside) = self.outside.as_mut().filter(|o| Some(Node::Outside(o.i)) != from) else {
+        let Some(outside) = self.outside.as_mut().filter(|_| from != Some(Node::Outside)) else {
             return;
         };
-        let connection = &self.sim.connections[outside.i];
-        if connection.setup.buses.iter().any(|b| *b.bus == **bus) {
+        if outside.buses.iter().any(|b| *b == **bus) {
             if let Err(error) = outside.open.send(bus, frame.can_id, frame.data(), frame.extended) {
                 if !outside.failing.contains(bus) {
                     outside.failing.push(bus.clone());
-                    let kind = connection.kind.name();
+                    let kind = &outside.kind;
                     self.sim.note(None, &format!("{kind}: bus {bus}: cannot send: {error}"));
                 }
             }

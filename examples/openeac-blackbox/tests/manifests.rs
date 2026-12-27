@@ -7,16 +7,16 @@ mod common;
 
 use std::collections::HashMap;
 
-use common::{door_network, realpath, sim_dir, DOOR_BUSES};
+use common::{door_network, realpath, testbed_dir, DOOR_BUSES};
 use netsim_core::manifest;
 
 fn the_door_manifest_matches_the_door(name: &str, build: &str) {
-    let app = sim_dir().join("apps/door");
+    let app = testbed_dir().join("apps/door");
     let m = manifest::load(&app.join(name)).unwrap_or_else(|e| panic!("{e}"));
     m.check(&door_network()).unwrap_or_else(|e| panic!("{e}"));
-    let built = realpath(&sim_dir().join("build").join(build).join("apps/door"));
+    let built = realpath(&testbed_dir().join("build").join(build).join("apps/door"));
     assert_eq!((m.application.as_str(), m.ecu.as_str()), ("door", "Door"));
-    let network = sim_dir().join("networks/door-supplier/door.star");
+    let network = testbed_dir().join("networks/door-supplier/door.star");
     assert_eq!(realpath(m.network_file.as_deref().unwrap()), realpath(&network));
     assert_eq!(m.network_value.as_deref(), Some("DOOR"));
     let buses: HashMap<&str, u8> = m.channels.iter().map(|c| (c.bus.as_str(), c.controller)).collect();

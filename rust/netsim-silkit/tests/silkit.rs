@@ -605,7 +605,7 @@ fn the_start_waits_for_the_system_controller_and_says_so() {
     let (_registry, uri) = registry(&silkit);
     let (_door, simulation) = stepped_door(&tmp, &openeac, &silkit, &uri, lasting(Duration::from_millis(20)));
     let mut events = Events::of(&simulation);
-    let _bcm = clocked(&silkit, &uri, "Bcm", 1_000, 0, "200");
+    let bcm = clocked(&silkit, &uri, "Bcm", 1_000, 0, "200");
     simulation.start().unwrap();
     events.wait_note(&format!("as in: sil-kit-system-controller --connect-uri {uri} netsim Bcm"));
     until("it says so", || simulation.waits_for().as_deref() == Some("silkit"));
@@ -613,7 +613,8 @@ fn the_start_waits_for_the_system_controller_and_says_so() {
     let _controller = controller(&silkit, &uri, &["netsim", "Bcm"]);
     assert!(simulation.wait(20 * SECOND));
     simulation.stop();
-    // stopping while it waits, and starting again at once
+    printed(bcm); // it has left SIL Kit: a start meanwhile would wait for its answer
+                  // stopping while it waits, and starting again at once
     for _ in 0..3 {
         let since = Instant::now();
         simulation.start().unwrap();

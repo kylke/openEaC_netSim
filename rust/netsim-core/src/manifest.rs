@@ -85,27 +85,10 @@ impl EcuManifest {
 
     /// Refuses an ECU or a bus that is not in the network.
     pub fn check(&self, network: &Network) -> Result<(), ManifestError> {
-        if network.ecu(&self.ecu).is_none() {
-            let names: Vec<&str> = network.ecus().iter().map(|e| e.name.as_str()).collect();
-            return Err(ManifestError(format!(
-                "{}: ECU `{}` is not in network {} (it has {})",
-                self.path.display(),
-                self.ecu,
-                network.name,
-                names.join(", ")
-            )));
-        }
+        let fail = |text| ManifestError(format!("{}: {text}", self.path.display()));
+        network.check_ecu(&self.ecu).map_err(fail)?;
         for channel in &self.channels {
-            if network.bus(&channel.bus).is_none() {
-                let names: Vec<&str> = network.buses().iter().map(|b| b.name.as_str()).collect();
-                return Err(ManifestError(format!(
-                    "{}: bus `{}` is not in network {} (it has {})",
-                    self.path.display(),
-                    channel.bus,
-                    network.name,
-                    names.join(", ")
-                )));
-            }
+            network.check_bus(&channel.bus).map_err(fail)?;
         }
         Ok(())
     }

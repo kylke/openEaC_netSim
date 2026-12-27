@@ -56,5 +56,3 @@ The [ADRs](../adr/) say why netsim is built as it is:
 ## Working on netsim
 
 [Development](development.md): the repository's layout, the tests and what each covers, CI, the link with openEaC, and the project's conventions.
-
-History: [The Rust rewrite](../PERF_REWRITE_PLAN.md), the plan and the measurements behind ADR 0004, and [Porting the tests](../PORTING.md), where each test of the Python netsim went. Both describe netsim as it was then.

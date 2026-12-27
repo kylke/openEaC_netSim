@@ -27,7 +27,7 @@ Its conventions:
 - **`Network`** **(openEaC)**:
   - fields: `name`, `language`, `contributors`;
   - lookups: `buses()`, `bus(name)`, `ecus()` (each `name`, `origin`, `claimed_by`), `ecu(name)`, `frames()`, `frame(name)` **(openEaC)**, `signal(name)`, `frame_of(signal)`, `frame_by_id(bus, can_id)`, `frame_index_by_id(bus, can_id)` (its place in `frames()`), `sent_by(ecu)` **(openEaC)** (in order);
-  - `value()`: the whole value as a `value::Value`, for `show --format json`. `Value` is plain data (None, booleans, integers, floats, strings, lists and dicts). Its dicts keep their order and may have integer keys, which `serde_json::Value` cannot hold. `Value::to_json(2)` writes it as `show --format json` prints it.
+  - `value()`: the whole value as a `value::Value`, for `show --format json`. `Value` is plain data (None, booleans, integers, floats, strings, lists and dicts; a number of a JSON file keeps its text). Its dicts keep their order and may have integer keys, which `serde_json::Value` cannot hold. `Value::to_json(2)` writes it as `show --format json` prints it.
 - **`Network::from_value(value, name)`** makes one from a value already evaluated. `LANGUAGES` are the Network Languages netsim reads.
 - **`network::Frame`**: `name`, `bus`, `id`, `sender`, `length`, and its `pdu` (`name`, `send`, `period_ms`, `signals`), as in the network value. `send` is `Periodic`, `OnChange` or `Mixed`.
 - **`Signal`**: `name`, `start_bit`, `bits`, `byte_order`, `signed`, `init`, `conversion`, `receivers` (each an `ecu` and its `timeout_ms`), plus its bit layout, computed once when the network is loaded (`Signal::new`, which refuses a Signal that does not fit in 8 bytes). Decoding a Signal is then a shift and a mask.

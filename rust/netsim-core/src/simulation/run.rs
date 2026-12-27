@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -19,6 +19,7 @@ use super::SimulationError;
 use crate::connection::{ConnectionEvents, ConnectionKind, OutsideConnection, OutsideFrame, SetupConnection};
 use crate::ecu::Ecu;
 use crate::frame::{Frame, MAX_LENGTH};
+use crate::lock;
 use crate::manifest::EcuManifest;
 use crate::network::Network;
 use crate::rest_of_bus::{RestOfBus, UnknownSignal};
@@ -197,10 +198,6 @@ struct EcuUnderTest {
     run: Mutex<EcuRun>,
 }
 
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 impl EcuUnderTest {
     fn info(&self, run: &EcuRun) -> EcuInfo {
         EcuInfo {
@@ -222,7 +219,7 @@ impl EcuUnderTest {
     }
 }
 
-/// An outside connection of the Simulation.
+/// The outside connection of the Simulation.
 struct Connection {
     kind: Arc<dyn ConnectionKind>,
     setup: SetupConnection,
@@ -237,8 +234,8 @@ struct Connection {
 enum Node {
     /// An ECU under test, by its index.
     Ecu(usize),
-    /// An outside connection, by its index.
-    Outside(usize),
+    /// The outside connection.
+    Outside,
 }
 
 struct Inner {
@@ -246,7 +243,7 @@ struct Inner {
     rest_of_bus: bool,
     connect_timeout: Duration,
     ecus: Vec<EcuUnderTest>,
-    connections: Vec<Connection>,
+    connection: Option<Connection>,
     time: clock::TimeState,
     /// In the network's order.
     buses: Vec<Arc<str>>,
@@ -371,66 +368,62 @@ impl Inner {
         *lock(&self.stop)
     }
 
-    // Outside connections
+    // The outside connection
 
-    /// Opens them. A stop() keeps the next from opening.
-    fn open_connections(self: &Arc<Self>) -> Result<(), String> {
-        for (i, c) in self.connections.iter().enumerate() {
-            if self.stopping() {
-                break;
-            }
-            let kind = c.kind.name();
-            lock(&c.refused).clear();
-            let (on_frame, on_note) = (Arc::downgrade(self), Arc::downgrade(self));
-            let label = kind.to_string();
-            let events = ConnectionEvents::new(
-                move |bus, frame| {
-                    if let Some(sim) = on_frame.upgrade() {
-                        sim.received_outside(i, bus, frame);
-                    }
-                },
-                move |text| {
-                    if let Some(sim) = on_note.upgrade() {
-                        sim.note(None, &format!("{label}: {text}"));
-                    }
-                },
-            );
-            let open: Arc<dyn OutsideConnection> = match c.kind.open(&c.setup, events, self.time.step()) {
-                Ok(open) => Arc::from(open),
-                Err(error) => {
-                    self.close_connections();
-                    return Err(format!("{kind}: {error}"));
+    /// Opens it, if there is one and nothing asked to stop.
+    fn open_connection(self: &Arc<Self>) -> Result<(), String> {
+        let Some(c) = &self.connection else { return Ok(()) };
+        if self.stopping() {
+            return Ok(());
+        }
+        let kind = c.kind.name();
+        lock(&c.refused).clear();
+        let (on_frame, on_note) = (Arc::downgrade(self), Arc::downgrade(self));
+        let label = kind.to_string();
+        let events = ConnectionEvents::new(
+            move |bus, frame| {
+                if let Some(sim) = on_frame.upgrade() {
+                    sim.received_outside(bus, frame);
                 }
-            };
-            *lock(&c.open) = Some(open);
-            for shared in &c.setup.buses {
-                let name = shared.outside_name();
-                let renamed = if name == shared.bus { String::new() } else { format!(" as {name}") };
-                self.note(None, &format!("{kind}: sharing bus {}{renamed}", shared.bus));
-            }
-            if !c.setup.ecus.is_empty() {
-                self.note(None, &format!("{kind}: played outside: {}", c.setup.ecus.join(", ")));
-            }
+            },
+            move |text| {
+                if let Some(sim) = on_note.upgrade() {
+                    sim.note(None, &format!("{label}: {text}"));
+                }
+            },
+        );
+        let open = c
+            .kind
+            .open(&c.setup, events, self.time.step())
+            .map_err(|error| format!("{kind}: {error}"))?;
+        *lock(&c.open) = Some(Arc::from(open));
+        for shared in &c.setup.buses {
+            let name = shared.outside_name();
+            let renamed = if name == shared.bus { String::new() } else { format!(" as {name}") };
+            self.note(None, &format!("{kind}: sharing bus {}{renamed}", shared.bus));
+        }
+        if !c.setup.ecus.is_empty() {
+            self.note(None, &format!("{kind}: played outside: {}", c.setup.ecus.join(", ")));
         }
         Ok(())
     }
 
-    fn close_connections(&self) {
-        for c in &self.connections {
-            // the lock is not held while it closes: a Frame may be on its way in
-            let Some(open) = lock(&c.open).take() else { continue };
-            open.close();
-            for ((bus, what), n) in lock(&c.refused).iter() {
-                self.note(None, &format!("{}: bus {bus}: {n} dropped: {what}", c.kind.name()));
-            }
+    fn close_connection(&self) {
+        let Some(c) = &self.connection else { return };
+        // the lock is not held while it closes: a Frame may be on its way in
+        let Some(open) = lock(&c.open).take() else { return };
+        open.close();
+        for ((bus, what), n) in lock(&c.refused).iter() {
+            self.note(None, &format!("{}: bus {bus}: {n} dropped: {what}", c.kind.name()));
         }
     }
 
     /// A Frame from outside: for the clock to give. One that is not a classic
     /// CAN data frame is dropped and counted.
-    fn received_outside(&self, i: usize, bus: &str, frame: &OutsideFrame) {
-        let c = &self.connections[i];
-        let Some(bus) = self.bus(bus) else { return };
+    fn received_outside(&self, bus: &str, frame: &OutsideFrame) {
+        let (Some(c), Some(bus)) = (&self.connection, self.bus(bus)) else {
+            return;
+        };
         let highest = if frame.extended { 0x1fff_ffff } else { 0x7ff };
         let refused = if frame.fd || frame.data.len() > MAX_LENGTH {
             Some("a CAN FD frame, which netsim does not simulate")
@@ -512,6 +505,46 @@ impl Inner {
         self.set_ecu(i, state, Some(reason), failure);
     }
 
+    /// Makes the Rest of Bus, for the clock to run: it plays every ECU but those
+    /// under test that `started` and those played outside, whether a tool plays
+    /// these or not. Notes say what it does not play, and which ECU under test it plays.
+    fn play_rest_of_bus(&self, started: &[clock::Stepped]) {
+        let outside = self.connection.as_ref().map(|c| &c.setup);
+        let shared = |bus: &str| outside.is_some_and(|s| s.buses.iter().any(|b| b.bus == bus));
+        let (played, idle): (Vec<&Arc<str>>, Vec<&Arc<str>>) = self
+            .buses
+            .iter()
+            .partition(|bus| started.iter().any(|e| e.is_on(bus)) || shared(bus));
+        let mut not_played: Vec<String> = Vec::new();
+        for (i, e) in self.ecus.iter().enumerate() {
+            if e.state() == EcuState::Running {
+                not_played.push(e.ecu.to_string());
+            } else if e.manifest.channels.iter().any(|c| played.iter().any(|b| ***b == *c.bus)) {
+                // only where something runs (a note below names the other buses)
+                lock(&e.run).frames_sent_by = Some(FramesSentBy::RestOfBus);
+                self.emit_ecu(i);
+                self.note(Some(i), &format!("not running: the Rest of Bus plays ECU {}", e.ecu));
+            }
+        }
+        for bus in idle {
+            self.note(None, &format!("bus {bus} has no ECU under test running: its Frames are not played"));
+        }
+        if let Some(c) = &self.connection {
+            let kind = c.kind.name();
+            for ecu in &c.setup.ecus {
+                for bus in played.iter().filter(|b| !shared(b)) {
+                    if self.network.sent_by(ecu).any(|f| *f.bus == ***bus) {
+                        let text = format!("{kind}: {ecu} is not played on bus {bus}, which {kind} does not share");
+                        self.note(None, &text);
+                    }
+                }
+            }
+            not_played.extend(c.setup.ecus.iter().cloned());
+        }
+        let sinks = played.iter().map(|b| (b.to_string(), self.time.sink(b)));
+        *lock(&self.rest) = Some(RestOfBus::new(self.network.clone(), not_played, sinks));
+    }
+
     fn set_ended(&self, ended: bool) {
         *lock(&self.ended) = ended;
         self.ended_changed.notify_all();
@@ -577,15 +610,12 @@ impl Simulation {
                     run: Mutex::new(EcuRun::default()),
                 })
                 .collect(),
-            connections: connection
-                .into_iter()
-                .map(|(kind, setup)| Connection {
-                    kind,
-                    setup,
-                    open: Mutex::new(None),
-                    refused: Mutex::new(BTreeMap::new()),
-                })
-                .collect(),
+            connection: connection.map(|(kind, setup)| Connection {
+                kind,
+                setup,
+                open: Mutex::new(None),
+                refused: Mutex::new(BTreeMap::new()),
+            }),
             network: Arc::new(network),
             time,
             rest_of_bus,
@@ -699,10 +729,10 @@ impl Simulation {
         self.inner.unsubscribe(|s| s.id == id);
     }
 
-    /// Opens each outside connection, starts (or attaches to) each ECU under
+    /// Opens the outside connection, starts (or attaches to) each ECU under
     /// test in turn, then the clock, which plays the Rest of Bus. Returns once
     /// all are started; an ECU that cannot start is failed, and the others run
-    /// on. Fails when not stopped, and when an outside connection cannot be
+    /// on. Fails when not stopped, and when the outside connection cannot be
     /// opened: a note then says why, and the Simulation is stopped again.
     pub fn start(&self) -> Result<(), SimulationError> {
         let sim = &self.inner;
@@ -720,7 +750,7 @@ impl Simulation {
             sim.set_ecu(i, EcuState::Stopped, None, None);
         }
         sim.time.reset();
-        if let Err(error) = sim.open_connections() {
+        if let Err(error) = sim.open_connection() {
             sim.note(None, &error);
             sim.set_ended(true);
             sim.set_state(SimState::Stopped);
@@ -733,48 +763,8 @@ impl Simulation {
             }
             started.extend(sim.start_ecu(i));
         }
-        let shared = |bus: &str| sim.connections.iter().any(|c| c.setup.buses.iter().any(|b| b.bus == bus));
-        let connected = |bus: &str| started.iter().any(|e| e.is_on(bus)) || shared(bus);
         if sim.rest_of_bus && !sim.stopping() {
-            // An ECU under test that could not start is played by the Rest of Bus, as any other.
-            // One played outside is not, whether a tool plays it or not.
-            let not_played: Vec<String> = sim
-                .ecus
-                .iter()
-                .filter(|e| e.state() == EcuState::Running)
-                .map(|e| e.ecu.to_string())
-                .chain(sim.connections.iter().flat_map(|c| c.setup.ecus.iter().cloned()))
-                .collect();
-            let played: Vec<&Arc<str>> = sim.buses.iter().filter(|b| connected(b)).collect();
-            for (i, e) in sim.ecus.iter().enumerate() {
-                // played only where an ECU under test runs (a note below names the other buses)
-                if e.state() != EcuState::Running && e.manifest.channels.iter().any(|c| played.iter().any(|b| ***b == *c.bus)) {
-                    lock(&e.run).frames_sent_by = Some(FramesSentBy::RestOfBus);
-                    sim.emit_ecu(i);
-                    sim.note(Some(i), &format!("not running: the Rest of Bus plays ECU {}", e.ecu));
-                }
-            }
-            for bus in &sim.buses {
-                if !connected(bus) {
-                    sim.note(None, &format!("bus {bus} has no ECU under test running: its Frames are not played"));
-                }
-            }
-            for c in &sim.connections {
-                let kind = c.kind.name();
-                for ecu in &c.setup.ecus {
-                    for bus in &played {
-                        let sends = sim.network.sent_by(ecu).any(|f| *f.bus == ***bus);
-                        if sends && !c.setup.buses.iter().any(|b| *b.bus == ***bus) {
-                            sim.note(
-                                None,
-                                &format!("{kind}: {ecu} is not played on bus {bus}, which {kind} does not share"),
-                            );
-                        }
-                    }
-                }
-            }
-            let sinks = played.iter().map(|b| (b.to_string(), sim.time.sink(b)));
-            *lock(&sim.rest) = Some(RestOfBus::new(sim.network.clone(), not_played, sinks));
+            sim.play_rest_of_bus(&started);
         }
         // before the first Step, so that its events come after it
         if !sim.stopping() {
@@ -807,7 +797,7 @@ impl Simulation {
     }
 
     /// Stops the Rest of Bus and every ECU under test, and closes the outside
-    /// connections; also aborts a start() running on another thread.
+    /// connection; also aborts a start() running on another thread.
     pub fn stop(&self) {
         let sim = &self.inner;
         sim.abort();
@@ -835,7 +825,7 @@ impl Simulation {
                 sim.emit_ecu(i);
             }
         }
-        sim.close_connections();
+        sim.close_connection();
         sim.set_ended(true);
         sim.set_state(SimState::Stopped);
     }
