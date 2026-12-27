@@ -355,11 +355,11 @@ impl SimulationSetup {
     }
 }
 
-/// One of a Simulation file's `connections`. An error starts with what follows
-/// `connections[i]` in its message.
 /// The fields every kind of connection has; the others are its settings.
 const COMMON: [&str; 3] = ["kind", "buses", "ecus"];
 
+/// One of a Simulation file's `connections`. An error starts with what follows
+/// `connections[i]` in its message.
 fn read_connection(c: &Json) -> Result<SetupConnection, String> {
     let text = |v: Option<&Json>| v.and_then(Json::as_str).filter(|s| !s.is_empty()).map(str::to_string);
     let Json::Object(c) = c else {
