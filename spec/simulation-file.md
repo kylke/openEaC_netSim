@@ -59,6 +59,6 @@ A connection shares a bus once at most, and gives each of its buses a different 
 
 A writer (the GUI, `netsim rest-of-bus --save`) writes:
 
-- the fields in the order `format`, `network` (only when the Simulation has its own network; `value` only when there is one), `ecus` (each with `manifest` and `attach`, always), `connections` (only when there are some; each with `kind`, `buses`, `ecus` when not empty, then its kind's settings), `rest_of_bus` (always);
+- the fields in the order `format`, `network` (only when the Simulation has its own network; `value` only when there is one), `ecus` (each with `manifest` and `attach`, always), `connections` (only when there are some; each with `kind`, `buses`, `ecus` when not empty, then its kind's settings in alphabetical order), `rest_of_bus` (always);
 - each path relative to the file's folder, except a path that shares only the root of the file system with that folder, which stays absolute;
 - JSON indented by 2 spaces, with a final newline. netsim writes a character beyond ASCII as `\uXXXX`.
