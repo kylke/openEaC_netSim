@@ -25,6 +25,12 @@ describe("a batch", () => {
     expect(after.notes).toEqual([]);
   });
 
+  it("a clock event moves the state's clock, and nothing else of it", () => {
+    const clock = { time_us: 1000, speed: 1, waits_for: "door" };
+    const after = apply({ ...empty, state: state(1) }, [{ seq: 2, type: "clock", clock }], new TraceStore())!;
+    expect(after.state).toEqual({ ...state(1), clock });
+  });
+
   it("console lines and notes are kept, bounded", () => {
     const trace = new TraceStore();
     const after = apply(

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // netsim's GUI API (rust/netsim/src/gui/server.rs; docs/design/gui-server.md). The token comes in the URL's
 // fragment (#token=...), which no request carries: every call sends it back.
-import type { Event, Listing, State } from "./types";
+import type { Event, Listing, Pace, State } from "./types";
 
 export function tokenFrom(hash: string): string {
   return new URLSearchParams(hash.replace(/^#/, "")).get("token") ?? "";
@@ -29,6 +29,8 @@ export const api = {
   setAttach: (index: number, attach: boolean) => call("PATCH", `/api/ecus/${index}`, { attach }),
   setNetwork: (file: string | null, value: string | null) => call("PUT", "/api/network", { file, value }),
   setRestOfBus: (enabled: boolean) => call("PUT", "/api/rest-of-bus", { enabled }),
+  setSimulationTime: (enabled: boolean) => call("PUT", "/api/simulation-time", { enabled }),
+  setPace: (pace: Pace) => call("PUT", "/api/pace", { pace }),
   open: (path: string) => call("POST", "/api/open", { path }),
   save: (path?: string) => call("POST", "/api/save", path ? { path } : {}),
   start: () => call("POST", "/api/start", {}),

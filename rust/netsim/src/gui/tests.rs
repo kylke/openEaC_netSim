@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use common::{body_star, door_star, frame_bytes, hello, needs_openeac, write_manifest, EcuSide, TempDir};
+use common::{body_star, change_json, door_star, frame_bytes, hello, needs_openeac, write_manifest, Act, EcuSide, StepEcu, TempDir};
 use netsim_core::simulation::{Event, SimulationSetup};
 use serde_json::{json, Value};
 
@@ -575,6 +575,216 @@ fn start_shows_the_trace_live_and_to_a_late_browser() {
     early.wait(|s| s.all().iter().any(|e| e["type"] == "simulation" && e["state"] == "stopped"));
 }
 
+/// A GUI with an ECU that runs in simulation time, not started yet.
+fn stepped(tmp: &TempDir, openeac: &Path, act: impl FnMut(&common::FakeStep) -> Act + Send + 'static) -> Gui {
+    let manifest = StepEcu::new(tmp.path(), "door", act).manifest(tmp.path(), "door", "Door");
+    change_json(&manifest, json!({"network": {"file": door_star(openeac)}}));
+    let gui = Gui::new();
+    gui.ok("POST", "/api/ecus", Some(json!({"manifest": path(&manifest)})));
+    let state = gui.ok("PUT", "/api/simulation-time", Some(json!({"enabled": true})));
+    assert_eq!((&state["simulation_time"], &state["problem"]), (&json!(true), &Value::Null));
+    gui
+}
+
+fn time_us(state: &Value) -> u64 {
+    state["clock"]["time_us"].as_u64().unwrap_or(0)
+}
+
+#[test]
+fn a_simulation_in_simulation_time_goes_at_real_time_until_told_otherwise() {
+    let Some(openeac) = needs_openeac() else { return };
+    let tmp = TempDir::new();
+    let gui = stepped(&tmp, &openeac, |s| {
+        let us = s.until_ns / 1000;
+        let ten_ms = us % 10_000 == 2; // it joined at 2 us of its clock
+        Act::Done(
+            ten_ms
+                .then(|| (0, 0x120, vec![2, 1, 0, 0, 0, 0, 0, 0], us as u32 - 50))
+                .into_iter()
+                .collect(),
+        )
+    });
+    let browser = gui.events(0);
+    let started = Instant::now();
+    gui.ok("POST", "/api/start", None);
+    let state = gui.wait_until(|s| time_us(s) > 500_000);
+    assert!(u128::from(time_us(&state)) <= started.elapsed().as_micros(), "{state}");
+    assert_eq!(state["pace"], "real_time");
+    assert!(state["clock"]["speed"].as_f64().unwrap() < 1.3, "{state}");
+    assert_eq!(gui.status("PUT", "/api/simulation-time", Some(json!({"enabled": false}))), 400); // it runs
+
+    let state = gui.ok("PUT", "/api/pace", Some(json!({"pace": "fastest"})));
+    let (host, from) = (Instant::now(), time_us(&state));
+    let state = gui.wait_until(|s| time_us(s) > from + 2_000_000);
+    assert!(
+        u128::from(time_us(&state) - from) > host.elapsed().as_micros(),
+        "faster than real time: {state}"
+    );
+    assert_eq!(gui.status("PUT", "/api/pace", Some(json!({"pace": "slow"}))), 400);
+
+    gui.ok("POST", "/api/stop", None);
+    let end = gui.wait_until(|s| s["running"] == false);
+    assert_eq!(end["clock"]["speed"], Value::Null);
+    browser.wait(|s| {
+        s.all()
+            .last()
+            .is_some_and(|e| e["type"] == "state" && e["state"]["running"] == false)
+    });
+    // the change of pace is not in the Trace: every Frame is there, at its time
+    let sent: Vec<u64> = browser
+        .traces()
+        .iter()
+        .filter(|e| e["entry"]["dir"] == "rx")
+        .map(|e| e["entry"]["sim_us"].as_u64().unwrap())
+        .collect();
+    assert!(sent.len() > 200);
+    for (i, us) in sent.iter().enumerate() {
+        assert_eq!(us / 10_000, i as u64, "{sent:?}");
+    }
+}
+
+#[test]
+fn an_ecu_without_a_step_cannot_run_in_simulation_time() {
+    let Some(openeac) = needs_openeac() else { return };
+    let (gui, tmp) = (Gui::new(), TempDir::new());
+    gui.ok(
+        "POST",
+        "/api/ecus",
+        Some(json!({"manifest": door_manifest(&tmp, &openeac, "none.sock")})),
+    );
+    let state = gui.ok("PUT", "/api/simulation-time", Some(json!({"enabled": true})));
+    assert!(
+        state["problem"].as_str().unwrap().contains("its ECU Manifest has no `step`"),
+        "{state}"
+    );
+    assert_eq!(state["network"]["name"], "DOOR"); // still shown
+    assert_eq!(gui.status("POST", "/api/start", None), 400);
+    let state = gui.ok("PUT", "/api/simulation-time", Some(json!({"enabled": false})));
+    assert_eq!(state["problem"], Value::Null);
+}
+
+#[test]
+fn the_browser_is_told_which_ecu_the_simulation_waits_for() {
+    let Some(openeac) = needs_openeac() else { return };
+    let tmp = TempDir::new();
+    let (go_on, breakpoint) = std::sync::mpsc::channel::<()>();
+    let gui = stepped(&tmp, &openeac, move |s| {
+        if s.until_ns == 20_002_000 {
+            let _ = breakpoint.recv();
+        }
+        Act::Done(Vec::new())
+    });
+    gui.ok("POST", "/api/start", None);
+    let state = gui.wait_until(|s| s["clock"]["waits_for"] == "door");
+    assert_eq!(time_us(&state), 19_000);
+    go_on.send(()).unwrap();
+    gui.wait_until(|s| s["clock"]["waits_for"].is_null() && time_us(s) > 20_000);
+}
+
+/// As fast as it can, the Simulation waits for a browser that reads, which so
+/// misses nothing, and goes on without one that does not.
+#[test]
+fn a_browser_that_reads_misses_nothing_and_one_that_does_not_is_left_behind() {
+    let Some(openeac) = needs_openeac() else { return };
+    let tmp = TempDir::new();
+    let gui = stepped(&tmp, &openeac, |s| {
+        let us = (s.until_ns / 1000) as u32 - 50;
+        Act::Done((0..500).map(|_| (0, 0x120, vec![2, 1, 0, 0, 0, 0, 0, 0], us)).collect())
+    });
+    gui.ok("PUT", "/api/pace", Some(json!({"pace": "fastest"})));
+    let reads = gui.events(0);
+    let mut stuck = Connection::new(gui.port);
+    stuck.send("GET", "/api/events?token=secret", &[], None);
+    reads.wait(|s| !s.events().is_empty());
+    gui.ok("POST", "/api/start", None);
+
+    let (mut at, mut since, mut stood) = (0, Instant::now(), Duration::ZERO);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    // it stands still for the one that does not read, then goes on
+    while stood < Duration::from_millis(700) || since.elapsed() > Duration::from_millis(300) {
+        assert!(Instant::now() < deadline, "stood for {stood:?} at most");
+        std::thread::sleep(Duration::from_millis(10));
+        let now = time_us(&gui.ok("GET", "/api/state", None));
+        if now != at {
+            stood = stood.max(since.elapsed());
+            (at, since) = (now, Instant::now());
+        }
+    }
+    gui.ok("POST", "/api/stop", None);
+    gui.wait_until(|s| s["running"] == false);
+    let seqs: Vec<u64> = reads.all().iter().map(|e| e["seq"].as_u64().unwrap()).collect();
+    assert!(seqs.len() > 10_000 && seqs.windows(2).all(|w| w[1] == w[0] + 1), "{}", seqs.len());
+    drop(stuck);
+}
+
+/// On a bus so busy that the Simulation is always ahead of its readers.
+#[test]
+fn a_stop_tells_the_last_step_whole() {
+    let Some(openeac) = needs_openeac() else { return };
+    let tmp = TempDir::new();
+    let gui = stepped(&tmp, &openeac, |s| {
+        let us = (s.until_ns / 1000) as u32 - 50;
+        Act::Done((0..500).map(|_| (0, 0x120, vec![2, 1, 0, 0, 0, 0, 0, 0], us)).collect())
+    });
+    gui.ok("PUT", "/api/rest-of-bus", Some(json!({"enabled": false})));
+    gui.ok("PUT", "/api/pace", Some(json!({"pace": "fastest"})));
+    let browser = gui.events(0);
+    gui.ok("POST", "/api/start", None);
+    gui.wait_until(|s| time_us(s) > 30_000);
+    gui.ok("POST", "/api/stop", None);
+    gui.wait_until(|s| s["running"] == false);
+    browser.wait(|s| {
+        s.all()
+            .last()
+            .is_some_and(|e| e["type"] == "state" && e["state"]["running"] == false)
+    });
+    let lost: Vec<Value> = browser
+        .all()
+        .into_iter()
+        .filter(|e| e["type"] == "note" && e["text"].as_str().unwrap().contains("were lost"))
+        .collect();
+    assert_eq!(lost, [Value::Null; 0]);
+    assert_eq!(browser.traces().len() % 500, 0);
+}
+
+/// Of two threads that change the state, the later change is the later event.
+#[test]
+fn the_last_state_event_is_the_state() {
+    let workspace = Workspace::new(SimulationSetup::new(Vec::new()), None, Duration::from_secs(5), Vec::new());
+    for _ in 0..1000 {
+        let listener = workspace.subscribe();
+        std::thread::scope(|scope| {
+            for pace in ["fastest", "real_time"].repeat(4) {
+                let workspace = &workspace;
+                scope.spawn(move || workspace.set_pace(pace).unwrap());
+            }
+        });
+        let events = listener.take();
+        let last: Value = serde_json::from_str(&events.last().unwrap().json).unwrap();
+        let now: Value = serde_json::from_str(&workspace.state()).unwrap();
+        assert_eq!(last["state"]["pace"], now["pace"]);
+        workspace.unsubscribe(&listener);
+    }
+}
+
+/// What starts it in simulation time is the command of its `step`.
+#[test]
+fn the_command_shown_is_the_one_that_would_start_the_ecu() {
+    let Some(openeac) = needs_openeac() else { return };
+    let tmp = TempDir::new();
+    let gui = stepped(&tmp, &openeac, |_| Act::Done(Vec::new()));
+    let command = |state: &Value| state["setup"]["ecus"][0]["command"].clone();
+    let manifest = gui.ok("GET", "/api/state", None)["setup"]["ecus"][0]["manifest"].clone();
+    let manifest = Path::new(manifest.as_str().unwrap());
+    let mut step: Value = serde_json::from_str::<Value>(&std::fs::read_to_string(manifest).unwrap()).unwrap()["step"].clone();
+    step["command"] = json!(["stepped"]);
+    change_json(manifest, json!({"command": ["plain"], "step": step}));
+    let state = gui.ok("GET", "/api/state", None);
+    assert_eq!(command(&state), json!(["stepped"]), "{state}");
+    let state = gui.ok("PUT", "/api/simulation-time", Some(json!({"enabled": false})));
+    assert_eq!(command(&state), json!(["plain"]));
+}
+
 #[test]
 fn a_reconnecting_browser_gets_only_what_it_missed() {
     let Some(openeac) = needs_openeac() else { return };
@@ -843,7 +1053,7 @@ fn a_reconnecting_browser_gets_the_console_lines_it_missed() {
         workspace.forward(&Event::Console {
             application: "door".into(),
             line: format!("line {i}"),
-        })
+        });
     };
     let consoles = |seq: u64| -> Vec<Value> {
         workspace

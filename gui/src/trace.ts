@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // The Trace as the browser holds it: a bounded store that React reads through
 // useSyncExternalStore, filters, and the text of its cells. No React here.
-import type { Entry } from "./types";
+import type { Clock, Entry } from "./types";
 
 export const MAX_ENTRIES = 100_000; // as many as the server keeps
 
@@ -115,11 +115,20 @@ export function formatG(value: number, precision: number): string {
   return sign + whole + (fraction ? "." + fraction : "");
 }
 
-/** ECU time for rx (the one to judge its periods in), host time for tx, ext and
- * for an rx Frame without ECU time: labelled as such. */
-export function timeText(e: Entry): { clock: "ecu" | "host"; text: string } {
-  const ecu = e.dir === "rx" && e.time_us !== null;
-  return { clock: ecu ? "ecu" : "host", text: ((ecu ? e.time_us! : e.host_us) / 1e6).toFixed(6) };
+/** In simulation time, that time, for every Frame. Otherwise ECU time for rx
+ * (the one to judge its periods in), host time for tx, ext and for an rx Frame
+ * without ECU time. Labelled as such. */
+export function timeText(e: Entry): { clock: "simulation" | "ecu" | "host"; text: string } {
+  const text = (us: number) => (us / 1e6).toFixed(6);
+  if (e.sim_us !== undefined) return { clock: "simulation", text: text(e.sim_us) };
+  if (e.dir === "rx" && e.time_us !== null) return { clock: "ecu", text: text(e.time_us) };
+  return { clock: "host", text: text(e.host_us ?? 0) };
+}
+
+/** Where the clock is, and how fast it goes: "12.3 s, 0.98 × real time". */
+export function clockText(clock: Clock): string {
+  const at = `${(clock.time_us / 1e6).toFixed(1)} s`;
+  return clock.speed === null ? at : `${at}, ${clock.speed.toFixed(clock.speed < 10 ? 2 : 0)} × real time`;
 }
 
 /** The Trace shown, as netsim's --format jsonl writes it. */

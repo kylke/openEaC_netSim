@@ -12,13 +12,13 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use netsim_core::connection::{ConnectionKind, SetupConnection};
 use netsim_core::manifest;
 use netsim_core::network::{Conversion, Network};
 use netsim_core::paths::{abspath, strerror};
-use netsim_core::simulation::{Event, SetupEcu, Simulation, SimulationSetup};
+use netsim_core::simulation::{Event, Pace, SetupEcu, Simulation, SimulationSetup, SimulationTime};
 use serde_json::{json, Value};
 
 /// Trace entries kept for browsers that open or reload.
@@ -28,6 +28,16 @@ pub const NOTES: usize = 500;
 pub const CONSOLE_LINES: usize = 500;
 /// Events the Simulation may hold for the Workspace before it loses some.
 const SIMULATION_BUFFER: usize = 1 << 18;
+/// In simulation time the Simulation waits when they are as many: none is lost.
+const STEPPED_BUFFER: usize = 1 << 12;
+/// In simulation time, events waiting for a browser before the Simulation waits for it.
+pub const BROWSER_ROOM: usize = 2_000;
+/// A browser that took nothing for this long is no longer waited for.
+const BROWSER_PATIENCE: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 5 });
+/// How often browsers are told where the clock is.
+const CLOCK_PERIOD: Duration = Duration::from_millis(200);
+/// What the speed shown is measured over.
+const SPEED_OVER: Duration = Duration::from_secs(1);
 
 /// The Workspace refused an edit; answered as 400.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -85,9 +95,22 @@ impl WsEvent {
 pub struct Listener {
     queue: Mutex<VecDeque<Arc<WsEvent>>>,
     changed: Condvar,
+    /// When its browser last took something.
+    progress: Mutex<Option<Instant>>,
+    left_behind: AtomicBool,
 }
 
 impl Listener {
+    /// Its browser took something.
+    pub fn progressed(&self) {
+        *lock(&self.progress) = Some(Instant::now());
+    }
+
+    /// The Workspace gives it no more events: its browser must connect again.
+    pub fn left_behind(&self) -> bool {
+        self.left_behind.load(Ordering::SeqCst)
+    }
+
     /// Waits for the first event, at most `timeout`; `None` when none came.
     pub fn wait(&self, timeout: Duration) -> Option<()> {
         let queue = self.queue.lock().unwrap_or_else(|e| e.into_inner());
@@ -127,8 +150,16 @@ struct State {
     setup: SimulationSetup,
     /// The Simulation file it was opened from or saved to.
     file: Option<PathBuf>,
-    /// The network the setup makes (not started), or why it makes none.
-    preview: Result<Arc<Network>, String>,
+    /// Whether the next Simulation runs in simulation time, and how fast. Not
+    /// in the Simulation file (adr/0007).
+    simulation_time: bool,
+    pace: Pace,
+    /// The network the setup makes (not started).
+    preview: Option<Arc<Network>>,
+    /// Why the setup makes no Simulation.
+    problem: Option<String>,
+    /// Where the clock of the Simulation in simulation time is, as JSON.
+    clock: Option<Value>,
     simulation: Option<Arc<Simulation>>,
     /// From start() until its Simulation has stopped.
     active: bool,
@@ -148,8 +179,43 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn preview(setup: &SimulationSetup) -> Result<Arc<Network>, String> {
-    setup.check().map(|c| Arc::new(c.network)).map_err(|e| e.to_string())
+impl State {
+    /// After a change of the setup or of the kind of time: what it makes now.
+    fn changed(&mut self) {
+        let checked = self.setup.check();
+        self.problem = match &checked {
+            Err(e) => Some(e.to_string()),
+            Ok(c) if self.simulation_time => c.check_simulation_time().err().map(|e| e.to_string()),
+            Ok(_) => None,
+        };
+        self.preview = checked.ok().map(|c| Arc::new(c.network));
+        self.simulation = None;
+        self.clock = None;
+    }
+}
+
+/// How fast simulation time passes, from where the clock was lately.
+#[derive(Default)]
+struct Speed(VecDeque<(Instant, Duration)>);
+
+impl Speed {
+    /// The clock is at `time` now: how many times real time it went lately.
+    fn at(&mut self, now: Instant, time: Duration) -> Option<f64> {
+        self.0.push_back((now, time));
+        while self.0.len() > 2 && now - self.0[1].0 >= SPEED_OVER {
+            self.0.pop_front();
+        }
+        let (since, from) = self.0[0];
+        let host = (now - since).as_secs_f64();
+        (host > 0.0).then(|| (time - from).as_secs_f64() / host)
+    }
+}
+
+fn pace_name(pace: Pace) -> &'static str {
+    match pace {
+        Pace::RealTime => "real_time",
+        Pace::Fastest => "fastest",
+    }
 }
 
 impl Workspace {
@@ -159,15 +225,21 @@ impl Workspace {
         connect_timeout: Duration,
         kinds: Vec<Arc<dyn ConnectionKind>>,
     ) -> Arc<Workspace> {
+        let mut state = State {
+            setup,
+            file: file.map(abspath),
+            simulation_time: false,
+            pace: Pace::RealTime,
+            preview: None,
+            problem: None,
+            clock: None,
+            simulation: None,
+            active: false,
+            runner: None,
+        };
+        state.changed();
         Arc::new(Workspace {
-            state: Mutex::new(State {
-                preview: preview(&setup),
-                setup,
-                file: file.map(abspath),
-                simulation: None,
-                active: false,
-                runner: None,
-            }),
+            state: Mutex::new(state),
             log: Mutex::new(Log::default()),
             connect_timeout,
             kinds,
@@ -188,8 +260,8 @@ impl Workspace {
     }
 
     /// Numbers an event (`object`: its JSON without `seq`), keeps it, and
-    /// gives it to every listener.
-    pub(super) fn emit(&self, kind: Kind, application: Option<String>, object: &str) {
+    /// gives it to every listener. True when one has `BROWSER_ROOM` waiting.
+    pub(super) fn emit(&self, kind: Kind, application: Option<String>, object: &str) -> bool {
         let mut log = lock(&self.log);
         log.seq += 1;
         let event = Arc::new(WsEvent::new(log.seq, kind, application, object));
@@ -222,9 +294,39 @@ impl Workspace {
             Kind::Reset => log.reset_seq = log.seq,
             Kind::Other => {}
         }
+        let mut full = false;
         for listener in &log.listeners {
-            lock(&listener.queue).push_back(event.clone());
+            let mut queue = lock(&listener.queue);
+            queue.push_back(event.clone());
+            full |= queue.len() >= BROWSER_ROOM;
             listener.changed.notify_one();
+        }
+        full
+    }
+
+    /// Waits until no browser is behind: in simulation time, the Simulation
+    /// then goes no faster than they can show it. One that takes nothing any
+    /// more is left behind; it catches up when it connects again.
+    fn wait_for_browsers(&self) {
+        let since = Instant::now();
+        while !self.stop_requested.load(Ordering::SeqCst) {
+            let behind: Vec<Arc<Listener>> = lock(&self.log)
+                .listeners
+                .iter()
+                .filter(|l| l.len() >= BROWSER_ROOM)
+                .cloned()
+                .collect();
+            if behind.is_empty() {
+                return;
+            }
+            for listener in behind {
+                let took = lock(&listener.progress).unwrap_or(since).max(since);
+                if took.elapsed() >= BROWSER_PATIENCE {
+                    listener.left_behind.store(true, Ordering::SeqCst);
+                    self.unsubscribe(&listener);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(5));
         }
     }
 
@@ -232,24 +334,27 @@ impl Workspace {
         self.emit(Kind::Reset, None, "{\"type\": \"reset\"}");
     }
 
-    fn emit_state(&self) {
-        let state = self.state();
-        self.emit(Kind::Other, None, &format!("{{\"type\": \"state\", \"state\": {state}}}"));
+    fn emit_state(&self) -> bool {
+        // Numbered under the lock: of two threads, the later state is the later event.
+        let state = lock(&self.state);
+        let json = self.state_json(&state);
+        self.emit(Kind::Other, None, &format!("{{\"type\": \"state\", \"state\": {json}}}"))
     }
 
     /// A Simulation's event, numbered; a `state` follows each change of state.
-    pub(super) fn forward(&self, event: &Event) {
+    /// True when a browser is behind.
+    pub(super) fn forward(&self, event: &Event) -> bool {
         match event {
             Event::Trace(_) => self.emit(Kind::Trace, None, &event.to_json()),
             Event::Note { .. } => self.emit(Kind::Note, None, &event.to_json()),
             Event::Console { application, .. } => self.emit(Kind::Console, Some(application.clone()), &event.to_json()),
             Event::Lagged(count) => {
                 let text = format!("the GUI could not keep up: {count} events of the Simulation were lost");
-                self.emit(Kind::Note, None, &Event::Note { application: None, text }.to_json());
+                self.emit(Kind::Note, None, &Event::Note { application: None, text }.to_json())
             }
             Event::Simulation(_) | Event::Ecu(_) => {
                 self.emit(Kind::Other, None, &event.to_json());
-                self.emit_state();
+                self.emit_state()
             }
         }
     }
@@ -304,7 +409,10 @@ impl Workspace {
 
     /// The state the browser shows, as JSON.
     pub fn state(&self) -> String {
-        let state = lock(&self.state);
+        self.state_json(&lock(&self.state))
+    }
+
+    fn state_json(&self, state: &State) -> String {
         let ecus: Vec<Value> = state
             .setup
             .ecus
@@ -317,7 +425,12 @@ impl Workspace {
                         item["application"] = m.application.into();
                         item["ecu"] = m.ecu.into();
                         item["buses"] = m.channels.iter().map(|c| c.bus.clone()).collect::<Vec<_>>().into();
-                        item["command"] = m.command.map_or(Value::Null, Into::into);
+                        // the one that would start it: without, it is attached to
+                        let command = match m.step {
+                            Some(step) if state.simulation_time => step.command,
+                            _ => m.command,
+                        };
+                        item["command"] = command.map_or(Value::Null, Into::into);
                         item["problem"] = Value::Null;
                     }
                     Err(error) => item["problem"] = error.to_string().into(),
@@ -327,8 +440,8 @@ impl Workspace {
             .collect();
         let network = match (&state.simulation, &state.preview) {
             (Some(s), _) => Some(network_json(s.network())),
-            (None, Ok(n)) => Some(network_json(n)),
-            (None, Err(_)) => None,
+            (None, Some(n)) => Some(network_json(n)),
+            (None, None) => None,
         };
         let setup = &state.setup;
         let path = |p: &Option<PathBuf>| p.as_ref().map(|p| p.to_string_lossy().into_owned());
@@ -340,7 +453,10 @@ impl Workspace {
                 "ecus": ecus,
                 "connections": setup.connections.iter().map(connection_json).collect::<Vec<_>>(),
             },
-            "problem": state.preview.as_ref().err(),
+            "simulation_time": state.simulation_time,
+            "pace": pace_name(state.pace),
+            "clock": state.clock,
+            "problem": state.problem,
             "network": network,
             // the Simulation's info, as the core writes it
             "simulation": state.simulation.as_ref().map(|s| serde_json::from_str::<Value>(&s.info().to_json()).expect("JSON")),
@@ -359,9 +475,8 @@ impl Workspace {
                 return err("stop the Simulation first");
             }
             let setup = change(&state.setup)?;
-            state.preview = preview(&setup);
             state.setup = setup;
-            state.simulation = None;
+            state.changed();
         }
         self.emit_state();
         Ok(())
@@ -430,6 +545,37 @@ impl Workspace {
         })
     }
 
+    /// Whether the next Simulation runs in simulation time.
+    pub fn set_simulation_time(&self, enabled: bool) -> Result<(), WorkspaceError> {
+        {
+            let mut state = lock(&self.state);
+            if state.active {
+                return err("stop the Simulation first");
+            }
+            state.simulation_time = enabled;
+            state.changed();
+        }
+        self.emit_state();
+        Ok(())
+    }
+
+    /// How fast simulation time passes, at any moment: "real_time" or "fastest".
+    pub fn set_pace(&self, pace: &str) -> Result<(), WorkspaceError> {
+        let pace = [Pace::RealTime, Pace::Fastest]
+            .into_iter()
+            .find(|p| pace_name(*p) == pace)
+            .ok_or_else(|| WorkspaceError("pace must be real_time or fastest".into()))?;
+        {
+            let mut state = lock(&self.state);
+            state.pace = pace;
+            if let Some(simulation) = &state.simulation {
+                simulation.set_pace(pace);
+            }
+        }
+        self.emit_state();
+        Ok(())
+    }
+
     pub fn open(&self, path: &str) -> Result<(), WorkspaceError> {
         let setup = SimulationSetup::load(Path::new(path)).map_err(|e| WorkspaceError(e.to_string()))?;
         self.edit(|_| Ok(setup))?;
@@ -465,21 +611,26 @@ impl Workspace {
         if state.active {
             return err("the Simulation is already running");
         }
-        if let Err(problem) = &state.preview {
+        if let Some(problem) = &state.problem {
             return err(problem.clone());
         }
-        let simulation = Arc::new(
-            state
-                .setup
-                .create_with(self.connect_timeout, &self.kinds)
-                .map_err(|e| WorkspaceError(e.to_string()))?,
-        );
+        let stepped = state.simulation_time;
+        let time = SimulationTime {
+            pace: state.pace,
+            ..SimulationTime::default()
+        };
+        let made = match stepped {
+            true => state.setup.create_in_simulation_time(self.connect_timeout, time),
+            false => state.setup.create_with(self.connect_timeout, &self.kinds),
+        };
+        let simulation = Arc::new(made.map_err(|e| WorkspaceError(e.to_string()))?);
         // The previous run's thread is past its Simulation (active is false),
         // maybe still saying so: not joined here, where it would wait for this lock.
         drop(state.runner.take());
         state.active = true;
         self.stop_requested.store(false, Ordering::SeqCst);
         state.simulation = Some(simulation.clone());
+        state.clock = None;
         {
             let mut log = lock(&self.log);
             log.history.clear();
@@ -487,7 +638,7 @@ impl Workspace {
             log.consoles.clear();
             log.console_dropped.clear();
         }
-        let subscription = simulation.subscribe(SIMULATION_BUFFER);
+        let subscription = simulation.subscribe(if stepped { STEPPED_BUFFER } else { SIMULATION_BUFFER });
         self.emit_reset(); // browsers drop the Trace they hold
         let forwarder = {
             let ws = self.clone();
@@ -495,7 +646,9 @@ impl Workspace {
                 .name("gui-events".into())
                 .spawn(move || {
                     for event in subscription.events {
-                        ws.forward(&event);
+                        if ws.forward(&event) && stepped {
+                            ws.wait_for_browsers();
+                        }
                     }
                 })
                 .expect("a thread")
@@ -509,17 +662,42 @@ impl Workspace {
                     if !ws.stop_requested.load(Ordering::SeqCst) {
                         let _ = simulation.start();
                     }
-                    while !ws.stop_requested.load(Ordering::SeqCst) && !simulation.wait(Duration::from_millis(50)) {}
+                    let (mut speed, mut told) = (Speed::default(), None::<Instant>);
+                    while !ws.stop_requested.load(Ordering::SeqCst) && !simulation.wait(Duration::from_millis(50)) {
+                        if told.is_none_or(|t| t.elapsed() >= CLOCK_PERIOD) {
+                            told = Some(Instant::now());
+                            ws.tell_clock(&simulation, Some(&mut speed));
+                        }
+                    }
                     simulation.stop();
                     // Its last events reach the browsers before the state that says it stopped.
                     simulation.unsubscribe(id);
                     let _ = forwarder.join();
+                    ws.tell_clock(&simulation, None);
                     lock(&ws.state).active = false;
                     ws.emit_state();
                 })
                 .expect("a thread"),
         );
         Ok(())
+    }
+
+    /// Tells the browsers where the clock of a Simulation in simulation time is,
+    /// when that changed; its speed only while it runs.
+    fn tell_clock(&self, simulation: &Simulation, speed: Option<&mut Speed>) {
+        let Some(time) = simulation.simulation_time() else { return };
+        let speed = speed.and_then(|s| s.at(Instant::now(), time));
+        let clock = json!({
+            "time_us": time.as_micros() as u64,
+            "speed": speed.map(|s| (s * 100.0).round() / 100.0),
+            "waits_for": simulation.waits_for(),
+        });
+        let mut state = lock(&self.state); // until it is numbered, as in emit_state
+        if state.clock.as_ref() == Some(&clock) {
+            return;
+        }
+        state.clock = Some(clock.clone());
+        self.emit(Kind::Other, None, &json!({"type": "clock", "clock": clock}).to_string());
     }
 
     /// Stops the Simulation, also one still starting; returns at once.
@@ -575,6 +753,25 @@ fn network_json(network: &Network) -> Value {
         "ecus": network.ecus().iter().map(|e| &e.name).collect::<Vec<_>>(),
         "frames": frames.iter().map(|f| json!({"bus": f.bus, "id": f.id, "name": f.name, "sender": f.sender, "length": f.length})).collect::<Vec<_>>(),
     })
+}
+
+#[cfg(test)]
+mod speed_tests {
+    use super::*;
+
+    #[test]
+    fn the_speed_is_that_of_the_last_second() {
+        let (start, ms) = (Instant::now(), Duration::from_millis);
+        let mut speed = Speed::default();
+        assert_eq!(speed.at(start, ms(0)), None);
+        for i in 1..=10 {
+            assert_eq!(speed.at(start + ms(200 * i), ms(400 * i)), Some(2.0)); // twice real time
+        }
+        for i in 11..=15 {
+            speed.at(start + ms(200 * i), ms(4000)); // at a breakpoint
+        }
+        assert_eq!(speed.at(start + ms(3200), ms(4000)), Some(0.0));
+    }
 }
 
 /// docs/design/gui-server.md, What it holds: the history keeps the last

@@ -435,3 +435,8 @@ h2 {
     display: none;
   }
 }
+.clock {
+  font-family: var(--mono);
+  font-size: 13px;
+  white-space: nowrap;
+}

@@ -36,6 +36,7 @@ Only this machine can use the GUI, and only someone who has the token: it lets i
 
 - The network played (its value name and Contributors), or "no network".
 - The Simulation's state: `stopped`, `starting`, `running` or `stopping`. A red `disconnected` badge shows while the page has lost netsim; it reconnects by itself.
+- In [simulation time](#simulation-time): the time reached and the speed, the ECU the Simulation waits for, and the pace.
 - The Simulation file it was opened from or saved to, or "unsaved Simulation".
 - **Open…**: open a Simulation file (`*.sim.json`). Disabled while a Simulation runs.
 - **Save**: save to that file. Without one, it asks where, as **Save as…** does. Both are disabled while there is neither an ECU under test nor an outside connection.
@@ -53,19 +54,32 @@ Nothing here can change while a Simulation runs.
   |---|---|
   | `stopped` | Not running (no Simulation, or the Simulation stopped it). |
   | `starting` | Being started, or attached to. |
-  | `running` | Its Bus Channels are connected. |
-  | `closed` | It closed a Bus Channel. |
+  | `running` | Its Bus Channels are connected (in simulation time, its step pipes). |
+  | `closed` | It closed a Bus Channel, or its step pipes. |
   | `exited` | Its command ended. |
-  | `failed` | It could not start, or broke the Bus Channel protocol. |
+  | `failed` | It could not start, or broke the protocol of its Bus Channels or step pipes. |
 
   When it ended or failed, the reason is shown under it. While the Simulation runs, it also says "its Frames: played by the Rest of Bus" for one that could not start and that the Rest of Bus plays, or "its Frames are no longer sent" for one that ended mid-run. When Frames to it were dropped because it did not read them (paused in a debugger, or a host too slow), it says how many per bus ("Body: 1234 Frames dropped"): the Trace lists them, but it never received them. A manifest that no longer loads shows its problem.
-- **attach**: connect to the ECU already running instead of starting it. It is ticked, and cannot be changed, for a manifest without a command.
+- **attach**: connect to the ECU already running instead of starting it. It is ticked, and cannot be changed, for a manifest without a command (in simulation time, a `step` without one).
 - **remove**: take it out of the Simulation.
 - **Add ECU under test…**: pick its ECU Manifest (`*.ecu.json`). The same manifest cannot be added twice.
 - **Network**: the network played, by default the one the manifests name ("from the ECU Manifests"). **Change…** picks a network file (`*.star`) and, when it defines several, the value to play. **use the manifests'** goes back to the default.
 - **Outside connections**: shown when the Simulation file has some: the buses each shares, and the ECUs played outside ([Sharing buses through SIL Kit](sil-kit.md)). They cannot be edited here; saving keeps them.
 - **play the Rest of Bus**: when unticked, netsim only traces the ECUs under test.
+- **run in simulation time**: see [below](#simulation-time).
 - Below, in red: why this cannot make a Simulation yet (no network, two manifests naming different networks, an ECU not in the network…).
+
+### Simulation time
+
+Tick **run in simulation time** before **Start**: every run of the same Simulation then gives the same Trace, however busy the computer is ([Simulation time](cli.md#simulation-time)). Each ECU Manifest needs a `step`; the red text names one that has none. The choice is not saved in the Simulation file.
+
+The top bar then shows:
+
+- **the time reached and the speed**: `12.3 s, 0.60 × real time` means that one second of the Simulation takes the computer 1.7 s;
+- **the pace**: **at most real time** (the default), or **as fast as possible**. You can change it while the Simulation runs; it never changes the Trace;
+- **waits for door**, when an ECU has not finished its Step for more than 1 s: at a breakpoint, say. The whole Simulation stands still until it goes on.
+
+At either pace, the Simulation waits for the pages that show it, so that none misses a Frame: a page that shows a very busy bus slows it down. A page that has stopped reading is no longer waited for after 5 s; it catches up when it is back.
 
 ### Picking files
 
@@ -81,7 +95,7 @@ A table with one row per Frame, newest at the bottom. It only draws the rows on 
 
 | Column | Content |
 |---|---|
-| time (s) | For `rx`, the ECU time of the Frame; for `tx` and `ext`, the host time since the Simulation started. In seconds, to the microsecond. Hover over it to see which clock it is. |
+| time (s) | In simulation time: that time, for every Frame. Otherwise, for `rx`, the ECU time of the Frame; for `tx` and `ext`, the host time since the Simulation started. In seconds, to the microsecond. Hover over it to see which clock it is. |
 | dir | `rx`: sent by an ECU under test. `tx`: sent by the Rest of Bus. `ext`: received from an outside connection. |
 | bus | The bus. |
 | ECU | The ECU under test that sent an `rx` Frame. |

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from "vitest";
-import { filtered, idText, jsonLines, matches, NO_FILTER, numberText, signalsText, timeText, TraceStore } from "./trace";
+import { clockText, filtered, idText, jsonLines, matches, NO_FILTER, numberText, signalsText, timeText, TraceStore } from "./trace";
 import type { Entry } from "./types";
 
 function entry(fields: Partial<Entry> = {}): Entry {
@@ -86,6 +86,17 @@ describe("cells", () => {
     expect(timeText(entry({ dir: "tx", time_us: null, host_us: 50000 }))).toEqual({ clock: "host", text: "0.050000" });
     expect(timeText(entry({ dir: "ext", time_us: null, host_us: 60000 }))).toEqual({ clock: "host", text: "0.060000" });
     expect(timeText(entry({ time_us: null, host_us: 7000 }))).toEqual({ clock: "host", text: "0.007000" }); // never called ECU time
+  });
+
+  it("simulation time for every Frame of a Simulation that runs in it", () => {
+    expect(timeText(entry({ sim_us: 9700, host_us: undefined }))).toEqual({ clock: "simulation", text: "0.009700" });
+    expect(timeText(entry({ dir: "tx", time_us: null, sim_us: 0, host_us: undefined }))).toEqual({ clock: "simulation", text: "0.000000" });
+  });
+
+  it("where the clock is, and its speed", () => {
+    expect(clockText({ time_us: 12_345_000, speed: 0.6, waits_for: null })).toBe("12.3 s, 0.60 × real time");
+    expect(clockText({ time_us: 0, speed: 123.4, waits_for: null })).toBe("0.0 s, 123 × real time");
+    expect(clockText({ time_us: 5_000_000, speed: null, waits_for: null })).toBe("5.0 s");
   });
 
   it("physical values without float noise, with their units", () => {

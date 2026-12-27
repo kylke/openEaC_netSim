@@ -37,6 +37,8 @@ const REST_OF_BUS_START_NS: u64 = 1_000_000;
 const SLOW_STEP: Duration = Duration::from_secs(1);
 /// At real time, the delay that is made up for; a longer one is not.
 const MAKE_UP: Duration = Duration::from_millis(100);
+/// How long after a stop a subscriber that is behind is still waited for, in all.
+pub(super) const STOP_PATIENCE: Duration = Duration::from_secs(1);
 /// How often to look for room in the channel of a subscriber that is behind.
 pub(super) const ROOM_RETRY: Duration = Duration::from_micros(500);
 
@@ -96,6 +98,8 @@ pub(super) struct TimeState {
     now_ns: AtomicU64,
     sent: Sent,
     held: bool,
+    /// The ECU it has waited for longer than `SLOW_STEP`.
+    waits_for: Mutex<Option<usize>>,
     /// A change is told through `Inner::stop_changed`, whose lock is taken first.
     hold: Mutex<Hold>,
 }
@@ -120,6 +124,7 @@ impl TimeState {
             now_ns: AtomicU64::new(0),
             sent: Sent::default(),
             held: time.held,
+            waits_for: Mutex::new(None),
             hold: Mutex::new(Hold::NoClock),
         })
     }
@@ -591,6 +596,7 @@ impl Patience<'_> {
         }
         if waited >= SLOW_STEP && !self.noted {
             self.noted = true;
+            self.waits_for(Some(self.ecu));
             let at = self.at_ns as f64 / 1e9;
             self.sim.note(
                 Some(self.ecu),
@@ -600,6 +606,12 @@ impl Patience<'_> {
         true
     }
 
+    fn waits_for(&self, ecu: Option<usize>) {
+        if let Some(time) = &self.sim.time {
+            *lock(&time.waits_for) = ecu;
+        }
+    }
+
     fn done(&self) {
         if self.noted {
             let waited = self.since.elapsed().as_secs_f64();
@@ -607,6 +619,14 @@ impl Patience<'_> {
                 Some(self.ecu),
                 &format!("finished its Step after {waited:.1} s: the Simulation goes on"),
             );
+        }
+    }
+}
+
+impl Drop for Patience<'_> {
+    fn drop(&mut self) {
+        if self.noted {
+            self.waits_for(None);
         }
     }
 }
@@ -624,6 +644,18 @@ fn exit_status(process: Option<&Ecu>) -> Option<i32> {
     }
 }
 
+/// Every ECU under test can run in simulation time.
+pub(in crate::simulation) fn check_steps(ecus: &[(EcuManifest, bool)]) -> Result<(), SimulationError> {
+    match ecus.iter().find(|(m, _)| m.step.is_none()) {
+        None => Ok(()),
+        Some((m, _)) => Err(SimulationError::Setup(format!(
+            "{}: {} cannot run in simulation time: its ECU Manifest has no `step`",
+            m.path.display(),
+            m.application
+        ))),
+    }
+}
+
 impl Simulation {
     /// As `new`, to run in simulation time (adr/0007). Fails when an ECU under
     /// test cannot be stepped, and names it.
@@ -634,13 +666,7 @@ impl Simulation {
         connect_timeout: Duration,
         time: SimulationTime,
     ) -> Result<Simulation, SimulationError> {
-        if let Some((m, _)) = ecus.iter().find(|(m, _)| m.step.is_none()) {
-            return Err(SimulationError::Setup(format!(
-                "{}: {} cannot run in simulation time: its ECU Manifest has no `step`",
-                m.path.display(),
-                m.application
-            )));
-        }
+        check_steps(&ecus)?;
         let time = TimeState::new(time)?;
         Ok(Simulation::make(
             network,
@@ -656,6 +682,13 @@ impl Simulation {
     pub fn simulation_time(&self) -> Option<Duration> {
         let time = self.inner.time.as_ref()?;
         Some(Duration::from_nanos(time.now_ns.load(Ordering::Relaxed)))
+    }
+
+    /// The ECU Application the Simulation has waited for longer than 1 s,
+    /// because it has not finished its Step (at a breakpoint, say).
+    pub fn waits_for(&self) -> Option<String> {
+        let ecu = (*lock(&self.inner.time.as_ref()?.waits_for))?;
+        Some(self.inner.ecus[ecu].application.to_string())
     }
 
     /// Runs until that simulation time, counted from the start, and stands

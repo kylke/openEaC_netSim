@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 
 mod clock;
 
+pub(super) use clock::check_steps;
 pub use clock::{Pace, SimulationTime, MAX_STEP, MIN_STEP};
 
 use super::SimulationError;
@@ -542,6 +543,8 @@ struct Inner {
     /// Held by start() and stop().
     run_lock: Mutex<()>,
     stop: Mutex<bool>,
+    /// When it was first asked to stop.
+    stopped_at: Mutex<Option<Instant>>,
     stop_changed: Condvar,
     ended: Mutex<bool>,
     ended_changed: Condvar,
@@ -580,8 +583,8 @@ impl Inner {
             }
             let mut sent = sender.try_send(event.clone());
             // Simulation time can wait for a slow subscriber: every run then
-            // gives each of them the same events.
-            while self.time.is_some() && matches!(sent, Err(TrySendError::Full(_))) && !left.load(Ordering::Relaxed) && !self.stopping() {
+            // gives each of them the same events, and the last Step is told whole.
+            while self.time.is_some() && matches!(sent, Err(TrySendError::Full(_))) && !left.load(Ordering::Relaxed) && self.may_wait() {
                 std::thread::sleep(clock::ROOM_RETRY);
                 sent = sender.try_send(event.clone());
             }
@@ -647,6 +650,11 @@ impl Inner {
 
     fn router(&self, bus: &str) -> Option<&Arc<Router>> {
         self.routers.iter().find(|r| &*r.name == bus)
+    }
+
+    /// Whether a subscriber may still be waited for: not for ever once stopped.
+    fn may_wait(&self) -> bool {
+        lock(&self.stopped_at).is_none_or(|at| at.elapsed() < clock::STOP_PATIENCE)
     }
 
     fn stopping(&self) -> bool {
@@ -1056,6 +1064,7 @@ impl Inner {
     }
 
     fn abort(&self) {
+        lock(&self.stopped_at).get_or_insert_with(Instant::now);
         *lock(&self.stop) = true;
         self.stop_changed.notify_all();
         for e in &self.ecus {
@@ -1152,6 +1161,7 @@ impl Simulation {
             next_id: AtomicU64::new(1),
             run_lock: Mutex::new(()),
             stop: Mutex::new(false),
+            stopped_at: Mutex::new(None),
             stop_changed: Condvar::new(),
             ended: Mutex::new(false),
             ended_changed: Condvar::new(),
@@ -1267,6 +1277,7 @@ impl Simulation {
             return Err(SimulationError::Setup(format!("the Simulation is {}", state.name())));
         }
         *lock(&sim.stop) = false;
+        *lock(&sim.stopped_at) = None;
         sim.set_ended(false);
         sim.set_state(SimState::Starting);
         *lock(&sim.trace_start) = Instant::now(); // host time of the Trace: from the Simulation's start
