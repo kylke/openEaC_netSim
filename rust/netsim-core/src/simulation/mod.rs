@@ -12,6 +12,7 @@ use crate::connection::{ConnectionKind, SetupConnection, SharedBus};
 use crate::manifest::{self, read_object, unknown_keys, EcuManifest, ManifestError};
 use crate::network::{self, Network, NetworkError};
 use crate::paths::{abspath, normpath, relpath, share_only_the_root};
+use crate::value::Value;
 
 mod json;
 mod run;
@@ -227,32 +228,19 @@ impl SimulationSetup {
                 relpath(p, &folder).display().to_string()
             }
         };
-        let mut out = vec![("format", Json::from(FORMAT))];
+        let mut out = vec![("format", Value::from(FORMAT))];
         if let Some(file) = &self.network_file {
-            let mut network = serde_json::Map::new();
-            network.insert("file".into(), Json::from(relative(file)));
-            if let Some(value) = &self.network_value {
-                network.insert("value".into(), Json::from(value.clone()));
-            }
-            out.push(("network", Json::Object(network)));
+            let mut network = vec![("file", Value::from(relative(file)))];
+            network.extend(self.network_value.as_deref().map(|v| ("value", v.into())));
+            out.push(("network", Value::dict(network)));
         }
-        let ecus = self
-            .ecus
-            .iter()
-            .map(|e| {
-                let mut m = serde_json::Map::new();
-                m.insert("manifest".into(), Json::from(relative(&e.manifest)));
-                m.insert("attach".into(), Json::from(e.attach));
-                Json::Object(m)
-            })
-            .collect();
-        out.push(("ecus", Json::Array(ecus)));
+        let ecu = |e: &SetupEcu| Value::dict([("manifest", relative(&e.manifest).into()), ("attach", Value::Bool(e.attach))]);
+        out.push(("ecus", Value::List(self.ecus.iter().map(ecu).collect())));
         if !self.connections.is_empty() {
-            let connections = self.connections.iter().map(connection_json).collect();
-            out.push(("connections", Json::Array(connections)));
+            out.push(("connections", Value::List(self.connections.iter().map(connection_value).collect())));
         }
-        out.push(("rest_of_bus", Json::from(self.rest_of_bus)));
-        std::fs::write(path, python_json(&out) + "\n")
+        out.push(("rest_of_bus", Value::Bool(self.rest_of_bus)));
+        std::fs::write(path, Value::dict(out).to_json(2) + "\n")
     }
 
     /// Loads the manifests and the network, checks them against each other,
@@ -367,6 +355,9 @@ impl SimulationSetup {
     }
 }
 
+/// The fields every kind of connection has; the others are its settings.
+const COMMON: [&str; 3] = ["kind", "buses", "ecus"];
+
 /// One of a Simulation file's `connections`. An error starts with what follows
 /// `connections[i]` in its message.
 fn read_connection(c: &Json) -> Result<SetupConnection, String> {
@@ -403,8 +394,7 @@ fn read_connection(c: &Json) -> Result<SetupConnection, String> {
             .ok_or(".ecus must be a list of ECU names")?,
         Some(_) => return Err(".ecus must be a list of ECU names".into()),
     };
-    let common = ["kind", "buses", "ecus"];
-    let settings = c.iter().filter(|(k, _)| !common.contains(&k.as_str()));
+    let settings = c.iter().filter(|(k, _)| !COMMON.contains(&k.as_str()));
     Ok(SetupConnection {
         kind,
         buses,
@@ -413,22 +403,23 @@ fn read_connection(c: &Json) -> Result<SetupConnection, String> {
     })
 }
 
-fn connection_json(c: &SetupConnection) -> Json {
-    let buses = c.buses.iter().map(|b| {
-        let mut m = serde_json::Map::new();
-        m.insert("bus".into(), Json::from(b.bus.clone()));
-        if let Some(name) = &b.name {
-            m.insert("name".into(), Json::from(name.clone()));
-        }
-        Json::Object(m)
-    });
-    let mut m = c.settings.clone();
-    m.insert("kind".into(), Json::from(c.kind.clone()));
-    m.insert("buses".into(), buses.collect());
+/// As a Simulation file writes it (spec/simulation-file.md, Writing).
+fn connection_value(c: &SetupConnection) -> Value {
+    let bus = |b: &SharedBus| {
+        let mut bus = vec![("bus", Value::from(b.bus.as_str()))];
+        bus.extend(b.name.as_deref().map(|n| ("name", n.into())));
+        Value::dict(bus)
+    };
+    let mut out = vec![
+        ("kind", Value::from(c.kind.as_str())),
+        ("buses", Value::List(c.buses.iter().map(bus).collect())),
+    ];
     if !c.ecus.is_empty() {
-        m.insert("ecus".into(), Json::from(c.ecus.clone()));
+        out.push(("ecus", Value::List(c.ecus.iter().map(|e| e.as_str().into()).collect())));
     }
-    Json::Object(m)
+    let settings = c.settings.iter().filter(|(k, _)| !COMMON.contains(&k.as_str()));
+    out.extend(settings.map(|(k, v)| (k.as_str(), Value::from(v))));
+    Value::dict(out)
 }
 
 /// Checks the outside connections against the network, the ECUs under test
@@ -442,14 +433,8 @@ fn check_connections(connections: &[SetupConnection], network: &Network, under_t
         }
         let mut names: Vec<&str> = Vec::new();
         for b in &c.buses {
-            if network.bus(&b.bus).is_none() {
-                let has: Vec<&str> = network.buses().iter().map(|b| b.name.as_str()).collect();
-                return fail(format!(
-                    "bus `{}` is not in network {} (it has {})",
-                    b.bus,
-                    network.name,
-                    has.join(", ")
-                ));
+            if let Err(text) = network.check_bus(&b.bus) {
+                return fail(text);
             }
             // Twice, its Frames would come back in from outside.
             if shared.contains(&b.bus.as_str()) {
@@ -463,13 +448,8 @@ fn check_connections(connections: &[SetupConnection], network: &Network, under_t
             names.push(b.outside_name());
         }
         for ecu in &c.ecus {
-            if network.ecu(ecu).is_none() {
-                let has: Vec<&str> = network.ecus().iter().map(|e| e.name.as_str()).collect();
-                return fail(format!(
-                    "ECU `{ecu}` is not in network {} (it has {})",
-                    network.name,
-                    has.join(", ")
-                ));
+            if let Err(text) = network.check_ecu(ecu) {
+                return fail(text);
             }
             if under_test.contains(&ecu.as_str()) {
                 return fail(format!("ECU `{ecu}` is under test: it cannot be played outside too"));
@@ -481,57 +461,4 @@ fn check_connections(connections: &[SetupConnection], network: &Network, under_t
         }
     }
     Ok(())
-}
-
-/// An object as Python's `json.dump(data, f, indent=2)` writes it, in this
-/// order (serde_json's map sorts its keys).
-fn python_json(items: &[(&str, Json)]) -> String {
-    fn write(value: &Json, depth: usize, out: &mut String) {
-        let pad = |d: usize| "  ".repeat(d);
-        match value {
-            Json::Array(a) if !a.is_empty() => {
-                out.push('[');
-                for (i, v) in a.iter().enumerate() {
-                    out.push_str(if i > 0 { ",\n" } else { "\n" });
-                    out.push_str(&pad(depth + 1));
-                    write(v, depth + 1, out);
-                }
-                out.push('\n');
-                out.push_str(&pad(depth));
-                out.push(']');
-            }
-            Json::Object(m) if !m.is_empty() => {
-                let keys = ordered_keys(m);
-                out.push('{');
-                for (i, k) in keys.iter().enumerate() {
-                    out.push_str(if i > 0 { ",\n" } else { "\n" });
-                    out.push_str(&pad(depth + 1));
-                    crate::pyfmt::json_str(k, out);
-                    out.push_str(": ");
-                    write(&m[*k], depth + 1, out);
-                }
-                out.push('\n');
-                out.push_str(&pad(depth));
-                out.push('}');
-            }
-            Json::String(s) => crate::pyfmt::json_str(s, out),
-            other => out.push_str(&other.to_string()),
-        }
-    }
-    /// Their order in a Simulation file (spec/simulation-file.md, Writing).
-    fn ordered_keys(m: &serde_json::Map<String, Json>) -> Vec<&str> {
-        let order = ["file", "value", "manifest", "attach", "kind", "bus", "buses", "ecus", "name"];
-        let mut keys: Vec<&str> = m.keys().map(String::as_str).collect();
-        keys.sort_by_key(|k| order.iter().position(|o| o == k).unwrap_or(order.len()));
-        keys
-    }
-    let mut out = String::from("{");
-    for (i, (k, v)) in items.iter().enumerate() {
-        out.push_str(if i > 0 { ",\n  " } else { "\n  " });
-        crate::pyfmt::json_str(k, &mut out);
-        out.push_str(": ");
-        write(v, 1, &mut out);
-    }
-    out.push_str("\n}");
-    out
 }

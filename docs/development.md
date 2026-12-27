@@ -13,7 +13,6 @@ adr/                decisions
 docs/               this documentation: user/ (how to use netsim), design/ (how it works)
 examples/           an ECU Manifest of openEaC's Door (its Host Run), seen from this clone; openeac-blackbox/, the copy of openEaC's Black-box Tests
 GLOSSARY.md         the vocabulary
-PERF_REWRITE_PLAN.md, PORTING.md   history: the move from Python to Rust
 ```
 
 [Architecture](design/architecture.md) maps the crates' modules to their parts.

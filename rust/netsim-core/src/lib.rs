@@ -30,3 +30,8 @@ pub mod step;
 mod sys;
 pub mod trace;
 pub mod value;
+
+/// The mutex's lock, whether or not a thread panicked while it held it.
+pub(crate) fn lock<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}

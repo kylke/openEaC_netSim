@@ -6,7 +6,7 @@ status: accepted; amended by 0006 (a crate for SIL Kit, and `libloading`) and by
 
 # netsim is a Rust workspace, and its core is the API
 
-ADR 0001 chose Python because the code netsim started from was Python, and it set aside Rust as "a rewrite of working, tested code before its interfaces have settled". The interfaces have settled since: the docs describe netsim precisely enough to rewrite it from them (`docs/design/`), and its formats are specified (`spec/`). Python has also become the limit. Measured (`PERF_REWRITE_PLAN.md`), netsim keeps up with one full 500 kbit/s bus at one core's worth of CPU. Past that, it falls behind without bound: with four ECUs under test on a 1 Mbit/s bus, the Rest of Bus sends 280 of its 2000 Frames per second, and the Trace runs seconds late. That is a wrong simulation, not a slow one. Each traced Frame costs about 80 µs of Python, and the GIL keeps every thread on one core.
+ADR 0001 chose Python because the code netsim started from was Python, and it set aside Rust as "a rewrite of working, tested code before its interfaces have settled". The interfaces have settled since: the docs describe netsim precisely enough to rewrite it from them (`docs/design/`), and its formats are specified (`spec/`). Python has also become the limit. Measured ([below](#measured)), netsim keeps up with one full 500 kbit/s bus at one core's worth of CPU. Past that, it falls behind without bound: with four ECUs under test on a 1 Mbit/s bus, the Rest of Bus sends 280 of its 2000 Frames per second, and the Trace runs seconds late. That is a wrong simulation, not a slow one. Each traced Frame costs about 80 µs of Python, and the GIL keeps every thread on one core.
 
 ## Decisions
 
@@ -25,10 +25,23 @@ ADR 0001 chose Python because the code netsim started from was Python, and it se
   - Adding a crate to the list is a reviewed change.
 - **The switch is made command by command, judged by a black-box parity check.** `bench/parity.py` drives the `netsim` command with fake ECU sides and compares its output with golden files recorded from the Python netsim. The Rust binary is built as `netsim-rs` until it passes every case. It then becomes `netsim`, and the Python package is deleted. (Done: the switch in step 6, the deletion in step 7. The parity check went with it; its exact-output cases live on as `rust/netsim/tests/outputs.rs`, against files first recorded from the Python netsim.)
 
+## Measured
+
+At the rewrite (8 cores; fake ECUs sending at a fixed rate, 8-byte Frames of eight Signals, 10 s each). The target: four full 1 Mbit/s buses with eight ECUs under test, under one core of CPU.
+
+| Four full 1 Mbit/s buses, 8 ECUs under test | Python | Rust | Target |
+|---|---|---|---|
+| CPU | 111% | 68–77% | < 100% |
+| Frames of the ECUs under test, per second | 9366 of 16000 | 16000 of 16000 | all |
+| Frames of the Rest of Bus, per second | 3634 of 16000 | 16000 of 16000 | all |
+| How late the Trace is (99th percentile) | 5.3 s | 3.1–3.9 ms | < 10 ms |
+| Error of the Rest of Bus's periods (99th percentile) | 446 ms | 0.34–0.44 ms | < 1 ms |
+| Capacity, a network of 200 Frames | 2,187 Frames/s | 446,000 Frames/s | |
+
 ## Considered Options
 
 - **A Rust core behind PyO3 and maturin, keeping the Python API.** This would have kept openEaC's Black-box Tests in Python. But it means two languages and two build systems for good, a GIL boundary at every event, and wheels to build per platform for openEaC's image. Event conversion and the Python GUI server would also cap the speedup. Once openEaC agreed to move its tests, nothing required the Python API any more.
-- **Fixing the Python.** Precomputed Signal layouts, batched writers and JSON encoded once would gain perhaps 2–3×, still on one core. The Q1 target (four full 1 Mbit/s buses, eight ECUs under test) is far beyond that.
+- **Fixing the Python.** Precomputed Signal layouts, batched writers and JSON encoded once would gain perhaps 2–3×, still on one core. The target (four full 1 Mbit/s buses, eight ECUs under test) is far beyond that.
 - **Async throughout (tokio in the core).** For tens of channels, threads are enough, they match the documented design, and their timing is easier to reason about.
 
 ## Consequences

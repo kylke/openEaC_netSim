@@ -5,9 +5,10 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 
 use crate::codec::encode_with;
+use crate::lock;
 use crate::network::{Frame, Network, SendMode};
 
 /// Where the Rest of Bus sends a bus's Frames.
@@ -41,10 +42,6 @@ struct Inner {
     /// looks no name up.
     slots: Vec<Vec<usize>>,
     silent: Mutex<HashSet<String>>,
-}
-
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 impl Inner {

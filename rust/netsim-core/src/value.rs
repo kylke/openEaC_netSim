@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! A network value as plain data (openEaC adr/0008): what a network file's
 //! Starlark value holds, owned, in its order. `show --format json` writes it as
-//! Python's `json.dumps(..., indent=2)` does.
+//! Python's `json.dumps(..., indent=2)` does; so are Simulation files written.
 
 use std::fmt;
 
@@ -16,12 +16,45 @@ pub enum Value {
     Bool(bool),
     Int(i128),
     Float(f64),
+    /// A number of a JSON file, as it is written there: no digit is lost.
+    JsonNumber(String),
     Str(String),
     List(Vec<Value>),
     Dict(Vec<(Value, Value)>),
 }
 
+impl From<&str> for Value {
+    fn from(s: &str) -> Value {
+        Value::Str(s.into())
+    }
+}
+
+impl From<String> for Value {
+    fn from(s: String) -> Value {
+        Value::Str(s)
+    }
+}
+
+impl From<&serde_json::Value> for Value {
+    fn from(v: &serde_json::Value) -> Value {
+        use serde_json::Value as Json;
+        match v {
+            Json::Null => Value::None,
+            Json::Bool(b) => Value::Bool(*b),
+            Json::Number(n) => Value::JsonNumber(n.to_string()),
+            Json::String(s) => Value::from(s.as_str()),
+            Json::Array(items) => Value::List(items.iter().map(Value::from).collect()),
+            Json::Object(items) => Value::dict(items.iter().map(|(k, v)| (k.as_str(), Value::from(v)))),
+        }
+    }
+}
+
 impl Value {
+    /// A dict with these keys, in this order.
+    pub(crate) fn dict<'a>(items: impl IntoIterator<Item = (&'a str, Value)>) -> Value {
+        Value::Dict(items.into_iter().map(|(k, v)| (Value::from(k), v)).collect())
+    }
+
     /// The value at `key` of a dict, if it is one and has it.
     pub fn get(&self, key: &str) -> Option<&Value> {
         match self {
@@ -90,6 +123,7 @@ impl Value {
             Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
             Value::Int(i) => out.push_str(&i.to_string()),
             Value::Float(x) => out.push_str(&json_float(*x)),
+            Value::JsonNumber(text) => out.push_str(text),
             Value::Str(s) => json_str(s, out),
             Value::List(items) if items.is_empty() => out.push_str("[]"),
             Value::List(items) => {
@@ -152,6 +186,7 @@ impl fmt::Display for Value {
             Value::Bool(b) => out.push_str(if *b { "True" } else { "False" }),
             Value::Int(i) => out.push_str(&i.to_string()),
             Value::Float(x) => out.push_str(&float_repr(*x)),
+            Value::JsonNumber(text) => out.push_str(text),
             Value::Str(s) => out.push_str(s),
             Value::List(items) => {
                 out.push('[');

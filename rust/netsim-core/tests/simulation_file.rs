@@ -268,6 +268,28 @@ fn connections_round_trip_with_their_kinds_settings() {
     assert_eq!(SimulationSetup::load(&again).unwrap(), setup);
 }
 
+/// A number is written as it was read, whatever its size, and a setting named
+/// as a field of every connection (a caller's: no file has one) is left out.
+#[test]
+fn a_settings_numbers_keep_their_digits() {
+    let tmp = TempDir::new();
+    let numbers = "[0, -0, 0.10, 1.5, 1e-5, 1e+400, 1.00000000000000000001, 99999999999999999999999999999999999999999999999999]";
+    let text = format!(
+        r#"{{"format": "netsim-simulation/1", "ecus": [], "connections": [{{"kind": "k", "buses": [{{"bus": "Body"}}], "n": {numbers}}}]}}"#
+    );
+    let mut setup = SimulationSetup::load(&tmp.write("a.sim.json", &text)).unwrap();
+    let path = tmp.join("b.sim.json");
+    setup.save(&path).unwrap();
+    let saved = std::fs::read_to_string(&path).unwrap();
+    let flat: String = saved.split_whitespace().collect();
+    assert!(flat.contains(&format!("\"n\":{}", numbers.replace(' ', ""))), "{saved}");
+    assert_eq!(SimulationSetup::load(&path).unwrap(), setup);
+
+    setup.connections[0].settings.insert("kind".into(), json!("other"));
+    setup.save(&path).unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), saved);
+}
+
 /// Without an ECU under test: `ecus` may then be empty or left out, and a
 /// writer writes it.
 #[test]

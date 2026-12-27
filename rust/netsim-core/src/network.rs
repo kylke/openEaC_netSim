@@ -317,6 +317,28 @@ impl Network {
         self.ecus.iter().find(|e| e.name == name)
     }
 
+    /// An error that says which buses there are, when it has no such bus.
+    pub(crate) fn check_bus(&self, name: &str) -> Result<(), String> {
+        self.check_has("bus", name, self.buses.iter().map(|b| b.name.as_str()))
+    }
+
+    /// An error that says which ECUs there are, when it has no such ECU.
+    pub(crate) fn check_ecu(&self, name: &str) -> Result<(), String> {
+        self.check_has("ECU", name, self.ecus.iter().map(|e| e.name.as_str()))
+    }
+
+    fn check_has<'a>(&self, what: &str, name: &str, has: impl Iterator<Item = &'a str>) -> Result<(), String> {
+        let has: Vec<&str> = has.collect();
+        if has.contains(&name) {
+            return Ok(());
+        }
+        Err(format!(
+            "{what} `{name}` is not in network {} (it has {})",
+            self.name,
+            has.join(", ")
+        ))
+    }
+
     /// Every Frame, in the network's order.
     pub fn frames(&self) -> &[Frame] {
         &self.frames
