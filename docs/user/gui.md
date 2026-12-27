@@ -4,6 +4,7 @@
 
 ```
 netsim gui [door.sim.json] [--manifest door.ecu.json ...] [--network ... [--value ...]] [--port 7420] [--no-browser]
+           [--connect-timeout S] [--silkit-library FILE]
 ```
 
 serves the GUI on `127.0.0.1` and opens it in the browser. It prints its URL, which carries a token:
@@ -24,7 +25,7 @@ Only this machine can use the GUI, and only someone who has the token: it lets i
 │ ECUs under test      │ Filter: ________  [all directions ▾] ☐ problems only  1,234 Frames  Pause Follow… │
 │  door   plays Door   │ time (s)   dir bus  ECU  id    Frame       Signals                               │
 │  [running]  on Body  │ 0.110006   rx  Body Door 0x120 DoorStatus  DoorOpen=closed DoorLocked=1 …        │
-│  ☐ attach  remove    │ 0.150123   tx  Body      0x200 BcmCommand  LockRequest=0 VehicleSpeed=0 km/h     │
+│  ☐ attach  remove    │ 0.151000   tx  Body      0x200 BcmCommand  LockRequest=0 VehicleSpeed=0 km/h     │
 │ Add ECU under test…  │ …                                                                                │
 │ Network              ├──────────────────────────────────────────────────────────────────────────────────┤
 │  DOOR  Change…       │ [Notes] [door console]                                                           │
@@ -57,7 +58,7 @@ Nothing here can change while a Simulation runs.
   | `running` | It has answered on its step pipes. |
   | `closed` | It closed its step pipes. |
   | `exited` | Its command ended. |
-  | `failed` | It could not start, or broke the step protocol. |
+  | `failed` | It could not start, or speaks a version of the step protocol netsim does not know. |
 
   When it ended or failed, the reason is shown under it. While the Simulation runs, it also says "its Frames: played by the Rest of Bus" for one that could not start and that the Rest of Bus plays, or "its Frames are no longer sent" for one that ended mid-run. A manifest that no longer loads shows its problem.
 - **attach**: connect to the ECU already running instead of starting it. It is ticked, and cannot be changed, for a manifest without a command.

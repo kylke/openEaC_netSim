@@ -6,15 +6,15 @@ netsim's core is a Rust library, the crate `netsim-core` (`rust/netsim-core`, [A
 
 `netsim-core` never depends on the GUI: its server lives in the `netsim` binary (`rust/netsim/src/gui/`).
 
-It was ported call for call from the Python netsim, which openEaC used before, and which this repository held until step 7 of [the plan](../../PERF_REWRITE_PLAN.md). Hence some conventions:
+Its conventions:
 
-- **Names:** snake_case functions, CamelCase types. Each kind of thing has its own module: `network`, `codec`, `frame`, `step`, `ecu`, `rest_of_bus`, `manifest`, `connection`, `simulation`, `trace`.
+- **Names:** snake_case functions, CamelCase types. Each kind of thing has its own module: `network`, `value`, `codec`, `show`, `frame`, `step`, `ecu`, `rest_of_bus`, `manifest`, `connection`, `simulation`, `trace`, `paths`.
 - **Errors:** a `Result` with one error type per module. Each error implements `std::error::Error`, and its `Display` text is the message netsim prints, word for word.
 - **Times:** timeouts are `std::time::Duration`. Blocking calls block the calling thread.
 - **Network data:** Frames and Signals are typed structs with the value's fields.
 - **Threads:** every handle is `Send + Sync`. Listeners are `Fn(..) + Send + Sync`, and are called on netsim's threads.
 - **Cleanup:** `Drop` stops what was started. Dropping a started `Ecu` or a `Simulation` stops it.
-- **Numbers and text read as the Python netsim wrote them** (`pyfmt`): floats as Python's `repr()`, JSON as `json.dumps`, rounding half to even. The Trace, `show` and messages kept their exact form.
+- **Numbers and text are in Python's forms** (`pyfmt`, not public): floats as Python's `repr()`, JSON as `json.dumps` writes it, rounding half to even. Tests check the exact text of the Trace, `show` and the messages.
 
 ## Networks
 
@@ -26,8 +26,9 @@ It was ported call for call from the Python netsim, which openEaC used before, a
 - **`network::evaluate(path) -> Result<Module, NetworkError>`** evaluates any Starlark file the same way. `Module::get(name)` gives a value as plain data, and `top_level_names()` the names the file assigns. Tests use it to run `network.star`'s own functions.
 - **`Network`** **(openEaC)**:
   - fields: `name`, `language`, `contributors`;
-  - lookups: `buses()`, `bus(name)`, `ecus()` (each `name`, `origin`, `claimed_by`), `ecu(name)`, `frames()`, `frame(name)` **(openEaC)**, `signal(name)`, `frame_of(signal)`, `frame_by_id(bus, can_id)`, `sent_by(ecu)` **(openEaC)** (in order);
+  - lookups: `buses()`, `bus(name)`, `ecus()` (each `name`, `origin`, `claimed_by`), `ecu(name)`, `frames()`, `frame(name)` **(openEaC)**, `signal(name)`, `frame_of(signal)`, `frame_by_id(bus, can_id)`, `frame_index_by_id(bus, can_id)` (its place in `frames()`), `sent_by(ecu)` **(openEaC)** (in order);
   - `value()`: the whole value as a `value::Value`, for `show --format json`. `Value` is plain data (None, booleans, integers, floats, strings, lists and dicts). Its dicts keep their order and may have integer keys, which `serde_json::Value` cannot hold. `Value::to_json(2)` writes it as `show --format json` prints it.
+- **`Network::from_value(value, name)`** makes one from a value already evaluated. `LANGUAGES` are the Network Languages netsim reads.
 - **`network::Frame`**: `name`, `bus`, `id`, `sender`, `length`, and its `pdu` (`name`, `send`, `period_ms`, `signals`), as in the network value. `send` is `Periodic`, `OnChange` or `Mixed`.
 - **`Signal`**: `name`, `start_bit`, `bits`, `byte_order`, `signed`, `init`, `conversion`, `receivers` (each an `ecu` and its `timeout_ms`), plus its bit layout, computed once when the network is loaded (`Signal::new`, which refuses a Signal that does not fit in 8 bytes). Decoding a Signal is then a shift and a mask.
 - **`show::show_text(&Network)`**, **`show_json(&Network)`**: what `netsim show` prints.
@@ -40,13 +41,14 @@ Raw values are `i128`: an unsigned 64-bit Signal goes beyond `i64`. Numbers of t
 - `codec::decode(frame, data: &[u8]) -> Vec<(&str, i128)>` **(openEaC)**: every Signal of the Frame, in the PDU's order. `decode_each(frame, data, |signal, raw|)` does the same without allocating, and `decode_signal(signal, data)` decodes one Signal.
 - `codec::physical(signal, raw) -> Physical`, where `Physical` is `Number(Number)` or `Named(&str)`.
 - `codec::raw(signal, Physical) -> Result<i128, CodecError>`. It rounds half to even; its errors name the Signal ("DoorOpen has no value named 'ajar'").
-- `codec::signal_bits(signal) -> Vec<i64>`: the bits a Signal covers, as `network.star` numbers them.
+- `codec::signal_bits(signal) -> Vec<i64>`: the bits a Signal covers, as `network.star` numbers them. `bits_of(byte_order, start_bit, bits)` does the same without a `Signal`, so also for one that does not fit in 8 bytes.
 
 ## Step protocol
 
 - **`frame::Frame`** (a `Copy` struct) is a CAN Frame: `can_id`, `data()`, `time_us` (the ECU's time, for one an ECU sent; 0 otherwise) and `extended`. `Frame::new(can_id, data, time_us, extended)` gives `None` for more than 8 bytes.
 - **`step::StepPipes`**: `open(input, output)` opens an ECU's two pipes once it holds them, and locks them; `hello()`, `write()` and `finish()` run it one Step at a time ([Simulation time](simulation-time.md)).
 - The records: `parse_step_record(record) -> Option<StepRecord>` (`None` is a record a receiver drops), `frame_record`, `push_step_frame`, `push_run` and `push_step_hello_request`; `cobs_encode(data, &mut out)`, which appends its `0x00`, and `cobs_decode(run, &mut out) -> Result<(), MalformedCobs>`; the constant `STEP_VERSION`.
+- For whoever drives `StepPipes`: `new_token()` makes the token of a hello request; `OPEN_RETRY` (5 ms) is how often to try `open()` again, and `WAIT_SLICE` (50 ms) how long a wait lasts before its caller is asked whether to go on.
 
 ## ECU
 
@@ -55,11 +57,11 @@ Raw values are `i128`: an unsigned 64-bit Signal goes beyond `i64`. Numbers of t
 | Member | |
 |---|---|
 | `console() -> Vec<String>` | Every console line so far, in order. |
-| `wait_console(pattern: &str, timeout) -> Result<String, ConsoleTimeout>` | Waits for the next console line matching the regular expression, among lines not read yet, and returns it. `ConsoleTimeout` carries the console. Each line is read once: lines before the match are read too, and lines printed before the call count. |
+| `wait_console(pattern: &str, timeout) -> Result<String, ConsoleTimeout>` | Waits for the next console line matching the regular expression, among lines not read yet, and returns it. `ConsoleTimeout` carries the console. Each line is read once: lines before the match are read too, and lines printed before the call count. A pattern that is not a regular expression gives a `ConsoleTimeout` at once. |
 | `drain_console()` | Marks every line so far as read. |
 | `pid()`, `poll()` | The command's process, and its exit status once it has exited. |
 | `terminate()` | Sends `SIGTERM`, and does not wait. |
-| `stop()` | Sends `SIGTERM`, then `SIGKILL` after 10 s. Dropping the last clone of the `Ecu` does it too. |
+| `stop()` | Sends `SIGTERM`, then `SIGKILL` after 10 s (`STOP_GRACE`). Dropping the last clone of the `Ecu` does it too. |
 
 ## Rest of Bus
 
@@ -75,15 +77,15 @@ Raw values are `i128`: an unsigned 64-bit Signal goes beyond `i64`. Numbers of t
 ## ECU Manifests
 
 - **`manifest::load(path) -> Result<EcuManifest, ManifestError>`** **(openEaC)**: reads and checks an ECU Manifest ([spec](../../spec/ecu-manifest.md)). Its errors name the file.
-- **`EcuManifest`**: `path`, `application`, `ecu`, `channels` (each `bus`, `kind`, `controller`), `command` (or `None`), `step` (`input` and `output`), `network_file`, `network_value`, and `directory()`. Every path is absolute. `check(&Network)` **(openEaC)** fails when its ECU or a bus is not in the network; `process()` gives the `ecu::Builder` that runs its command from its folder, or `None` without a command.
-- **`paths`** **(openEaC)**: `normpath`, `abspath`, `relpath` as netsim writes paths in its files and messages, and `strerror` (an OS error without Rust's "(os error N)").
+- **`EcuManifest`**: `path`, `application`, `ecu`, `channels` (each `bus`, `kind`, `controller`), `command` (or `None`), `step` (`input` and `output`), `network_file`, `network_value`, and `directory()`. Every path is absolute. `check(&Network)` **(openEaC)** fails when its ECU or a bus is not in the network; `process()` gives the `ecu::Builder` that runs its command from its folder, or `None` without a command. `FORMAT` is the format it reads, `KINDS` the kinds of bus.
+- **`paths`** **(openEaC)**: `normpath`, `abspath`, `relpath` as netsim writes paths in its files and messages, `share_only_the_root` (when a saved path stays absolute), and `strerror` (an OS error without Rust's "(os error N)").
 
 ## Simulations
 
-- **`simulation::SimulationSetup`** offers `load(path)` (a Simulation file), `new(ecus)`, `with_network(file, value)`, `save(path)`, `check()` and `create(connect_timeout) -> Result<Simulation, SimulationError>` (not started). `create_with(connect_timeout, time, kinds)` also takes a `SimulationTime` (below) and the kinds of outside connections the Simulation may use; with `create`, a setup that has a connection is an error. `check()` does what `create` does before it makes the Simulation, but for looking up each connection's kind. It loads the manifests and the network, checks them against each other, and returns a `CheckedSetup` (the network, the manifests and whether each is attached to, the connections). `SetupEcu::new(manifest, attach)` makes the path absolute.
+- **`simulation::SimulationSetup`** offers `load(path)` (a Simulation file), `new(ecus)`, `with_network(file, value)`, `save(path)`, `check()` and `create(connect_timeout) -> Result<Simulation, SimulationError>` (not started). `create_with(connect_timeout, time, kinds)` also takes a `SimulationTime` (below) and the kinds of outside connections the Simulation may use; with `create`, a setup that has a connection is an error. `check()` does what `create` does before it makes the Simulation, but for looking up each connection's kind. It loads the manifests and the network, checks them against each other, and returns a `CheckedSetup` (the network, the manifests and whether each is attached to, the connections). `CheckedSetup::check_kinds(kinds)` then checks the connections as `create_with` does. `FORMAT` is the format of its files. `SetupEcu::new(manifest, attach)` makes the path absolute.
 - **`Simulation::in_simulation_time(network, manifests, rest_of_bus, connect_timeout, time)`** **(openEaC)** makes one from what is already loaded.
-- **`Simulation`** offers `start()`, `wait(timeout)`, `stop()`, `abort()`, `info()`, `state()`, `ecus()`, `network()`, `console(application)`, `played_frames()` (the names of the Frames the Rest of Bus sends while it runs), `set(&[(signal, raw)])`, `silence(ecu)` and `resume(ecu)` (as the [Rest of Bus](#rest-of-bus)'s), and `subscribe(capacity) -> Subscription`, with `unsubscribe(id)` ([The Simulation](simulation.md)). A `Subscription` holds a bounded channel (`events`) and its `id`. The Simulation, `start()` included, waits for a subscriber whose channel is full, so none loses an event: read the events on another thread than the one that calls `run_until`, or give the channel room for them. `unsubscribe(id)` lets a waiting Simulation go on. The Simulation is stopped when dropped.
-- **Its clock** ([Simulation time](simulation-time.md)): a `SimulationTime { step, pace, duration, held }`; `SimulationTime::default()` is Steps of 1 ms, `Pace::Fastest`, without a duration. `simulation_time()` is the time reached, `set_pace(Pace)` changes the pace while it runs, and `waits_for()` names the ECU Application it has waited for longer than 1 s, or the kind of its outside connection. `clock_broke()` is true when the run ended because [the clock of that connection](simulation-time.md#with-an-outside-connection) could not go on. `run_until(t) -> bool` **(openEaC)** runs it up to t, where it [stands still](simulation-time.md#standing-still); with `held`, it stands at 0 once started.
+- **`Simulation`** offers `start()`, `wait(timeout)`, `stop()`, `abort()`, `info()`, `state()`, `ecus()`, `network()`, `rest_of_bus()` (whether it plays one), `console(application)`, `played_frames()` (the names of the Frames the Rest of Bus sends while it runs), `set(&[(signal, raw)])`, `silence(ecu)` and `resume(ecu)` (as the [Rest of Bus](#rest-of-bus)'s), and `subscribe(capacity) -> Subscription`, with `unsubscribe(id)` ([The Simulation](simulation.md)). A `Subscription` holds a bounded channel (`events`) and its `id`. The Simulation, `start()` included, waits for a subscriber whose channel is full, so none loses an event: read the events on another thread than the one that calls `run_until`, or give the channel room for them. `unsubscribe(id)` lets a waiting Simulation go on. The Simulation is stopped when dropped.
+- **Its clock** ([Simulation time](simulation-time.md)): a `SimulationTime { step, pace, duration, held }`; `SimulationTime::default()` is Steps of 1 ms, `Pace::Fastest`, without a duration. A Step is from `MIN_STEP` to `MAX_STEP`. `simulation_time()` is the time reached, `set_pace(Pace)` changes the pace while it runs, and `waits_for()` names the ECU Application it has waited for longer than 1 s, or the kind of its outside connection. `clock_broke()` is true when the run ended because [the clock of that connection](simulation-time.md#with-an-outside-connection) could not go on. `run_until(t) -> bool` **(openEaC)** runs it up to t, where it [stands still](simulation-time.md#standing-still); with `held`, it stands at 0 once started.
 - **`connection`** holds what every kind of outside connection shares ([Outside connections](simulation.md#outside-connections)): `SetupConnection` and `SharedBus` (a setup's `connections`), the trait **`ConnectionKind`** (`name()`, `check(setup)`, `open(setup, events, step) -> Result<Box<dyn OutsideConnection>, String>`), the trait **`OutsideConnection`** (`send(bus, can_id, data, extended)`, `close()`, and `next_step(go_on) -> NextStep`: the last step is finished, wait for the next), and `ConnectionEvents`, through which an open connection tells the Simulation what it received (`received(bus, &OutsideFrame)`) and `note(text)`. Buses always go by the network's name of them.
 - **`Event`** is an enum: `Simulation(SimState)`, `Ecu(EcuInfo)`, `Trace(Entry)`, `Console`, `Note` and `Lagged`. `to_json()` (or `write_json(&mut String)`) gives the event as JSON ([Events](simulation.md#events)), without `seq` (the GUI's Workspace numbers events); `Lagged` is `{"type": "lagged", "count": n}`. `EcuInfo::to_json()` and `SimulationInfo::to_json()` give the forms the GUI's API sends.
 - **`trace::Entry`**: `to_json()` (or `write_json(&mut String)`) gives its JSON line, `text()` its text line ([The Trace](trace.md)).

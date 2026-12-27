@@ -3,7 +3,7 @@
 compares them with bench/baseline.json.
 
     python3 bench/compare.py record                   # the baseline, from this machine and this netsim
-    python3 bench/compare.py check [--netsim CMD]     # fails on a regression above 10%; reports the target
+    python3 bench/compare.py check [--netsim CMD]     # fails when a scenario costs over 10% more CPU time; reports the target
     python3 bench/compare.py floor [--netsim CMD]     # fails below FLOOR Frames/s flat out (CI)
 
 check judges the CPU time of the realistic scenarios, and that no Frame is

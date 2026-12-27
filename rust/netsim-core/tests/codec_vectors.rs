@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The codec gives what the Python netsim's codec, the reference, gave on
-//! the vectors it wrote, from a fixed seed (tests/data/codec_vectors.json,
-//! kept since the Python netsim was removed in step 7): each Signal's bits, encoding, decoding
+//! The codec against test vectors that another implementation wrote (the
+//! Python netsim's codec, from a fixed seed: tests/data/codec_vectors.json,
+//! docs/development.md): each Signal's bits, encoding, decoding
 //! (also of short data), physical values (a float bit for bit, an integer as
 //! an integer), and raw values back, with the same error messages.
 

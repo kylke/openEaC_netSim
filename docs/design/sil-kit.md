@@ -17,6 +17,7 @@ SIL Kit's own log is turned off: by default it goes to stdout, where the Trace g
 3. Note "SIL Kit 5.0.9: joined silkit://localhost:8500 as netsim".
 4. For each shared bus, in order: a CAN controller (`CAN0`, `CAN1`, …) on the SIL Kit network of the bus's name outside, with a handler for the Frames others send, then started.
 5. Ask to be told of the programs that join and leave: each is a note, "Bcm joined SIL Kit", "Bcm left SIL Kit". These are all the programs of that registry, on netsim's buses or not.
+6. Start netsim's lifecycle ([below](#one-clock)).
 
 An error at any step leaves what was joined.
 

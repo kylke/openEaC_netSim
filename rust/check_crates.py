@@ -8,11 +8,12 @@
 - every crate version in Cargo.lock was published at least two weeks ago,
   but for those of EXCEPTIONS: a version that fixes a RustSec advisory or
   replaces a yanked version, before it is two weeks old;
-- the port of openEaC's Black-box Tests (examples/openeac-blackbox/), a
+- the copy of openEaC's Black-box Tests (examples/openeac-blackbox/), a
   workspace of its own, follows the same rules, and locks only crates of
   Cargo.lock at the same versions (so the age check covers them).
-  It asks crates.io for each one, one request a second, as its crawler policy
-  asks.
+
+For the ages, it asks crates.io about each crate version: one request a second,
+as its crawler policy asks.
 
     python3 rust/check_crates.py [--days 14] [--fix]
 
@@ -106,7 +107,7 @@ def registry_packages(lock):
 
 
 def direct_dependencies():
-    """Problems with the direct dependencies of the workspace's crates, and of the Black-box Tests' port."""
+    """Problems with the direct dependencies of the workspace's crates, and of the copy of the Black-box Tests."""
     with open(LOCK.parent / "Cargo.toml", "rb") as f:
         members = [LOCK.parent / m for m in tomllib.load(f)["workspace"]["members"]] + [BLACKBOX]
     problems = []

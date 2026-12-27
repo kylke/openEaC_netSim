@@ -45,7 +45,7 @@ Each ECU under test has a state:
 ```
 stopped ──► starting ──► running ──► closed    (its step pipes closed)
                 │            ├─────► exited    (its command ended)
-                │            └─────► failed    (it broke the protocol)
+                │            └─────► failed    (it spoke an unknown version, after a restart)
                 └──────────────────► failed    (it could not start, or spoke an unknown version)
 any of starting, running ──(the Simulation stops)──► stopped, reason "stopped"
 ```
@@ -126,7 +126,7 @@ The Simulation has **ended** once no ECU under test runs any more (each is stopp
 4. The outside connections are closed.
 5. The Simulation is `stopped`, and it has ended.
 
-Stopping a started ECU sends its command `SIGTERM`, then `SIGKILL` if it has not exited after 10 s. `stop()` on a stopped Simulation does nothing. `abort()` takes no lock and emits nothing, so it is safe in a signal handler; `stop()` must follow it.
+Stopping a started ECU sends its command `SIGTERM`, then `SIGKILL` if it has not exited after 10 s. `stop()` on a stopped Simulation does nothing. `abort()` alone only asks: it does not wait and emits nothing, and `stop()` must follow it. It takes locks, so a signal handler must not call it: the command line's handler sets a flag, and a thread that reads it calls `abort()`.
 
 ## Events
 
@@ -150,6 +150,8 @@ A Simulation's info: `state`, `network` (`name`, `contributors`, `buses`), `rest
 | Constant | Value | Use |
 |---|---|---|
 | connect timeout | 30 s (option) | How long an ECU may take to say its hello on its step pipes. |
+| console kept | 200 lines | What the Simulation keeps of each started ECU's console. |
+| note of a wait | 1 s | How long the Simulation waits for an ECU's Step, or for the outside tools, before a note says so. |
 | exit grace | 0.5 s | How long an ECU whose pipes closed has for its command to exit, to report `exited`. |
 | stop grace | 10 s | `SIGTERM` to `SIGKILL`. |
 | stop patience | 1 s | How long a stopped Simulation still waits for its subscribers. |

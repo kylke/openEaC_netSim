@@ -24,7 +24,7 @@ A named value that the file does not define, or that is not a network, is an err
 
 ### Checking it
 
-netsim knows **Network Language 1** and refuses any other ("network language 2 is not supported"). It checks nothing else: `network.star` has checked the whole value, and every field holds its default when unset.
+netsim knows **Network Language 1** and refuses any other ("network language 2 is not supported (known: [1])"). `network.star` has checked the whole value, and every field holds its default when unset, so netsim applies no default and checks no rule of the model. It only refuses a value it cannot use (a field that is missing or of the wrong type, a Signal that does not fit in 8 bytes), which `network.star` never makes.
 
 ## The value
 
@@ -47,7 +47,7 @@ and every object also has `origin` (the Contributor that created it), `unset` (o
 - `conversion`: `None`, `{"kind": "linear", "factor", "offset", "unit"}`, or `{"kind": "values", "values": {raw: name}}`.
 - Frame, PDU and Signal names are unique in the network; a (bus, id) pair is used by one Frame.
 
-netsim's views of it (the `Network` object, [library API](library-api.md#networks)): its name (the value's), `language`, `contributors`, `buses` (by name, in order), `ecus` (names, in order), `frames` (by name), `signals` (by name), `frame_of` (Signal name → its Frame), `frame_by_id(bus, id)`, and `sent_by(ecu)` (its Frames, in order).
+netsim's view of it is the `Network` object ([library API](library-api.md#networks)): its name (the value's), its buses, ECUs and Frames in order, and lookups: a bus, an ECU, a Frame or a Signal by name, the Frame of a Signal, a Frame by bus and id, the Frames an ECU sends.
 
 ## Signals in a Frame
 
@@ -60,7 +60,7 @@ Frame bits are numbered `byte * 8 + bit`, bit 0 being the least significant bit 
 
 Example: `DoorAngle` (start 16, 12 bits, big) has bits `16 … 23, 8, 9, 10, 11`.
 
-This rule is `network.star`'s `signal_bits()`. netsim holds a copy, the only model logic it holds. A test compares it with the original on openEaC's networks and on Signals built by `network.star` at every start bit of 8 bytes, in both byte orders.
+This rule is `network.star`'s `signal_bits()`. netsim holds a copy, the only model logic it holds. Tests compare it with the original, on openEaC's networks and on Signals of several lengths at every start bit of 8 bytes, in both byte orders.
 
 ### Encoding
 
@@ -76,9 +76,9 @@ For each Signal, read its bits from the data (a bit beyond the data reads as 0),
 - `linear`: `raw * factor + offset` (in `unit`).
 - `values`: the name of the raw value, or the raw value when it has none.
 
-And back, from a physical value to a raw one: no Conversion, or an integer given for a `values` Signal, is taken as raw; `linear` gives `round((value - offset) / factor)`; a name of `values` gives its raw value, and an unknown name is an error.
+And back, from a physical value to a raw one: no Conversion, or an integer given for a `values` Signal, is taken as raw; `linear` gives `round((value - offset) / factor)`, half to even; a name of `values` gives its raw value, and an unknown name is an error.
 
-Shown as text, a float is formatted with 10 significant digits (`%.10g`), so `0.01 * 5000` shows as `50`, not `50.00000001`.
+Shown as text, a float is formatted with 10 significant digits (`%.10g`), so `0.1 * 3` shows as `0.3`, not `0.30000000000000004`.
 
 ## `netsim show`
 

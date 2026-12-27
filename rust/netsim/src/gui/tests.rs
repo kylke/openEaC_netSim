@@ -20,7 +20,7 @@ use serde_json::{json, Value};
 use super::server::{listen, Files, Running};
 use super::workspace::{Kind, Workspace, CONSOLE_LINES};
 
-// --- An HTTP client, as http.client ----------------------------------------------
+// --- An HTTP client --------------------------------------------------------------
 
 struct Response {
     status: u16,
@@ -143,7 +143,7 @@ struct Gui {
 }
 
 impl Gui {
-    /// The server, with token "secret", on a front end of two files (the fixture `gui`).
+    /// The server, with token "secret", on a front end of two files.
     fn new() -> Gui {
         let tmp = TempDir::new();
         std::fs::create_dir_all(tmp.join("static/assets")).unwrap();
@@ -807,7 +807,7 @@ fn start_with_a_problem_says_it() {
     assert!(response.json()["error"].as_str().unwrap().contains("at least one ECU under test"));
 }
 
-// --- What the review of #8 found -------------------------------------------------
+// --- Starting, stopping and refusing at awkward moments --------------------------
 
 #[test]
 fn listeners_get_events_in_seq_order_from_several_threads() {

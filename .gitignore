@@ -1,4 +1,4 @@
-# bench/ (Python scripts importing each other), and a .venv left from the Python netsim
+# Python: bench/'s scripts import each other
 __pycache__/
 .venv/
 *.sock

@@ -91,7 +91,7 @@ fn a_simulation_file_round_trips_with_relative_paths() {
             "rest_of_bus": false,
         })
     );
-    // Written as the Python netsim writes it (json.dump, indent 2), in this order.
+    // Written as Python's json.dump(..., indent=2) writes it, in this order.
     assert_eq!(
         text,
         "{\n  \"format\": \"netsim-simulation/1\",\n  \"network\": {\n    \"file\": \"net/body.star\",\n    \"value\": \"BODY\"\n  },\n  \"ecus\": [\n    {\n      \"manifest\": \"ecus/door.ecu.json\",\n      \"attach\": true\n    }\n  ],\n  \"rest_of_bus\": false\n}\n"

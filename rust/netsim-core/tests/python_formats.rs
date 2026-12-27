@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Numbers and strings written as the Python netsim wrote them: a float with
+//! Numbers and strings in Python's forms: a float with
 //! 10 significant digits (`%.10g`, docs/design/networks.md), a string in JSON
 //! as `json.dumps` writes it (ASCII only), and as Python's `repr()` in messages.
 

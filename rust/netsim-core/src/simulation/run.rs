@@ -59,7 +59,7 @@ pub enum EcuState {
     Closed,
     /// Its command ended.
     Exited,
-    /// It could not start, or broke the protocol.
+    /// It could not start, or speaks an unknown version of the step protocol.
     Failed,
 }
 
@@ -167,7 +167,8 @@ pub struct Subscription {
 #[derive(Clone)]
 struct Subscriber {
     id: u64,
-    /// An event that does not fit is lost, and counted.
+    /// When it is full, the Simulation waits. Once stopped, it soon gives up:
+    /// an event that does not fit is then lost, and counted in `missed`.
     sender: SyncSender<Arc<Event>>,
     missed: Arc<AtomicU64>,
     /// It unsubscribed: a Simulation that waits for it goes on.
@@ -799,7 +800,8 @@ impl Simulation {
 
     /// Makes a start() in progress give up (an attach stops connecting, a
     /// starting command is sent SIGTERM), without waiting for it. Emits
-    /// nothing; `stop()` must follow.
+    /// nothing; `stop()` must follow. It takes locks: call it from a thread,
+    /// never in a signal handler.
     pub fn abort(&self) {
         self.inner.abort();
     }

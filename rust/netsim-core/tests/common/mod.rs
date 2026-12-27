@@ -109,7 +109,7 @@ pub fn write_manifest(folder: &Path, buses: &[&str], ecu: &str, network: Option<
     path
 }
 
-/// Changes fields of a JSON file (test_simulation's _rename).
+/// Changes fields of a JSON file.
 pub fn change_json(path: &Path, fields: serde_json::Value) {
     let mut data: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     for (k, v) in fields.as_object().unwrap() {

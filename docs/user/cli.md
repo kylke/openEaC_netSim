@@ -16,7 +16,7 @@ netsim gui         [SIMULATION] [--manifest FILE ...] [--network FILE [--value N
                    [--port N] [--no-browser] [--connect-timeout S] [--silkit-library FILE]
 ```
 
-`netsim --help` and `netsim COMMAND --help` print the same, briefly.
+`netsim --help` lists the commands, and `netsim COMMAND --help` a command's options.
 
 ## Options shared by several commands
 
@@ -71,7 +71,7 @@ The exact layout is in [Networks and Signals](../design/networks.md#netsim-show)
 
 Runs a Simulation: it starts (or attaches to) each ECU under test, plays every other ECU of the network around them, and prints the Trace. It stops on Ctrl-C or `SIGTERM`, or once no ECU under test runs any more (each one closed its step pipes, exited or failed). Without an ECU under test (only with `--silkit-bus`, and `--network`), it runs until stopped.
 
-- Periodic and mixed Frames of the Rest of Bus go out every period. On-change Frames go out once at start. All carry their Signals' initial values: nothing changes a Signal from the command line.
+- Periodic and mixed Frames of the Rest of Bus go out every period. On-change Frames go out once at start. All carry their Signals' initial values: the command line cannot change a Signal.
 - A Frame an ECU under test sends also goes to the other ECUs under test on its bus.
 - An ECU under test that cannot start is played by the Rest of Bus instead, on the buses where another ECU under test runs. The others run on.
 - An ECU under test that ends while others run falls silent, as on a real bus where it died: the Rest of Bus does not take it over.
@@ -102,7 +102,7 @@ Serves the GUI on `127.0.0.1` and opens it in the browser ([The GUI](gui.md)).
 | `--network FILE`, `--value NAME` | The network, replacing the one the file or manifests name. |
 | `--port N` | The port on 127.0.0.1 (default 7420; 0 picks a free one). |
 | `--no-browser` | Only print the URL. |
-| `--connect-timeout S` | As above, for the Simulations it starts. |
+| `--connect-timeout S`, `--silkit-library FILE` | As above, for the Simulations it starts. |
 
 It prints `netsim: GUI at http://127.0.0.1:<port>/#token=<token>` to stderr, and serves until Ctrl-C or `SIGTERM`, which also stop a running Simulation. A port already in use is a usage error.
 
@@ -123,7 +123,7 @@ sim    1000001 us  rx Body 0x555  ab  [unknown]
 
 Every line starts with `sim` and its simulation time. `rx` lines are Frames an ECU under test sent, `tx` lines those of the Rest of Bus, `ext` lines those from an [outside connection](../design/simulation.md#outside-connections). Physical values are shown with their unit or their value name. A problem (an unknown id, a wrong length, a Frame the network gives to another sender) is shown in brackets. `--format jsonl` prints one JSON object per Frame instead. [The Trace](../design/trace.md) defines both forms field by field.
 
-Every event is printed: the Simulation waits for whatever reads stdout.
+Every event is printed: the Simulation waits for whatever reads stdout. Once it is stopped, it waits for at most 1 s more; a note then says how many events were not printed.
 
 The first notes say which network is played (`netsim: network DOOR: oem, door-supplier`) and, for each ECU under test, how it started and which version of the step protocol it speaks.
 
@@ -134,6 +134,6 @@ The first notes say which network is played (`netsim: network DOOR: oem, door-su
 | 0 | Stopped (Ctrl-C, `SIGTERM`), or every ECU under test ended by closing its step pipes or exiting. |
 | 1 | An ECU under test could not be started, or could not be reached (the others may have run); or an outside connection could not be opened (nothing ran), or its clock could not go on. |
 | 2 | A usage error, or an ECU Manifest, Simulation file or network that is wrong or does not load (with the file and line). |
-| 3 | An ECU under test spoke a version of the step protocol netsim does not know, or broke the protocol. |
+| 3 | An ECU under test spoke a version of the step protocol netsim does not know. |
 
 When several apply, 3 wins over 1.

@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Step 2's benchmarks (PERF_REWRITE_PLAN.md): decoding and encoding an
+//! Benchmarks of the codec and the step protocol: decoding and encoding an
 //! 8-byte Frame of eight 8-bit Signals (byte orders alternating, the first
 //! signed, linear), as the load scenarios' networks have; and reading one
-//! frame record off the wire. The Python netsim takes 29.6 us to decode such a
-//! Frame, 19.5 us to encode it, and 5.8 us for COBS and the record.
+//! frame record off the wire.
 
 use std::hint::black_box;
 

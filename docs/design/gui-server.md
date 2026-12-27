@@ -13,7 +13,7 @@
 
 - A **setup** ([The Simulation](simulation.md#the-setup)): opened from a Simulation file, or made from `netsim gui`'s options. With `--manifest`, those ECUs come after the file's; `--network` replaces the network.
 - The **file** it was opened from or last saved to, or none.
-- A **preview**: the Simulation the setup makes, not started, made again after every change, to show its network. When the setup cannot make one, the **problem** says why (the error of [making a Simulation](simulation.md#making-a-simulation-from-it)).
+- A **preview**: the network of the Simulation the setup makes, read again after every change. When the setup cannot make a Simulation, the **problem** says why (the error of [making a Simulation](simulation.md#making-a-simulation-from-it)).
 - The **pace** of its next Simulation (at first at most real time). It is not in the Simulation file, and opening one keeps it.
 - The current **Simulation**, once started.
 - A **history**: the last 100,000 `trace` events, the last 500 `note` events, and, per ECU Application, its last 500 `console` events.
@@ -22,7 +22,7 @@ It reads the Simulation's events through a subscription ([Simulations](library-a
 
 ### Editing
 
-The setup can only change while no Simulation runs ("stop the Simulation first"). Each change makes the preview again and emits a `state` event.
+The setup can only change while no Simulation runs ("stop the Simulation first"). Each change makes the preview again and emits a `state` event. So does saving, which changes only the file.
 
 | Operation | Effect |
 |---|---|
@@ -77,13 +77,13 @@ Each ECU's manifest is read again for every state, so a manifest edited on disk 
 
 ### Events and their numbers
 
-The Workspace forwards every Simulation event, and adds three:
+The Workspace forwards every Simulation event (a `lagged` one as a `note`: "the GUI could not keep up: 12 events of the Simulation were lost"), and adds three:
 
-- `state` (`state`: the state above), after each edit, each `simulation` or `ecu` event, each start, each stop;
+- `state` (`state`: the state above), after each edit, each save, each change of the pace, each `simulation` or `ecu` event, and once a Simulation has stopped;
 - `clock` (`clock`: the state's), as above;
 - `reset`, when a Simulation starts: browsers drop the Trace, consoles and notes they hold.
 
-Each event gets a **sequence number** `seq`, from 1, increasing by one for each event of this `netsim gui` process. Numbering and delivering an event happen under one lock, so every listener gets events in `seq` order, whichever thread emits them. Listeners must only queue them.
+Each event gets a **sequence number** `seq`, from 1, increasing by one for each event of this `netsim gui` process. Numbering and delivering an event happen under one lock, so every listener gets events in `seq` order, whichever thread emits them. A listener is a queue: each event stream takes from its own.
 
 ### History for a late browser
 
@@ -103,9 +103,9 @@ It listens on `127.0.0.1`, port 7420 by default (0 picks a free one), and accept
 
 ### Requests and answers
 
-The body of every request is read first, before any answer, so that a connection kept alive never reads its rest as the next request. A `Content-Length` that is not a number gives 400, and one above 1 MiB 413; both close the connection. A request that is not HTTP (a `Content-Length` of `-1`, say) is answered 400 by the HTTP library before netsim sees it.
+The body of every request is read first, before any answer, so that a connection kept alive never reads its rest as the next request. A `Content-Length` that is not a number gives 400, and one above 1 MiB 413; both close the connection. A body without a `Content-Length` that goes above 1 MiB gives 400, and closes it too. A request that is not HTTP (a `Content-Length` of `-1`, say) is answered 400 by the HTTP library before netsim sees it.
 
-Every answer has `Content-Type`, `Content-Length` and `X-Content-Type-Options: nosniff`. HTTP/1.1, so connections stay open between requests.
+Every answer but the event stream has `Content-Type`, `Content-Length` and `X-Content-Type-Options: nosniff`. HTTP/1.1, so connections stay open between requests.
 
 API bodies are JSON objects, sent with `Content-Type: application/json` (otherwise 415); an empty body counts as `{}`. Not JSON, or not an object, gives 400. Errors are answered as `{"error": text}`:
 
@@ -181,6 +181,7 @@ Any other GET or HEAD serves the built front end, embedded in the binary when it
 | Trace history | 100,000 entries |
 | notes kept | 500 |
 | console lines kept | 500 per ECU Application |
+| events of the Simulation waiting for the Workspace | 4096 |
 | batch delay | 50 ms |
 | history batch | 5000 events |
 | keepalive | 15 s |

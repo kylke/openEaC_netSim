@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! ECU Manifests (`spec/ecu-manifest.md`): how to run one ECU Application and
-//! attach to it. A build writes them, or anyone can write one by hand.
+//! attach to it. They are written by hand, or by a build.
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -10,8 +10,9 @@ use serde_json::{Map, Value as Json};
 use crate::network::Network;
 use crate::paths::{abspath, normpath, strerror};
 
+/// The format netsim reads.
 pub const FORMAT: &str = "netsim-ecu/2";
-/// The format before, for ECUs whose Frames went through sockets.
+/// The format before, refused with a message that says how to move from it.
 const OLD_FORMAT: &str = "netsim-ecu/1";
 /// The kinds of bus netsim knows.
 pub const KINDS: [&str; 1] = ["can"];
@@ -23,7 +24,7 @@ const NETWORK_KEYS: [&str; 2] = ["file", "value"];
 const CHANNEL_KEYS: [&str; 3] = ["bus", "kind", "controller"];
 
 /// A manifest that cannot be read, or that does not fit its network. Its
-/// `Display` is the Python netsim's message, which starts with the manifest's path.
+/// message starts with the manifest's path.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ManifestError(pub String);
 
@@ -110,8 +111,7 @@ impl EcuManifest {
     }
 }
 
-/// A JSON file's object, read as the Python netsim reads it; `fail` makes the
-/// error of the file's format.
+/// A JSON file's object; `fail` makes the error of the file's format.
 pub(crate) fn read_object<E>(path: &Path, fail: impl Fn(String) -> E) -> Result<Map<String, Json>, E> {
     let text = std::fs::read(path).map_err(|e| fail(strerror(&e)))?;
     let data: Json = serde_json::from_slice(&text).map_err(|e| fail(format!("not JSON: {e}")))?;

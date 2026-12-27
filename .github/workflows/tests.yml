@@ -2,12 +2,12 @@
 # netsim's tests on every pull request and push to main. openEaC (public) is
 # checked out next to netsim, as in a local clone: ../openEaC. The tests that
 # need it must run (NETSIM_REQUIRE_OPENEAC). The end-to-end tests against
-# openEaC's Door ECU do nothing here: nothing builds its firmware. The gui job
-# tests and builds the GUI's front end. The rust job tests the workspace (rust/, adr/0004) on its
-# oldest Rust and on stable; on stable it embeds the built front end, checks
-# netsim's capacity against a fixed floor, and builds the port of openEaC's
-# Black-box Tests (examples/openeac-blackbox/). The crates job checks the
-# crate policy (cargo-deny, check_crates.py).
+# openEaC's Door ECU do nothing here: nothing builds the Door. The gui job
+# tests and builds the GUI's front end. The rust job tests the workspace
+# (rust/, adr/0004) on its oldest Rust and on stable; on stable it embeds the
+# built front end, checks netsim's capacity against a fixed floor, and builds
+# the copy of openEaC's Black-box Tests (examples/openeac-blackbox/). The
+# crates job checks the crate policy (cargo-deny, check_crates.py).
 name: Tests
 
 on:
@@ -120,8 +120,8 @@ jobs:
         working-directory: netsim/rust
         run: cargo bench --locked --no-run
 
-      # What openEaC copies at its switch-over (openEaC#51): it must keep
-      # building on netsim-core's API. It runs only against a built Door.
+      # openEaC takes changes from here: it must keep building on netsim-core's
+      # API. It runs only against a built Door.
       - name: The port of openEaC's Black-box Tests builds
         working-directory: netsim/examples/openeac-blackbox
         run: |
@@ -129,8 +129,8 @@ jobs:
           cargo clippy --locked --all-targets -- -D warnings
           cargo test --locked --no-run
 
-      # The plan's coarse check on shared runners: at least FLOOR Frames/s flat
-      # out (bench/compare.py), half of what a developer's machine does.
+      # A coarse check, for shared runners: at least FLOOR Frames/s flat out
+      # (bench/compare.py), about half of what a developer's machine does.
       - name: Capacity floor
         if: matrix.rust == 'stable'
         working-directory: netsim

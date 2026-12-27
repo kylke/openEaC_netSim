@@ -7,7 +7,7 @@ use crate::pyfmt::format_g;
 use crate::value::Value;
 
 /// A number as the Trace writes it: an integer as it is, a float with 10
-/// significant digits and no float noise (0.01 * 5000 is 50, not 50.00000001).
+/// significant digits and no float noise (0.1 * 3 is 0.3, not 0.30000000000000004).
 pub fn number_text(n: Number) -> String {
     match n {
         Number::Int(i) => i.to_string(),

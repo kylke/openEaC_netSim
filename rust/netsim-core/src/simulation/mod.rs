@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Simulations (`docs/design/simulation.md`): what one is made of, saved as a
-//! Simulation file (`spec/simulation-file.md`), and running it ([`run`]).
+//! Simulation file (`spec/simulation-file.md`), and running it (`run.rs`).
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -21,11 +21,11 @@ pub use run::{
     MIN_STEP,
 };
 
+/// The format of the Simulation files netsim reads and writes.
 pub const FORMAT: &str = "netsim-simulation/1";
 const KEYS: [&str; 5] = ["format", "network", "ecus", "connections", "rest_of_bus"];
 
-/// What stops a Simulation from being made. Its `Display` is the Python
-/// netsim's message.
+/// What stops a Simulation from being made.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SimulationError {
     /// A Simulation file that cannot be read, or a Simulation that cannot be made.
@@ -283,7 +283,9 @@ impl SimulationSetup {
         )
     }
 
-    /// Loads the manifests and the network and checks them against each other.
+    /// Loads the manifests and the network and checks them, and the outside
+    /// connections, against each other; [`CheckedSetup::check_kinds`] checks the
+    /// rest of these.
     pub fn check(&self) -> Result<CheckedSetup, SimulationError> {
         if self.ecus.is_empty() && self.connections.is_empty() {
             return Err(SimulationError::Setup(
@@ -516,7 +518,7 @@ fn python_json(items: &[(&str, Json)]) -> String {
             other => out.push_str(&other.to_string()),
         }
     }
-    /// The order the Python netsim inserts the keys of the objects it saves.
+    /// Their order in a Simulation file (spec/simulation-file.md, Writing).
     fn ordered_keys(m: &serde_json::Map<String, Json>) -> Vec<&str> {
         let order = ["file", "value", "manifest", "attach", "kind", "bus", "buses", "ecus", "name"];
         let mut keys: Vec<&str> = m.keys().map(String::as_str).collect();

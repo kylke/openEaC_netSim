@@ -22,8 +22,8 @@ const CONSOLE_RETRY: Duration = Duration::from_micros(200);
 /// A listener of console lines.
 pub type ConsoleListener = Arc<dyn Fn(&str) + Send + Sync>;
 
-/// No console line matched in time. Carries the console, as Python's
-/// AssertionError printed it.
+/// No console line matched in time, or the pattern is not a regular
+/// expression. Its message shows the whole console.
 #[derive(Debug, Clone)]
 pub struct ConsoleTimeout {
     pub pattern: String,
@@ -181,8 +181,7 @@ impl Ecu {
         *status
     }
 
-    /// Sends the command SIGTERM, without waiting (safe from a signal
-    /// handler's thread).
+    /// Sends the command SIGTERM, without waiting for it to end.
     pub fn terminate(&self) {
         if lock(&self.inner.status).is_none() {
             crate::sys::terminate(self.pid());
@@ -197,6 +196,7 @@ impl Ecu {
     /// Waits for the next console line matching the regular expression,
     /// among the lines not read yet: each line is read once, by a
     /// wait_console() (the lines before the match too) or by drain_console().
+    /// A pattern that is not a regular expression fails at once.
     pub fn wait_console(&self, pattern: &str, timeout: Duration) -> Result<String, ConsoleTimeout> {
         let regex = regex::Regex::new(pattern).map_err(|_| ConsoleTimeout {
             pattern: pattern.into(),

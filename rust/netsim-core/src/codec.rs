@@ -6,7 +6,7 @@
 //!
 //! A Signal of 1 to 64 bits that fits in 8 bytes is a run of consecutive bits
 //! in one 64-bit word: the data read little-endian for an Intel Signal,
-//! big-endian for a Motorola one. Each Signal's [`Layout`] (the word, a shift,
+//! big-endian for a Motorola one. Each Signal's `Layout` (the word, a shift,
 //! a mask) is computed once, when it is made, so that decoding a Signal is a
 //! shift and a mask.
 
@@ -152,7 +152,7 @@ pub enum Physical<'a> {
 }
 
 impl fmt::Display for Physical<'_> {
-    /// As Python's `repr()` shows it, as in the Python netsim's messages.
+    /// As messages quote it: Python's `repr()`.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Physical::Number(Number::Int(i)) => write!(f, "{i}"),
@@ -299,8 +299,8 @@ mod tests {
         }
     }
 
-    /// openEaC's Body network (testbed/networks/oem/body.star), by hand until
-    /// networks load (step 3): DoorStatus and BcmCommand.
+    /// openEaC's Body network (testbed/networks/oem/body.star), written by hand,
+    /// so that these tests need no openEaC: DoorStatus and BcmCommand.
     fn door_status() -> Frame {
         let values = Conversion::Values(vec![(0, "closed".into()), (1, "open".into())]);
         let celsius = Conversion::Linear {

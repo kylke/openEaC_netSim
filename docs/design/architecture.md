@@ -26,7 +26,7 @@ netsim is one process (Rust, [ADR 0004](../../adr/0004-netsim-is-a-rust-workspac
 
 ## The parts
 
-Each part is a module of `netsim-core` (`rust/netsim-core/src/`), but for silkit, a crate of its own (`rust/netsim-silkit/`), and the last three, which are the `netsim` crate's (`rust/netsim/src/`) and the front end's.
+Most parts are modules of `netsim-core` (`rust/netsim-core/src/`). silkit is a crate of its own (`rust/netsim-silkit/`), cli and gui are in the `netsim` crate (`rust/netsim/src/`), and the front end is in `gui/`.
 
 | Part | Owns | Page |
 |---|---|---|
@@ -42,7 +42,8 @@ Each part is a module of `netsim-core` (`rust/netsim-core/src/`), but for silkit
 | rest_of_bus | Sending the Frames of the ECUs that are not under test. | [The Rest of Bus](rest-of-bus.md) |
 | trace | Turning a Frame into a Trace entry, and an entry into a line of text. | [The Trace](trace.md) |
 | simulation's `clock` | Running all that is on the buses, one Step after the other. | [Simulation time](simulation-time.md) |
-| paths, pyfmt | Paths and numbers written as netsim writes them in files, messages and the Trace. | [The library API](library-api.md) |
+| paths, pyfmt | Paths, numbers and strings as netsim writes them in files, messages and the Trace. | [The library API](library-api.md) |
+| sys | The few system calls the standard library does not offer. | |
 | silkit | The outside connection of kind `silkit`. | [The SIL Kit connection](sil-kit.md) |
 | cli (`main.rs`, `signals.rs`) | The `netsim` command: parsing, printing events, exit status, Ctrl-C. | [The command line](../user/cli.md) |
 | gui (`gui/`) | The Workspace (what the GUI edits and runs, and its history), the HTTP server and its event stream. | [The GUI server](gui-server.md) |
@@ -77,7 +78,7 @@ Events are emitted on whichever thread caused them, into a bounded channel per s
 
 ## Events
 
-A Simulation tells its front ends everything through events (`Event`, written as JSON objects with a `type`): `simulation` (its state), `ecu` (an ECU under test changed), `trace` (a Frame, decoded), `console` (a line of an ECU's console) and `note` (a message for the person running it). [The Simulation](simulation.md#events) defines each. The GUI's Workspace adds `state` and `reset`, and a sequence number on each ([The GUI server](gui-server.md#events-and-their-numbers)).
+A Simulation tells its front ends everything through events (`Event`, written as JSON objects with a `type`): `simulation` (its state), `ecu` (an ECU under test changed), `trace` (a Frame, decoded), `console` (a line of an ECU's console), `note` (a message for the person running it) and `lagged` (this subscriber lost events). [The Simulation](simulation.md#events) defines each. The GUI's Workspace adds `state`, `clock` and `reset`, and a sequence number on each ([The GUI server](gui-server.md#events-and-their-numbers)).
 
 ## Platforms
 

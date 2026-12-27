@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 #
-# Release binaries of netsim (PERF_REWRITE_PLAN.md, step 6): Linux x86_64 and
-# aarch64, the front end embedded. Built and tried on every pull request that
-# changes this workflow; published as a GitHub release only for a tag vX.Y.Z,
-# which must be the workspace's version (rust/Cargo.toml).
+# Release binaries of netsim: Linux x86_64 and aarch64, the front end
+# embedded. Built and tried on every pull request that changes this workflow;
+# published as a GitHub release only for a tag vX.Y.Z, which must be the
+# workspace's version (rust/Cargo.toml).
 name: release
 
 on:

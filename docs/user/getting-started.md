@@ -23,7 +23,7 @@ What netsim needs to know about an ECU under test is in its **ECU Manifest**, a 
 
 - Linux, or WSL 2 on Windows. The ECUs' pipes need a Linux file system: on WSL, not under `/mnt/c`.
 - netsim itself: a release binary (Linux x86_64 or aarch64), or Rust 1.95 or later (`cargo`) to build it from a clone.
-- For the GUI built from a clone: Node 22 or later, only to build its front end once, before building netsim. A release binary already holds it.
+- For the GUI built from a clone: Node 22 (22.12 or later) or 24, only to build its front end, before building netsim. A release binary already holds it.
 - ECU Applications to run. The examples use openEaC's Door, cloned next to netsim (`../openEaC`) and built.
 
 ## Install
@@ -100,11 +100,8 @@ The [command line reference](cli.md) has every option.
 
 ## Open the GUI
 
-The GUI's front end is built from `gui/`, once per clone:
-
 ```
-cd gui && npm ci --ignore-scripts && npm run build && cd ..
 netsim gui --manifest examples/door.host.ecu.json
 ```
 
-netsim prints a URL such as `http://127.0.0.1:7420/#token=…` and opens it in your browser (on WSL, open it in the Windows browser). Press **Start**: the Trace fills the middle of the page, the Door's console and netsim's notes are below. [The GUI](gui.md) explains each part.
+This needs a netsim built with its front end ([Install](#install)), or a release binary. netsim prints a URL such as `http://127.0.0.1:7420/#token=…` and opens it in your browser (on WSL, open it in the Windows browser). Press **Start**: the Trace fills the middle of the page, the Door's console and netsim's notes are below. [The GUI](gui.md) explains each part.
