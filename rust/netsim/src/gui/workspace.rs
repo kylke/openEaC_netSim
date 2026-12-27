@@ -26,11 +26,9 @@ pub const HISTORY: usize = 100_000;
 pub const NOTES: usize = 500;
 /// Console lines kept per ECU Application, as the browser keeps them (gui/src/events.ts).
 pub const CONSOLE_LINES: usize = 500;
-/// Events the Simulation may hold for the Workspace before it loses some.
-const SIMULATION_BUFFER: usize = 1 << 18;
-/// In simulation time the Simulation waits when they are as many: none is lost.
-const STEPPED_BUFFER: usize = 1 << 12;
-/// In simulation time, events waiting for a browser before the Simulation waits for it.
+/// Events that may wait for the Workspace before the Simulation waits for it.
+const SIMULATION_BUFFER: usize = 1 << 12;
+/// Events waiting for a browser before the Simulation waits for it.
 pub const BROWSER_ROOM: usize = 2_000;
 /// A browser that took nothing for this long is no longer waited for.
 const BROWSER_PATIENCE: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 5 });
@@ -150,15 +148,13 @@ struct State {
     setup: SimulationSetup,
     /// The Simulation file it was opened from or saved to.
     file: Option<PathBuf>,
-    /// Whether the next Simulation runs in simulation time, and how fast. Not
-    /// in the Simulation file (adr/0007).
-    simulation_time: bool,
+    /// How fast simulation time passes. Not in the Simulation file (adr/0007).
     pace: Pace,
     /// The network the setup makes (not started).
     preview: Option<Arc<Network>>,
     /// Why the setup makes no Simulation.
     problem: Option<String>,
-    /// Where the clock of the Simulation in simulation time is, as JSON.
+    /// Where the clock of the Simulation is, as JSON.
     clock: Option<Value>,
     simulation: Option<Arc<Simulation>>,
     /// From start() until its Simulation has stopped.
@@ -180,13 +176,12 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl State {
-    /// After a change of the setup or of the kind of time: what it makes now.
+    /// After a change of the setup: what it makes now.
     fn changed(&mut self, kinds: &[Arc<dyn ConnectionKind>]) {
         let checked = self.setup.check();
         self.problem = match &checked {
             Err(e) => Some(e.to_string()),
-            Ok(c) if self.simulation_time => c.check_simulation_time(kinds).err().map(|e| e.to_string()),
-            Ok(_) => None,
+            Ok(c) => c.check_kinds(kinds).err().map(|e| e.to_string()),
         };
         self.preview = checked.ok().map(|c| Arc::new(c.network));
         self.simulation = None;
@@ -228,7 +223,6 @@ impl Workspace {
         let mut state = State {
             setup,
             file: file.map(abspath),
-            simulation_time: true,
             pace: Pace::RealTime,
             preview: None,
             problem: None,
@@ -304,8 +298,7 @@ impl Workspace {
         full
     }
 
-    /// Waits until no browser is behind: in simulation time, the Simulation
-    /// then goes no faster than they can show it. One that takes nothing any
+    /// Waits until no browser is behind: the Simulation then goes no faster than they can show it. One that takes nothing any
     /// more is left behind; it catches up when it connects again.
     fn wait_for_browsers(&self) {
         let since = Instant::now();
@@ -425,12 +418,7 @@ impl Workspace {
                         item["application"] = m.application.into();
                         item["ecu"] = m.ecu.into();
                         item["buses"] = m.channels.iter().map(|c| c.bus.clone()).collect::<Vec<_>>().into();
-                        // the one that would start it: without, it is attached to
-                        let command = match m.step {
-                            Some(step) if state.simulation_time => step.command,
-                            _ => m.command,
-                        };
-                        item["command"] = command.map_or(Value::Null, Into::into);
+                        item["command"] = m.command.map_or(Value::Null, Into::into);
                         item["problem"] = Value::Null;
                     }
                     Err(error) => item["problem"] = error.to_string().into(),
@@ -453,7 +441,6 @@ impl Workspace {
                 "ecus": ecus,
                 "connections": setup.connections.iter().map(connection_json).collect::<Vec<_>>(),
             },
-            "simulation_time": state.simulation_time,
             "pace": pace_name(state.pace),
             "clock": state.clock,
             "problem": state.problem,
@@ -545,20 +532,6 @@ impl Workspace {
         })
     }
 
-    /// Whether the next Simulation runs in simulation time.
-    pub fn set_simulation_time(&self, enabled: bool) -> Result<(), WorkspaceError> {
-        {
-            let mut state = lock(&self.state);
-            if state.active {
-                return err("stop the Simulation first");
-            }
-            state.simulation_time = enabled;
-            state.changed(&self.kinds);
-        }
-        self.emit_state();
-        Ok(())
-    }
-
     /// How fast simulation time passes, at any moment: "real_time" or "fastest".
     pub fn set_pace(&self, pace: &str) -> Result<(), WorkspaceError> {
         let pace = [Pace::RealTime, Pace::Fastest]
@@ -614,15 +587,11 @@ impl Workspace {
         if let Some(problem) = &state.problem {
             return err(problem.clone());
         }
-        let stepped = state.simulation_time;
         let time = SimulationTime {
             pace: state.pace,
             ..SimulationTime::default()
         };
-        let made = match stepped {
-            true => state.setup.create_with(self.connect_timeout, time, &self.kinds),
-            false => state.setup.create_in_host_time(self.connect_timeout, &self.kinds),
-        };
+        let made = state.setup.create_with(self.connect_timeout, time, &self.kinds);
         let simulation = Arc::new(made.map_err(|e| WorkspaceError(e.to_string()))?);
         // The previous run's thread is past its Simulation (active is false),
         // maybe still saying so: not joined here, where it would wait for this lock.
@@ -638,7 +607,7 @@ impl Workspace {
             log.consoles.clear();
             log.console_dropped.clear();
         }
-        let subscription = simulation.subscribe(if stepped { STEPPED_BUFFER } else { SIMULATION_BUFFER });
+        let subscription = simulation.subscribe(SIMULATION_BUFFER);
         self.emit_reset(); // browsers drop the Trace they hold
         let forwarder = {
             let ws = self.clone();
@@ -646,7 +615,7 @@ impl Workspace {
                 .name("gui-events".into())
                 .spawn(move || {
                     for event in subscription.events {
-                        if ws.forward(&event) && stepped {
+                        if ws.forward(&event) {
                             ws.wait_for_browsers();
                         }
                     }
@@ -682,10 +651,10 @@ impl Workspace {
         Ok(())
     }
 
-    /// Tells the browsers where the clock of a Simulation in simulation time is,
+    /// Tells the browsers where the clock of a Simulation is,
     /// when that changed; its speed only while it runs.
     fn tell_clock(&self, simulation: &Simulation, speed: Option<&mut Speed>) {
-        let Some(time) = simulation.simulation_time() else { return };
+        let time = simulation.simulation_time();
         let speed = speed.and_then(|s| s.at(Instant::now(), time));
         let clock = json!({
             "time_us": time.as_micros() as u64,
@@ -845,12 +814,13 @@ mod history_tests {
         let dir = std::env::temp_dir().join(format!("netsim-ws-start-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let manifest = dir.join("door.ecu.json");
-        let channel = r#"{"bus": "Body", "kind": "can", "socket": "none.sock"}"#;
-        let text = format!(r#"{{"format": "netsim-ecu/1", "application": "door", "ecu": "Door", "channels": [{channel}]}}"#);
-        std::fs::write(&manifest, text).unwrap();
+        let text = json!({
+            "format": "netsim-ecu/2", "application": "door", "ecu": "Door",
+            "channels": [{"bus": "Body", "kind": "can", "controller": 0}], "step": {"in": "none.in", "out": "none.out"},
+        });
+        std::fs::write(&manifest, text.to_string()).unwrap();
         let setup = SimulationSetup::new(vec![netsim_core::simulation::SetupEcu::new(&manifest, true)]).with_network(door, None);
         let ws = Workspace::new(setup, None, Duration::from_millis(100), Vec::new());
-        ws.set_simulation_time(false).unwrap();
         ws.emit(Kind::Trace, None, "{\"type\": \"trace\"}");
         ws.emit(Kind::Note, None, "{\"type\": \"note\", \"application\": null, \"text\": \"n\"}");
         ws.emit(

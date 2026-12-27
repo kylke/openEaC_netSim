@@ -29,7 +29,6 @@ export const api = {
   setAttach: (index: number, attach: boolean) => call("PATCH", `/api/ecus/${index}`, { attach }),
   setNetwork: (file: string | null, value: string | null) => call("PUT", "/api/network", { file, value }),
   setRestOfBus: (enabled: boolean) => call("PUT", "/api/rest-of-bus", { enabled }),
-  setSimulationTime: (enabled: boolean) => call("PUT", "/api/simulation-time", { enabled }),
   setPace: (pace: Pace) => call("PUT", "/api/pace", { pace }),
   open: (path: string) => call("POST", "/api/open", { path }),
   save: (path?: string) => call("POST", "/api/save", path ? { path } : {}),

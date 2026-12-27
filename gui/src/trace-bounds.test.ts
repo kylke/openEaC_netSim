@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { numberText, TraceStore } from "./trace";
 import type { Entry } from "./types";
 
-const entries = (from: number, count: number) => Array.from({ length: count }, (_, i) => ({ dir: "tx", host_us: from + i }) as Entry);
+const entries = (from: number, count: number) => Array.from({ length: count }, (_, i) => ({ dir: "tx", sim_us: from + i }) as Entry);
 
 describe("the Trace store", () => {
   it("keeps up to 110 % of its bound, then only the newest bound's worth", () => {
@@ -14,7 +14,7 @@ describe("the Trace store", () => {
     expect(store.entries.length).toBe(110); // not trimmed yet
     store.add(entries(110, 1));
     expect(store.entries.length).toBe(100);
-    expect([store.entries[0].host_us, store.entries[99].host_us]).toEqual([11, 110]);
+    expect([store.entries[0].sim_us, store.entries[99].sim_us]).toEqual([11, 110]);
   });
 });
 

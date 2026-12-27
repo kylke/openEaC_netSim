@@ -4,10 +4,9 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::time::Instant;
 
-use netsim_core::channel::{cobs_decode, cobs_encode, Frame};
-use netsim_core::step::{parse_step_record, push_run, push_step_frame, push_step_hello_request, StepRecord};
+use netsim_core::frame::Frame;
+use netsim_core::step::{cobs_decode, cobs_encode, parse_step_record, push_run, push_step_frame, push_step_hello_request, StepRecord};
 
 fn hex(s: &str) -> Vec<u8> {
     let s: String = s.split_whitespace().collect();
@@ -48,7 +47,7 @@ fn valid_vectors() {
         assert_eq!(encoded, wire, "{name}: COBS");
         let fields: HashMap<&str, &str> = row[1].split_whitespace().map(|kv| kv.split_once('=').unwrap()).collect();
         let field = |name: &str| int(fields[name]);
-        let parsed = parse_step_record(&record, Instant::now());
+        let parsed = parse_step_record(&record);
         let mut built = Vec::new();
         match fields["type"] {
             "hello" => {
@@ -69,7 +68,7 @@ fn valid_vectors() {
                     field("time_us") as u32,
                 );
                 let controller = field("controller") as u8;
-                let frame = Frame::new(id, &data, us, extended, Instant::now()).unwrap();
+                let frame = Frame::new(id, &data, us, extended).unwrap();
                 assert_eq!(parsed, Some(StepRecord::Frame { controller, frame }), "{name}");
                 if us == 0 {
                     push_step_frame(controller, id, &data, extended, &mut built);
@@ -96,13 +95,13 @@ fn dropped_vectors() {
         let wire = hex(&row[2]);
         let mut record = Vec::new();
         if cobs_decode(&wire[..wire.len() - 1], &mut record).is_ok() {
-            assert_eq!(parse_step_record(&record, Instant::now()), None, "{}", row[0]);
+            assert_eq!(parse_step_record(&record), None, "{}", row[0]);
         }
     }
     for size in [0, 14, 17, 19] {
-        assert_eq!(parse_step_record(&vec![0; size], Instant::now()), None, "a hello of {size} bytes");
+        assert_eq!(parse_step_record(&vec![0; size]), None, "a hello of {size} bytes");
     }
     for size in [8, 10] {
-        assert_eq!(parse_step_record(&vec![4; size], Instant::now()), None, "a done of {size} bytes");
+        assert_eq!(parse_step_record(&vec![4; size]), None, "a done of {size} bytes");
     }
 }

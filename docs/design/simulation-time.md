@@ -2,30 +2,24 @@
 
 # Simulation time
 
-A Simulation runs in **simulation time** unless it is asked to run in **host time** ([The Simulation](simulation.md)): one clock for the ECUs under test, the Rest of Bus and the Trace, which moves on only when every ECU under test has finished its Step ([ADR 0007](../../adr/0007-simulations-run-in-simulation-time.md)). Two runs of the same Simulation then give the same Trace, however busy the computer is, and a run may be faster or slower than real time. This page says what differs from host time; everything it does not name is the same.
+A Simulation runs in **simulation time**: one clock for the ECUs under test, the Rest of Bus and the Trace, which moves on only when every ECU under test has finished its Step ([ADR 0007](../../adr/0007-simulations-run-in-simulation-time.md)). Two runs of the same Simulation thus give the same Trace, however busy the computer is, and a run may be faster or slower than real time. [The Simulation](simulation.md) says what is on the clock; this page says how it moves.
 
-Host time is asked for with [`--host-time`](../user/cli.md#simulation-time) on the command line, with `create_in_host_time()` in the library, and by unticking [**run in simulation time**](../user/gui.md#simulation-time) in the GUI.
+## Its times
 
-## What it needs
+Making a Simulation fails when:
 
-Making the Simulation fails when:
-
-- an ECU Manifest has no `step` ([spec](../../spec/ecu-manifest.md#simulation-time)): "…/door.ecu.json: door cannot run in simulation time: its ECU Manifest has no `step`. Add one, which says how to run it one Step at a time (spec/ecu-manifest.md, Simulation time), or run in host time";
-- the setup has more than one outside connection: the Simulation [follows its clock](#with-an-outside-connection), and can follow only one. Or its kind has no clock to follow (SIL Kit's has one);
 - the size of a Step, or the duration, is not a whole number of microseconds;
 - the size of a Step is less than 0.1 ms (an ECU ends each Step some 10 µs late, and would spend its time on that) or more than 30 minutes (the times of its Frames wrap).
 
-## Starting
+## Reaching an ECU
 
-Each ECU under test, in the setup's order, is started with its `step.command`, or attached to when it has none or when asked. It uses the two pipes of its `step` and the [step protocol](../../spec/step-protocol.md); its Bus Channels are not used.
+An ECU under test runs through the two pipes of its manifest's `step`, with the [step protocol](../../spec/step-protocol.md):
 
-1. netsim starts the command, if it starts it, with the same console and the same folder as in host time.
-2. It opens the pipes, looking every 5 ms, until an ECU holds them. It locks `out` (`flock`), and fails when another netsim has: "another netsim drives this ECU".
-3. To an ECU it attaches to, it sends a hello request with a random token. One it started sends its hello by itself: asking for one could reach another ECU, left standing at the same pipes, before the new one gives up.
-4. It waits for the hello with that token, and drops all that comes before. An unknown version is a failure of kind `protocol`; a bus whose `controller` the ECU does not have is one of kind `start`.
-5. It notes "door: step protocol version 1, CAN controllers 0", or "door: joined at 12.345010 s of its clock: step protocol version 1, …".
+1. netsim opens the pipes, looking every 5 ms, until an ECU holds them. It locks `out` (`flock`), and fails when another netsim has: "another netsim drives this ECU". The lock ends with the Simulation.
+2. To an ECU it attaches to, it sends a hello request with a random token. One it started sends its hello by itself: asking for one could reach another ECU, left standing at the same pipes, before the new one gives up.
+3. It waits for the hello with that token, and drops all that comes before. An unknown version is a failure of kind `protocol`; a bus whose `controller` the ECU does not have is one of kind `start`.
 
-Steps 2 to 4 may take the connect timeout together. Otherwise, and when the command exits first, the ECU has failed to start: "cannot reach it through its step pipes: no hello within 30 s". As in host time, the Rest of Bus then plays it.
+All this may take the connect timeout. Otherwise, and when the command exits first, the ECU has failed to start: "cannot reach it through its step pipes: no hello within 30 s".
 
 Simulation time starts at 0. It is the clock of every ECU netsim started. An ECU it attached to goes on from where it stands: netsim adds the difference to its times.
 
@@ -39,7 +33,7 @@ One thread (`clock`) does everything, at each moment T, from 0:
 2. **It lets every ECU run** until T + one Step, or until the duration if that comes first. They run at the same time, on as many processors as there are.
 3. **It waits** until each has finished, then T moves on.
 
-So a Frame from one ECU reaches the others at the start of the first Step after it was sent. Nothing is ever dropped to an ECU: each one's `dropped` stays 0.
+So a Frame from one ECU reaches the others at the start of the first Step after it was sent. Nothing is ever dropped to an ECU: it is given all its Frames before it runs.
 
 **The Rest of Bus starts at the end of the first Step that ends at 1 ms or later**: an ECU has not started its CAN controllers before it first runs, and would miss the Frames sent once at start. A Frame is then sent every period, at the first Step that starts at its time or after it. With a Step longer than its period, it is sent once per Step.
 
@@ -53,7 +47,7 @@ It waits for its subscribers too: when the channel of one is full, the Simulatio
 
 ## With an outside connection
 
-The outside tools and the Simulation then share a clock, and none runs ahead ([ADR 0007](../../adr/0007-simulations-run-in-simulation-time.md)). The connection's clock leads: it grants the Simulation one step after the other, each as long as a Step of the Simulation. [The SIL Kit connection](sil-kit.md#in-simulation-time) says how SIL Kit does it.
+The outside tools and the Simulation then share a clock, and none runs ahead ([ADR 0007](../../adr/0007-simulations-run-in-simulation-time.md)). The connection's clock leads: it grants the Simulation one step after the other, each as long as a Step of the Simulation. [The SIL Kit connection](sil-kit.md#one-clock) says how SIL Kit does it.
 
 1. **Before each step of the shared clock**, that at T = 0 included, the clock says that the last one is finished and waits for the next. Everybody then has reached T, and all that was sent before T has arrived.
 2. **Frames from outside** sent before T are handed over with those of the ECUs under test, in the order of the times they were sent at; at the same time, the ECUs' come first. A Frame sent at T itself may have arrived already, or not: it always waits for the next step. Tools that send at the same time arrive in any order, so their Frames are put in the order of the buses, then of the ids (11-bit first). In the Trace they are `ext`, at the time they were sent.
@@ -102,4 +96,4 @@ The thread that calls it cannot read its subscription meanwhile: the channel nee
 
 ## Threads
 
-The clock's thread takes the place of the bus channel readers, the writers, the Rest of Bus's thread and the watcher. The console readers stay: a console line comes when the emulator writes it, in no fixed order with the Trace.
+The clock's thread does all of the above. Only the console readers run beside it: a console line comes when the emulator writes it, in no fixed order with the Trace.

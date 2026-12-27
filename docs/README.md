@@ -2,7 +2,7 @@
 
 # netsim documentation
 
-The Network Simulator (`netsim`) is the Bus Side of the CAN Bus Channels of emulated ECUs. It runs ECU Applications as ECUs under test, plays the Rest of Bus of a network around them, and shows the Trace of everything on the bus, from a command line or a GUI in the browser. Its capitalized terms (Bus Channel, Rest of Bus, Trace…) are defined in [GLOSSARY.md](../GLOSSARY.md).
+The Network Simulator (`netsim`) plays the CAN buses of emulated ECUs. It runs ECU Applications as ECUs under test, plays the Rest of Bus of a network around them, and shows the Trace of everything on the bus, from a command line or a GUI in the browser. Its capitalized terms (Step, Rest of Bus, Trace…) are defined in [GLOSSARY.md](../GLOSSARY.md).
 
 Pick the part you need:
 
@@ -24,9 +24,8 @@ These pages describe what netsim does, precisely enough to rewrite it from them.
 |---|---|
 | [Architecture](design/architecture.md) | the parts of netsim, what each owns, its threads and the rules between them |
 | [Networks and Signals](design/networks.md) | reading a network file, choosing its value, placing and converting Signals, `netsim show` |
-| [The Bus Channel client](design/bus-channel-client.md) | netsim's side of the Bus Channel protocol: connecting, how a channel starts, hellos, records |
-| [The Simulation](design/simulation.md) | checks, ECU states, starting and attaching, the router of each bus, ending and stopping, events |
-| [Simulation time](design/simulation-time.md) | running it on one shared clock: Steps, the order of Frames, pace, waiting |
+| [The Simulation](design/simulation.md) | checks, ECU states, starting and attaching, outside connections, ending and stopping, events |
+| [Simulation time](design/simulation-time.md) | its one clock: Steps, the order of Frames, pace, waiting, netsim's side of the step protocol |
 | [The Rest of Bus](design/rest-of-bus.md) | which Frames it sends, when, and with which values |
 | [The Trace](design/trace.md) | the fields of a Trace entry, its problems, its times, its text and JSON forms |
 | [The SIL Kit connection](design/sil-kit.md) | how netsim joins SIL Kit's CAN buses, and what does not cross |
@@ -38,9 +37,8 @@ These pages describe what netsim does, precisely enough to rewrite it from them.
 
 | Spec | Owner |
 |---|---|
-| [Bus Channel protocol](../spec/bus-channel.md) | openEaC: a verbatim copy, never edited here |
 | [Step protocol](../spec/step-protocol.md) | openEaC: a verbatim copy, never edited here |
-| [ECU Manifest](../spec/ecu-manifest.md) (`netsim-ecu/1`) | netsim |
+| [ECU Manifest](../spec/ecu-manifest.md) (`netsim-ecu/2`) | netsim |
 | [Simulation file](../spec/simulation-file.md) (`netsim-simulation/1`) | netsim |
 
 ## Decisions
@@ -53,7 +51,7 @@ The [ADRs](../adr/) say why netsim is built as it is:
 - [0004](../adr/0004-netsim-is-a-rust-workspace-its-core-is-the-api.md): netsim is a Rust workspace, whose core is the API.
 - [0005](../adr/0005-netsim-judges-no-timing.md): netsim judges no timing, neither its own nor an ECU's.
 - [0006](../adr/0006-outside-tools-join-buses-through-outside-connections.md): outside tools join a Simulation's buses through outside connections, SIL Kit first.
-- [0007](../adr/0007-simulations-run-in-simulation-time.md): Simulations run in simulation time, one clock for the ECUs and the Rest of Bus (the default; SIL Kit's shared clock leads when there is one).
+- [0007](../adr/0007-simulations-run-in-simulation-time.md): Simulations run in simulation time, one clock for the ECUs and the Rest of Bus (SIL Kit's shared clock leads when there is one).
 
 ## Working on netsim
 

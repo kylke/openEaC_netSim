@@ -9,8 +9,7 @@ export interface Entry {
   extended: boolean;
   name: string | null; // null: not in the network
   time_us: number | null; // ECU time (rx)
-  host_us?: number; // host time since the Simulation started
-  sim_us?: number; // in simulation time, in place of host_us
+  sim_us: number; // simulation time
   data: string; // hex
   signals: Record<string, number>;
   physical: Record<string, number | string>;
@@ -37,7 +36,6 @@ export interface RunningEcu {
   failure: string | null;
   frames_sent_by: "ecu" | "rest_of_bus" | null;
   ended_mid_run: boolean; // it ran, then ended: its Frames are no longer sent
-  dropped: Record<string, number>; // bus -> Frames dropped to it: it did not read them
 }
 
 export interface SetupEcu {
@@ -62,7 +60,7 @@ export interface NetworkInfo {
 
 export type Pace = "real_time" | "fastest";
 
-/** Where the clock of a Simulation in simulation time is. */
+/** Where the clock of a Simulation is. */
 export interface Clock {
   time_us: number;
   speed: number | null; // times real time, lately; null when it does not run
@@ -77,7 +75,6 @@ export interface State {
     ecus: SetupEcu[];
     connections: SetupConnection[];
   };
-  simulation_time: boolean; // the next Simulation runs in simulation time
   pace: Pace;
   clock: Clock | null;
   problem: string | null;

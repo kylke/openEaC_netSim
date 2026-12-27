@@ -27,18 +27,18 @@ An error at any step leaves what was joined.
 | id | as it is | as it is |
 | 29-bit id | flag `ide` | flag `ide` |
 | data | as it is, its length as `dlc` | as it is |
-| ECU time | lost: SIL Kit's senders set no time | none |
+| ECU time | lost | none |
 | simulation time | the start of the step it is sent in, set by SIL Kit | the start of the step of its sender; when that does not follow virtual time, of netsim's step in which it arrived |
 | remote | never sent | flag `rtr`: the Simulation drops it |
 | CAN FD, CAN XL | never sent | flags `fdf`, `xlf`: the Simulation drops it |
 
-Sending never waits. SIL Kit queues the Frames for a tool that does not read, in netsim's memory and without a limit, and does not tell netsim: the writer's queue stays empty, so nothing is dropped, noted or counted.
+Sending never waits. SIL Kit queues the Frames for a tool that does not read, in netsim's memory and without a limit, and does not tell netsim: nothing is dropped, noted or counted.
 
 SIL Kit's CAN takes a Frame as sent at once: it models no arbitration, bit rate or error.
 
-## In simulation time
+## One clock
 
-In host time, netsim takes no part in SIL Kit's lifecycle, and joins no time synchronization. In [simulation time](simulation-time.md#with-an-outside-connection), it follows SIL Kit's virtual time: it has a lifecycle in the mode **coordinated**, and a time synchronization service whose step is the Simulation's Step. Other participants may have other step sizes: SIL Kit lets each one go on as soon as nobody is behind it.
+netsim [follows](simulation-time.md#with-an-outside-connection) SIL Kit's virtual time: it has a lifecycle in the mode **coordinated**, and a time synchronization service whose step is the Simulation's Step. Other participants may have other step sizes: SIL Kit lets each one go on as soon as nobody is behind it.
 
 **The start.** netsim starts its lifecycle once it has joined its buses, before the ECUs under test start. The first step comes when all the participants that SIL Kit's system controller names are there, netsim among them. If it has not come after 1 s, a note says what is missing, with the command to run:
 

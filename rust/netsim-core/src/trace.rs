@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The Trace (`docs/design/trace.md`): each Frame seen on a Bus Channel,
-//! decoded into its Signals. Frames an ECU under test sends ("rx") carry their
-//! ECU time (time_us); Frames sent to it ("tx") carry none, so they show the
-//! host time since the Trace started. So do Frames from outside tools ("ext").
+//! The Trace (`docs/design/trace.md`): each Frame of a Simulation, decoded into
+//! its Signals, at its simulation time. Frames an ECU under test sends ("rx")
+//! carry their ECU time too (time_us).
 
 use std::sync::Arc;
-use std::time::Instant;
 
-use crate::channel::Frame;
 use crate::codec::{decode_signal, physical, Physical};
+use crate::frame::Frame;
 use crate::network::{Conversion, Network, Number};
 use crate::pyfmt::{json_str, push_json_float};
 use crate::show::number_text;
@@ -45,39 +43,27 @@ pub struct Entry {
     pub frame: Frame,
     /// The index of the network's Frame with that id on that bus, if any.
     pub network_frame: Option<usize>,
-    /// The host time, in µs since the Trace started (rounded).
-    pub host_us: i64,
-    /// In a Simulation that runs in simulation time: when it was sent, in µs.
-    pub sim_us: Option<u64>,
+    /// When it was sent, in µs of simulation time.
+    pub sim_us: u64,
     /// Each Signal's raw value, in the PDU's order.
     pub raws: Vec<i128>,
     pub problem: Option<String>,
     network: Arc<Network>,
 }
 
-/// Microseconds from `start` to `at`, rounded half to even (Python's round()).
-fn micros(start: Instant, at: Instant) -> i64 {
-    let ns = if at >= start {
-        (at - start).as_nanos() as f64
-    } else {
-        -((start - at).as_nanos() as f64)
-    };
-    (ns / 1000.0).round_ties_even() as i64
-}
-
 impl Entry {
     /// The entry of a Frame. `ecu`: for rx, the ECU under test that sent it;
     /// a network sender other than it is a problem.
-    pub fn new(network: &Arc<Network>, dir: Dir, bus: Arc<str>, frame: Frame, ecu: Option<Arc<str>>, start: Instant) -> Entry {
+    pub fn new(network: &Arc<Network>, dir: Dir, bus: Arc<str>, frame: Frame, ecu: Option<Arc<str>>, sim_us: u64) -> Entry {
         let ecu = if dir == Dir::Rx { ecu } else { None };
         let sender = ecu.clone();
-        Entry::judged(network, dir, bus, frame, ecu, start, |s| sender.as_ref().is_none_or(|e| s == &**e))
+        Entry::judged(network, dir, bus, frame, ecu, sim_us, |s| sender.as_ref().is_none_or(|e| s == &**e))
     }
 
     /// The entry of a Frame from an outside connection. `ecus`: those played
     /// outside; any other network sender is a problem.
-    pub fn outside(network: &Arc<Network>, bus: Arc<str>, frame: Frame, ecus: &[String], start: Instant) -> Entry {
-        Entry::judged(network, Dir::Ext, bus, frame, None, start, |s| ecus.iter().any(|e| e == s))
+    pub fn outside(network: &Arc<Network>, bus: Arc<str>, frame: Frame, ecus: &[String], sim_us: u64) -> Entry {
+        Entry::judged(network, Dir::Ext, bus, frame, None, sim_us, |s| ecus.iter().any(|e| e == s))
     }
 
     /// `may_send`: whether that ECU of the network may have sent it.
@@ -87,7 +73,7 @@ impl Entry {
         bus: Arc<str>,
         frame: Frame,
         ecu: Option<Arc<str>>,
-        start: Instant,
+        sim_us: u64,
         may_send: impl Fn(&str) -> bool,
     ) -> Entry {
         let index = if frame.extended {
@@ -118,20 +104,13 @@ impl Entry {
             dir,
             bus,
             ecu,
-            host_us: micros(start, frame.host_time),
-            sim_us: None,
+            sim_us,
             frame,
             network_frame: index,
             raws,
             problem,
             network: network.clone(),
         }
-    }
-
-    /// The same entry, at a simulation time.
-    pub fn at(mut self, sim_us: u64) -> Entry {
-        self.sim_us = Some(sim_us);
-        self
     }
 
     /// The network's Frame, if known.
@@ -146,11 +125,7 @@ impl Entry {
 
     /// The entry's text line.
     pub fn text(&self) -> String {
-        let mut line = match self.dir {
-            _ if self.sim_us.is_some() => format!("sim {:>10} us", self.sim_us.unwrap_or(0)),
-            Dir::Rx => format!("ecu {:>10} us", self.frame.time_us),
-            Dir::Tx | Dir::Ext => format!("host {:>9} us", self.host_us),
-        };
+        let mut line = format!("sim {:>10} us", self.sim_us);
         let id = if self.frame.extended {
             format!("0x{:08x}", self.frame.can_id)
         } else {
@@ -216,11 +191,7 @@ impl Entry {
             }
             None => out.push_str(", \"time_us\": null"),
         }
-        // Not both: the host time would make two equal runs differ.
-        let _ = match self.sim_us {
-            Some(t) => write!(out, ", \"sim_us\": {t}, \"data\": \""),
-            None => write!(out, ", \"host_us\": {}, \"data\": \"", self.host_us),
-        };
+        let _ = write!(out, ", \"sim_us\": {}, \"data\": \"", self.sim_us);
         push_hex(out, self.frame.data());
         out.push('"');
         out.push_str(", \"signals\": {");

@@ -12,7 +12,7 @@ function entry(fields: Partial<Entry> = {}): Entry {
     extended: false,
     name: "DoorStatus",
     time_us: 100000,
-    host_us: 15000,
+    sim_us: 100000,
     data: "0201231500000000",
     signals: { DoorOpen: 0, DoorLocked: 1, DoorTemp: 21 },
     physical: { DoorOpen: "closed", DoorLocked: 1, DoorTemp: 21 },
@@ -24,10 +24,10 @@ function entry(fields: Partial<Entry> = {}): Entry {
 describe("TraceStore", () => {
   it("keeps at most max entries, trimming in steps", () => {
     const store = new TraceStore(100);
-    for (let i = 0; i < 25; i++) store.add(Array.from({ length: 10 }, (_, j) => entry({ host_us: i * 10 + j })));
+    for (let i = 0; i < 25; i++) store.add(Array.from({ length: 10 }, (_, j) => entry({ sim_us: i * 10 + j })));
     expect(store.entries.length).toBeLessThanOrEqual(110);
-    expect(store.entries.at(-1)!.host_us).toBe(249);
-    expect(store.entries[0].host_us).toBe(250 - store.entries.length);
+    expect(store.entries.at(-1)!.sim_us).toBe(249);
+    expect(store.entries[0].sim_us).toBe(250 - store.entries.length);
   });
 
   it("clear starts a new generation", () => {
@@ -81,16 +81,9 @@ describe("cells", () => {
     expect(idText(entry({ id: 0x1abcdef, extended: true }))).toBe("0x01abcdef");
   });
 
-  it("times: ECU time for rx, host time for tx and ext", () => {
-    expect(timeText(entry())).toEqual({ clock: "ecu", text: "0.100000" });
-    expect(timeText(entry({ dir: "tx", time_us: null, host_us: 50000 }))).toEqual({ clock: "host", text: "0.050000" });
-    expect(timeText(entry({ dir: "ext", time_us: null, host_us: 60000 }))).toEqual({ clock: "host", text: "0.060000" });
-    expect(timeText(entry({ time_us: null, host_us: 7000 }))).toEqual({ clock: "host", text: "0.007000" }); // never called ECU time
-  });
-
-  it("simulation time for every Frame of a Simulation that runs in it", () => {
-    expect(timeText(entry({ sim_us: 9700, host_us: undefined }))).toEqual({ clock: "simulation", text: "0.009700" });
-    expect(timeText(entry({ dir: "tx", time_us: null, sim_us: 0, host_us: undefined }))).toEqual({ clock: "simulation", text: "0.000000" });
+  it("the simulation time, in seconds", () => {
+    expect(timeText(entry({ sim_us: 9700 }))).toBe("0.009700");
+    expect(timeText(entry({ dir: "tx", time_us: null, sim_us: 0 }))).toBe("0.000000");
   });
 
   it("where the clock is, and its speed", () => {

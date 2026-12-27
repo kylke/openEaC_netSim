@@ -39,13 +39,6 @@ export function EcuList({ state, run, pick }: Props) {
                 {e.problem && <div className="problem small">{e.problem}</div>}
                 {now?.reason && ecuState !== "running" && ecuState !== "stopped" && <div className="problem small">{now.reason}</div>}
                 {running && now?.frames_sent_by === "rest_of_bus" && <div className="muted small">its Frames: played by the Rest of Bus</div>}
-                {Object.entries(now?.dropped ?? {})
-                  .filter(([, n]) => n > 0)
-                  .map(([bus, n]) => (
-                    <div key={bus} className="problem small" title="it did not read them: the Trace lists them, but it never received them">
-                      {bus}: {n} Frames dropped
-                    </div>
-                  ))}
                 {running && now?.ended_mid_run && (
                   <div className="muted small" title="as on a real bus where it died: nothing takes an ECU under test that ends over">
                     its Frames are no longer sent
@@ -131,11 +124,6 @@ export function EcuList({ state, run, pick }: Props) {
           Rest of Bus
         </label>
         <p className="muted small">Off: only the Trace of the ECUs under test.</p>
-        <label>
-          <input type="checkbox" checked={state.simulation_time} disabled={running} onChange={(ev) => run(() => api.setSimulationTime(ev.target.checked))} /> run
-          in simulation time
-        </label>
-        <p className="muted small">On: each run gives the same Trace, however busy this computer is.</p>
       </section>
 
       {state.problem && state.setup.ecus.length + state.setup.connections.length > 0 && (

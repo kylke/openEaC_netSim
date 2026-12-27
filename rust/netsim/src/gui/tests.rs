@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The GUI's server (adr/0003), through HTTP as the browser uses it, against a
-//! fake ECU side: who may call, editing the Workspace, running it, the events.
+//! fake ECU: who may call, editing the Workspace, running it, the events.
 //! Unit tests of the binary: they need its
 //! modules. The two that run netsim itself are in tests/cli.rs.
 
@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use common::{body_star, change_json, door_star, frame_bytes, hello, needs_openeac, write_manifest, Act, EcuSide, StepEcu, TempDir};
+use common::{body_star, change_json, door_star, needs_openeac, write_manifest, Act, FakeStep, StepEcu, TempDir};
 use netsim_core::simulation::{Event, SimulationSetup};
 use serde_json::{json, Value};
 
@@ -150,13 +150,6 @@ impl Gui {
         tmp.write("static/index.html", "<!doctype html><title>netsim</title>");
         tmp.write("static/assets/app-1234.js", "console.log(1)");
         Gui::with(Files::Folder(tmp.join("static")), tmp)
-    }
-
-    /// To run ECUs on their Bus Channels.
-    fn in_host_time() -> Gui {
-        let gui = Gui::new();
-        gui.ok("PUT", "/api/simulation-time", Some(json!({"enabled": false})));
-        gui
     }
 
     /// With the kinds of outside connections `netsim gui` has.
@@ -318,18 +311,39 @@ fn path(p: &Path) -> String {
     p.display().to_string()
 }
 
-fn door_manifest(tmp: &TempDir, openeac: &Path, socket: &str) -> String {
+/// The Door's manifest, for tests that do not run it.
+fn door_manifest(tmp: &TempDir, openeac: &Path) -> String {
     path(&write_manifest(
         tmp.path(),
-        &[("Body", socket)],
+        &["Body"],
         "Door",
         Some((&door_star(openeac), None)),
         "door.ecu.json",
     ))
 }
 
-fn side(tmp: &TempDir) -> EcuSide {
-    EcuSide::new(tmp.join("can0.sock"))
+/// A GUI with a fake ECU, not started yet.
+fn stepped(tmp: &TempDir, openeac: &Path, act: impl FnMut(&FakeStep) -> Act + Send + 'static) -> Gui {
+    let manifest = StepEcu::new(tmp.path(), "door", act).manifest(tmp.path(), "door", "Door");
+    change_json(&manifest, json!({"network": {"file": door_star(openeac)}}));
+    let gui = Gui::new();
+    let state = gui.ok("POST", "/api/ecus", Some(json!({"manifest": path(&manifest)})));
+    assert_eq!(state["problem"], Value::Null);
+    gui
+}
+
+/// An ECU that sends a DoorStatus in the Steps that end at these ms.
+fn status_at(steps: &'static [u64]) -> impl FnMut(&FakeStep) -> Act + Send + 'static {
+    move |s| {
+        let sends = steps.contains(&(s.until_ns / 1_000_000));
+        let frame = (0, 0x120, vec![0x02, 0x01, 0x23, 0x15, 0, 0, 0, 0], (s.until_ns / 1000) as u32 - 500);
+        Act::Done(if sends { vec![frame] } else { Vec::new() })
+    }
+}
+
+/// The simulation times of Trace events.
+fn sim_us(entries: &[Value]) -> Vec<u64> {
+    entries.iter().map(|e| e["entry"]["sim_us"].as_u64().unwrap()).collect()
 }
 
 // --- Who may call ----------------------------------------------------------------
@@ -439,8 +453,8 @@ fn the_built_front_end_is_served() {
 #[test]
 fn adding_an_ecu_under_test_shows_its_network() {
     let Some(openeac) = needs_openeac() else { return };
-    let (gui, tmp) = (Gui::in_host_time(), TempDir::new());
-    let manifest = door_manifest(&tmp, &openeac, "door.sock");
+    let (gui, tmp) = (Gui::new(), TempDir::new());
+    let manifest = door_manifest(&tmp, &openeac);
     let state = gui.ok("GET", "/api/state", None);
     assert_eq!(state["setup"]["ecus"], json!([]));
     assert_eq!(
@@ -497,7 +511,7 @@ fn an_edit_of_no_ecu_and_a_save_without_a_file_are_refused() {
 fn save_then_open() {
     let Some(openeac) = needs_openeac() else { return };
     let (gui, tmp) = (Gui::new(), TempDir::new());
-    let manifest = door_manifest(&tmp, &openeac, "door.sock");
+    let manifest = door_manifest(&tmp, &openeac);
     gui.ok("POST", "/api/ecus", Some(json!({"manifest": manifest})));
     let saved = path(&tmp.join("door.sim.json"));
     assert_eq!(gui.ok("POST", "/api/save", Some(json!({"path": saved})))["file"], json!(saved));
@@ -540,18 +554,11 @@ fn browse_shows_folders_and_netsim_files() {
 #[test]
 fn start_shows_the_trace_live_and_to_a_late_browser() {
     let Some(openeac) = needs_openeac() else { return };
-    let (gui, tmp) = (Gui::in_host_time(), TempDir::new());
-    let side = side(&tmp);
-    gui.ok(
-        "POST",
-        "/api/ecus",
-        Some(json!({"manifest": door_manifest(&tmp, &openeac, &path(&side.path))})),
-    );
+    let tmp = TempDir::new();
+    let gui = stepped(&tmp, &openeac, status_at(&[5]));
     let early = gui.events(0);
     early.wait(|s| s.events().first().is_some_and(|(k, _)| k == "state"));
     gui.ok("POST", "/api/start", None);
-    side.send(&hello(2, 0));
-    side.send(&frame_bytes(0x120, &[0x02, 0x01, 0x23, 0x15, 0, 0, 0, 0], 100));
     early.wait(|s| s.traces().iter().any(|e| e["entry"]["name"] == "DoorStatus"));
     early.wait(|s| s.traces().iter().any(|e| e["entry"]["dir"] == "tx"));
     let states: Vec<Value> = early
@@ -584,23 +591,12 @@ fn start_shows_the_trace_live_and_to_a_late_browser() {
     early.wait(|s| s.all().iter().any(|e| e["type"] == "simulation" && e["state"] == "stopped"));
 }
 
-/// A GUI with an ECU that runs in simulation time, not started yet.
-fn stepped(tmp: &TempDir, openeac: &Path, act: impl FnMut(&common::FakeStep) -> Act + Send + 'static) -> Gui {
-    let manifest = StepEcu::new(tmp.path(), "door", act).manifest(tmp.path(), "door", "Door");
-    change_json(&manifest, json!({"network": {"file": door_star(openeac)}}));
-    let gui = Gui::new();
-    gui.ok("POST", "/api/ecus", Some(json!({"manifest": path(&manifest)})));
-    let state = gui.ok("GET", "/api/state", None);
-    assert_eq!((&state["simulation_time"], &state["problem"]), (&json!(true), &Value::Null));
-    gui
-}
-
 fn time_us(state: &Value) -> u64 {
     state["clock"]["time_us"].as_u64().unwrap_or(0)
 }
 
 #[test]
-fn a_simulation_in_simulation_time_goes_at_real_time_until_told_otherwise() {
+fn a_simulation_goes_at_real_time_until_told_otherwise() {
     let Some(openeac) = needs_openeac() else { return };
     let tmp = TempDir::new();
     let gui = stepped(&tmp, &openeac, |s| {
@@ -620,7 +616,6 @@ fn a_simulation_in_simulation_time_goes_at_real_time_until_told_otherwise() {
     assert!(u128::from(time_us(&state)) <= started.elapsed().as_micros(), "{state}");
     assert_eq!(state["pace"], "real_time");
     assert!(state["clock"]["speed"].as_f64().unwrap() < 1.3, "{state}");
-    assert_eq!(gui.status("PUT", "/api/simulation-time", Some(json!({"enabled": false}))), 400); // it runs
 
     let state = gui.ok("PUT", "/api/pace", Some(json!({"pace": "fastest"})));
     let (host, from) = (Instant::now(), time_us(&state));
@@ -650,27 +645,6 @@ fn a_simulation_in_simulation_time_goes_at_real_time_until_told_otherwise() {
     for (i, us) in sent.iter().enumerate() {
         assert_eq!(us / 10_000, i as u64, "{sent:?}");
     }
-}
-
-#[test]
-fn an_ecu_without_a_step_cannot_run_in_simulation_time() {
-    let Some(openeac) = needs_openeac() else { return };
-    let (gui, tmp) = (Gui::new(), TempDir::new());
-    gui.ok(
-        "POST",
-        "/api/ecus",
-        Some(json!({"manifest": door_manifest(&tmp, &openeac, "none.sock")})),
-    );
-    let state = gui.ok("GET", "/api/state", None);
-    assert_eq!(state["simulation_time"], true); // unless told otherwise
-    assert!(
-        state["problem"].as_str().unwrap().contains("its ECU Manifest has no `step`"),
-        "{state}"
-    );
-    assert_eq!(state["network"]["name"], "DOOR"); // still shown
-    assert_eq!(gui.status("POST", "/api/start", None), 400);
-    let state = gui.ok("PUT", "/api/simulation-time", Some(json!({"enabled": false})));
-    assert_eq!(state["problem"], Value::Null);
 }
 
 #[test]
@@ -777,47 +751,27 @@ fn the_last_state_event_is_the_state() {
     }
 }
 
-/// What starts it in simulation time is the command of its `step`.
-#[test]
-fn the_command_shown_is_the_one_that_would_start_the_ecu() {
-    let Some(openeac) = needs_openeac() else { return };
-    let tmp = TempDir::new();
-    let gui = stepped(&tmp, &openeac, |_| Act::Done(Vec::new()));
-    let command = |state: &Value| state["setup"]["ecus"][0]["command"].clone();
-    let manifest = gui.ok("GET", "/api/state", None)["setup"]["ecus"][0]["manifest"].clone();
-    let manifest = Path::new(manifest.as_str().unwrap());
-    let mut step: Value = serde_json::from_str::<Value>(&std::fs::read_to_string(manifest).unwrap()).unwrap()["step"].clone();
-    step["command"] = json!(["stepped"]);
-    change_json(manifest, json!({"command": ["plain"], "step": step}));
-    let state = gui.ok("GET", "/api/state", None);
-    assert_eq!(command(&state), json!(["stepped"]), "{state}");
-    let state = gui.ok("PUT", "/api/simulation-time", Some(json!({"enabled": false})));
-    assert_eq!(command(&state), json!(["plain"]));
-}
-
 #[test]
 fn a_reconnecting_browser_gets_only_what_it_missed() {
     let Some(openeac) = needs_openeac() else { return };
-    let (gui, tmp) = (Gui::in_host_time(), TempDir::new());
-    let side = side(&tmp);
-    gui.ok(
-        "POST",
-        "/api/ecus",
-        Some(json!({"manifest": door_manifest(&tmp, &openeac, &path(&side.path))})),
-    );
+    let tmp = TempDir::new();
+    let (go_on, more) = std::sync::mpsc::channel::<()>();
+    let mut status = status_at(&[1, 2, 3, 5]);
+    let gui = stepped(&tmp, &openeac, move |s| {
+        if s.until_ns == 5_002_000 {
+            let _ = more.recv();
+        }
+        status(s)
+    });
     gui.ok("PUT", "/api/rest-of-bus", Some(json!({"enabled": false})));
     gui.ok("POST", "/api/start", None);
-    side.send(&hello(2, 0));
-    for i in 0..3 {
-        side.send(&frame_bytes(0x120, &[0; 8], i));
-    }
     let first = gui.events(0);
     first.wait(|s| s.traces().len() == 3);
     let seen = first.all().iter().map(|e| e["seq"].as_u64().unwrap()).max().unwrap();
     drop(first);
-    side.send(&frame_bytes(0x120, &[0; 8], 99));
+    go_on.send(()).unwrap();
     let again = gui.events(seen);
-    again.wait(|s| s.traces().iter().map(|e| e["entry"]["time_us"].clone()).collect::<Vec<_>>() == [json!(99)]);
+    again.wait(|s| sim_us(&s.traces()) == [4_500]);
 }
 
 /// The page shows the outside connections of a file, and saving keeps them. A
@@ -832,9 +786,8 @@ fn a_file_with_only_an_outside_connection_opens_and_is_saved_whole() {
         "connections": [{"kind": "silkit", "buses": [{"bus": "Body", "name": "CAN1"}], "ecus": ["Bcm"], "name": "lab"}],
     });
     let path = tmp.write("shared.sim.json", &file.to_string());
-    // it can run in simulation time, the default: SIL Kit has a clock to follow
     let state = gui.ok("POST", "/api/open", Some(json!({"path": path})));
-    assert_eq!((&state["simulation_time"], &state["problem"]), (&json!(true), &json!(null)));
+    assert_eq!(state["problem"], json!(null));
     assert_eq!(
         state["setup"]["connections"],
         json!([{"kind": "silkit", "buses": [{"bus": "Body", "name": "CAN1"}], "ecus": ["Bcm"]}])
@@ -882,42 +835,16 @@ fn listeners_get_events_in_seq_order_from_several_threads() {
     assert_eq!(seqs.len(), 2400);
 }
 
-/// The slow ECU of `stop_right_after_start_stops_the_simulation`, run by
-/// its manifest: the test binary itself, so that the tests need no Python.
-/// Writes its pid, waits 0.5 s before serving door.sock, sends its hello,
-/// then waits 30 s. Ignored, and only acts next to its marker file.
-#[test]
-#[ignore]
-fn slow_stand_in_ecu() {
-    if !Path::new("slow.marker").exists() {
-        return;
-    }
-    std::fs::write("pid", std::process::id().to_string()).unwrap();
-    std::thread::sleep(Duration::from_millis(500)); // slow to serve its socket
-    let server = std::os::unix::net::UnixListener::bind("door.sock").unwrap();
-    let (mut client, _) = server.accept().unwrap();
-    client.write_all(&hello(2, 0)).unwrap();
-    std::thread::sleep(Duration::from_secs(30));
-}
-
 #[test]
 fn stop_right_after_start_stops_the_simulation() {
     let Some(openeac) = needs_openeac() else { return };
     let tmp = TempDir::new();
-    tmp.write("slow.marker", "");
-    let manifest = door_manifest(&tmp, &openeac, "door.sock");
-    let me = path(&std::env::current_exe().unwrap());
-    let command = [
-        me.as_str(),
-        "--exact",
-        "gui::tests::slow_stand_in_ecu",
-        "--ignored",
-        "--test-threads=1",
-    ];
-    common::change_json(Path::new(&manifest), json!({ "command": command }));
+    let manifest = door_manifest(&tmp, &openeac);
+    // it never says a hello
+    let command = json!(["sh", "-c", "echo $$ > pid; exec sleep 30"]);
+    change_json(Path::new(&manifest), json!({ "command": command }));
     let workspace = Workspace::new(SimulationSetup::new(Vec::new()), None, Duration::from_secs(10), Vec::new());
     workspace.add_ecu(&manifest, false).unwrap();
-    workspace.set_simulation_time(false).unwrap();
     workspace.start().unwrap();
     // a second click does not make a second Simulation
     assert!(workspace.start().unwrap_err().0.contains("already running"));
@@ -936,17 +863,12 @@ fn stop_right_after_start_stops_the_simulation() {
 #[test]
 fn the_simulation_stops_once_no_ecu_under_test_runs() {
     let Some(openeac) = needs_openeac() else { return };
-    let (gui, tmp) = (Gui::in_host_time(), TempDir::new());
-    let side = side(&tmp);
-    gui.ok(
-        "POST",
-        "/api/ecus",
-        Some(json!({"manifest": door_manifest(&tmp, &openeac, &path(&side.path))})),
-    );
+    let tmp = TempDir::new();
+    let gui = stepped(&tmp, &openeac, |s| match s.until_ns {
+        ..100_000_000 => Act::Done(Vec::new()),
+        _ => Act::End(Vec::new()),
+    });
     gui.ok("POST", "/api/start", None);
-    side.send(&hello(2, 0));
-    gui.wait_until(|s| s["simulation"]["state"] == "running");
-    side.close();
     let state = gui.wait_until(|s| s["running"] == false);
     assert_eq!(state["simulation"]["state"], "stopped");
     assert_eq!(state["simulation"]["ecus"][0]["state"], "closed");
@@ -979,37 +901,27 @@ fn a_reused_connection_survives_a_body_that_was_not_needed() {
 #[test]
 fn a_browser_back_after_a_restart_starts_its_trace_anew() {
     let Some(openeac) = needs_openeac() else { return };
-    let (gui, tmp) = (Gui::in_host_time(), TempDir::new());
-    let first_side = side(&tmp);
-    gui.ok(
-        "POST",
-        "/api/ecus",
-        Some(json!({"manifest": door_manifest(&tmp, &openeac, &path(&first_side.path))})),
-    );
+    let tmp = TempDir::new();
+    let gui = stepped(&tmp, &openeac, |s| {
+        let us = (s.until_ns / 1000) as u32;
+        let status = (0, 0x120, vec![0; 8], us - 500);
+        Act::Done(if (us / 1000).is_multiple_of(10) { vec![status] } else { Vec::new() })
+    });
     gui.ok("PUT", "/api/rest-of-bus", Some(json!({"enabled": false})));
     gui.ok("POST", "/api/start", None);
-    first_side.send(&hello(2, 0));
-    first_side.send(&frame_bytes(0x120, &[0; 8], 1));
     let first = gui.events(0);
-    first.wait(|s| !s.traces().is_empty());
+    first.wait(|s| s.traces().len() > 2);
     let seen = first.all().iter().map(|e| e["seq"].as_u64().unwrap()).max().unwrap();
     drop(first);
     gui.ok("POST", "/api/stop", None);
     gui.wait_until(|s| s["running"] == false);
-    drop(first_side); // closes it and removes its socket
-    let again_side = side(&tmp);
     gui.ok("POST", "/api/start", None);
-    again_side.send(&hello(2, 0));
-    again_side.send(&frame_bytes(0x120, &[0; 8], 2));
     let again = gui.events(seen);
-    again.wait(|s| !s.traces().is_empty());
+    again.wait(|s| s.traces().len() > 2);
     let kinds: Vec<Value> = again.all().iter().map(|e| e["type"].clone()).collect();
-    let at = |kind: &str| kinds.iter().position(|k| k == kind).unwrap();
-    assert!(at("reset") < at("trace"));
-    assert_eq!(
-        again.traces().iter().map(|e| e["entry"]["time_us"].clone()).collect::<Vec<_>>(),
-        [json!(2)]
-    );
+    assert_eq!(kinds[0], "reset", "{kinds:?}");
+    let times = sim_us(&again.traces()); // of the second Simulation only
+    assert!(times[0] < 10_000 && times.windows(2).all(|w| w[1] == w[0] + 10_000), "{times:?}");
 }
 
 #[test]
@@ -1033,11 +945,7 @@ fn malformed_requests_get_an_answer() {
 fn the_network_gives_the_units_of_its_signals() {
     let Some(openeac) = needs_openeac() else { return };
     let (gui, tmp) = (Gui::new(), TempDir::new());
-    gui.ok(
-        "POST",
-        "/api/ecus",
-        Some(json!({"manifest": door_manifest(&tmp, &openeac, "door.sock")})),
-    );
+    gui.ok("POST", "/api/ecus", Some(json!({"manifest": door_manifest(&tmp, &openeac)})));
     let units = &gui.ok("GET", "/api/state", None)["network"]["units"];
     assert_eq!(units["VehicleSpeed"], "km/h");
     assert_eq!(units["DoorTemp"], "degC");

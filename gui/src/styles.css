@@ -307,9 +307,6 @@ h2 {
   color: var(--bad);
   font-weight: 700;
 }
-.clock-host {
-  color: var(--tx);
-}
 .details {
   border-top: 1px solid var(--line);
   padding: 8px 12px;

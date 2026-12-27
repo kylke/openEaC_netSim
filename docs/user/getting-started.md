@@ -11,7 +11,7 @@ netsim plays the bus around emulated ECUs. An ECU Application (openEaC's Door, f
 ```
   emulator (ECU under test)                 netsim
  ┌─────────────────────────┐  step protocol ┌──────────────────────────────┐
- │ Door ECU Application    │◄──────────────►│ router of bus "Body"         │
+ │ Door ECU Application    │◄──────────────►│ bus "Body"                   │
  │   CAN controller 0      │    (two pipes) │   ├─ Rest of Bus (the Bcm)   │
  └─────────────────────────┘                │   └─ Trace ─► terminal / GUI │
                                             └──────────────────────────────┘
@@ -21,7 +21,7 @@ What netsim needs to know about an ECU under test is in its **ECU Manifest**, a 
 
 ## Requirements
 
-- Linux, or WSL 2 on Windows. The ECUs' pipes and sockets need a Linux file system: on WSL, not under `/mnt/c`.
+- Linux, or WSL 2 on Windows. The ECUs' pipes need a Linux file system: on WSL, not under `/mnt/c`.
 - netsim itself: a release binary (Linux x86_64 or aarch64), or Rust 1.95 or later (`cargo`) to build it from a clone.
 - For the GUI built from a clone: Node 22 or later, only to build its front end once, before building netsim. A release binary already holds it.
 - ECU Applications to run. The examples use openEaC's Door, cloned next to netsim (`../openEaC`) and built.

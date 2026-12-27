@@ -76,12 +76,10 @@ export function App() {
             waits for {state.clock.waits_for}
           </span>
         )}
-        {state.simulation_time && (
-          <select value={state.pace} onChange={(e) => run(() => api.setPace(e.target.value as Pace))} aria-label="pace" title="It never changes the Trace.">
-            <option value="real_time">at most real time</option>
-            <option value="fastest">as fast as possible</option>
-          </select>
-        )}
+        <select value={state.pace} onChange={(e) => run(() => api.setPace(e.target.value as Pace))} aria-label="pace" title="It never changes the Trace.">
+          <option value="real_time">at most real time</option>
+          <option value="fastest">as fast as possible</option>
+        </select>
         <span className="grow" />
         <span className="muted file" title={state.file ?? ""}>
           {state.file ? state.file.split("/").pop() : "unsaved Simulation"}

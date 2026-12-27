@@ -4,7 +4,7 @@ import { apply, bounded, connected, CONSOLE_LINES, GAP, NOTHING, type Held } fro
 import { MAX_ENTRIES, TraceStore } from "./trace";
 import type { Entry, State } from "./types";
 
-const entry = (host_us: number) => ({ dir: "tx", host_us }) as Entry;
+const entry = (sim_us: number) => ({ dir: "tx", sim_us }) as Entry;
 const state = (seq: number) => ({ seq, simulation: { state: "running", ecus: [] } }) as unknown as State;
 const empty: Held = NOTHING;
 
@@ -12,7 +12,7 @@ describe("a batch", () => {
   it("puts Trace entries in the store, and nothing else changes", () => {
     const trace = new TraceStore();
     expect(apply(empty, [{ seq: 1, type: "trace", entry: entry(1) }, { seq: 2, type: "trace", entry: entry(2) }], trace)).toBeNull();
-    expect(trace.entries.map((e) => e.host_us)).toEqual([1, 2]);
+    expect(trace.entries.map((e) => e.sim_us)).toEqual([1, 2]);
   });
 
   it("a reset drops the Trace, consoles and notes held before it", () => {
@@ -20,7 +20,7 @@ describe("a batch", () => {
     trace.add([entry(0)]);
     const held = { ...empty, consoles: { door: ["old"] }, notes: [{ seq: 1, text: "old" }] };
     const after = apply(held, [{ seq: 5, type: "reset" }, { seq: 6, type: "trace", entry: entry(6) }], trace)!;
-    expect(trace.entries.map((e) => e.host_us)).toEqual([6]);
+    expect(trace.entries.map((e) => e.sim_us)).toEqual([6]);
     expect(after.consoles).toEqual({});
     expect(after.notes).toEqual([]);
   });
@@ -55,7 +55,7 @@ describe("a large batch", () => {
     const held = { ...empty };
     expect(apply(held, events, trace)).toBeNull();
     expect(trace.entries.length).toBe(MAX_ENTRIES); // the newest, as the store keeps them
-    expect(trace.entries[MAX_ENTRIES - 1].host_us).toBe(199_999);
+    expect(trace.entries[MAX_ENTRIES - 1].sim_us).toBe(199_999);
     expect(held.seq).toBe(200_000);
   });
 });

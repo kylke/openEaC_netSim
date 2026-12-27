@@ -11,8 +11,7 @@ use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
-use netsim_core::channel::Frame;
-use netsim_core::ecu::Ecu;
+use netsim_core::frame::Frame;
 use netsim_core::manifest;
 use netsim_core::network::{self, Network};
 use netsim_core::paths::{abspath, normpath};
@@ -21,13 +20,11 @@ use regex::Regex;
 
 /// apps/door/config.star: buses = {"Body": "CAN0"}; CAN0 is id 0 in target.star.
 /// The Door's hand-written ECU Manifests repeat it (manifests.rs).
-pub const DOOR_BUSES: [(&str, u64); 1] = [("Body", 0)];
+pub const DOOR_BUSES: [(&str, u8); 1] = [("Body", 0)];
 
-/// Host time, as CONSOLE: only a guard against a hang (in one `run_until`, or
+/// Host time: only a guard against a hang (in one `run_until`, or
 /// at the start), never a test of timing.
 pub const HANG: Duration = Duration::from_secs(10);
-/// How long `wait_console` waits, unless a test says otherwise.
-pub const CONSOLE: Duration = Duration::from_secs(2);
 
 pub fn sim_dir() -> PathBuf {
     match std::env::var_os("EAC_TESTBED_DIR") {
@@ -82,16 +79,6 @@ pub fn door_network() -> Arc<Network> {
     network("networks/door-supplier/door.star", "DOOR", &DOOR)
 }
 
-/// An ECU Application of this repository; buses: bus name -> CAN controller
-/// id (its implements(buses), through the Target Description).
-pub fn ecu_application(name: &str, buses: &[(&str, u64)]) -> Ecu {
-    let directory = apps_dir().join(name);
-    let channels = buses.iter().map(|(bus, controller)| (*bus, directory.join(format!("{name}.can{controller}.sock"))));
-    Ecu::new([directory.join(format!("{name}-run")).display().to_string()], channels)
-        .start()
-        .unwrap_or_else(|e| panic!("{name}: {e}"))
-}
-
 /// What the Door writes on its console when the stack reports a problem
 /// (Door.c, Door_DetError, ErrorHook, ShutdownHook).
 fn trouble() -> Regex {
@@ -106,7 +93,7 @@ fn check_console(console: &[String]) {
 }
 
 /// One Door at a time: tests run in parallel, and Doors would share their
-/// pipes and their socket.
+/// pipes.
 fn one_door() -> MutexGuard<'static, ()> {
     static ONE_DOOR: Mutex<()> = Mutex::new(());
     ONE_DOOR.lock().unwrap_or_else(|e| e.into_inner()) // a failed test's Door is gone
@@ -148,7 +135,7 @@ impl Door {
         let mut notes = Vec::new();
         for event in self.events.events.try_iter() {
             match &*event {
-                Event::Trace(t) if t.ecu.is_some() => seen.frames.push((t.sim_us.unwrap(), t.frame)),
+                Event::Trace(t) if t.ecu.is_some() => seen.frames.push((t.sim_us, t.frame)),
                 Event::Console { line, .. } => seen.console.push(line.clone()),
                 Event::Note { text, .. } => notes.push(text.clone()),
                 _ => {}
@@ -181,13 +168,12 @@ fn start_door(rest_of_bus: bool) -> Door {
     let directory = apps_dir().join("door");
     // The manifest, but for where the Door was built and that it runs right here.
     let mut manifest = manifest::load(&sim_dir().join("apps/door/door.ecu.json")).unwrap_or_else(|e| panic!("{e}"));
-    let step = manifest.step.as_mut().unwrap();
     // A Door that stands still sees no Ctrl-C: it must not outlive an
     // interrupted test, or it would hold its pipes against the next.
     let run = directory.join("door-run").display().to_string();
-    step.command = Some(["setpriv", "--pdeathsig", "KILL", &run, "--step"].map(String::from).to_vec());
-    step.input = directory.join("door.step.in");
-    step.output = directory.join("door.step.out");
+    manifest.command = Some(["setpriv", "--pdeathsig", "KILL", &run, "--step"].map(String::from).to_vec());
+    manifest.step.input = directory.join("door.step.in");
+    manifest.step.output = directory.join("door.step.out");
     let network = Network::clone(&door_network());
     let time = SimulationTime { held: true, ..SimulationTime::default() };
     let simulation = Simulation::in_simulation_time(network, vec![(manifest, false)], rest_of_bus, HANG, time).unwrap();
@@ -205,29 +191,4 @@ pub fn door() -> Door {
 /// The Door with the Bcm, the rest of the body network, played around it.
 pub fn door_and_bcm() -> Door {
     start_door(true)
-}
-
-/// The Door on its Bus Channel, in host time.
-pub struct BusChannelDoor(Ecu, #[allow(dead_code)] MutexGuard<'static, ()>);
-
-impl Deref for BusChannelDoor {
-    type Target = Ecu;
-    fn deref(&self) -> &Ecu {
-        &self.0
-    }
-}
-
-impl Drop for BusChannelDoor {
-    fn drop(&mut self) {
-        let console = self.0.console();
-        self.0.stop();
-        if !std::thread::panicking() {
-            check_console(&console);
-        }
-    }
-}
-
-pub fn bus_channel_door() -> BusChannelDoor {
-    let one = one_door();
-    BusChannelDoor(ecu_application("door", &DOOR_BUSES), one)
 }

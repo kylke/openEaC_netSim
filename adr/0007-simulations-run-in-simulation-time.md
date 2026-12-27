@@ -1,5 +1,5 @@
 ---
-status: accepted; amends 0006 ("Host time first"); built in steps: it is the default, and host time, still there on request, goes last
+status: accepted; amends 0006 ("Host time first"); built in steps, now complete: host time is gone, with the Bus Channels and the counting of lost Frames
 ---
 
 # Simulations run in simulation time

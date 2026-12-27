@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Runs an ECU Application: the command that starts its emulator (e.g. the run
-//! script openEaC's build generates), its Bus Channels and its console.
+//! script openEaC's build generates) and its console.
 
 use std::collections::VecDeque;
 use std::fmt;
@@ -12,44 +12,15 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use crate::channel::{BusChannel, ConnectOptions, Frame, ProtocolError};
-use crate::paths::strerror;
 use crate::sys::wait_ready;
 
-/// How long each channel's hello may take once connected.
-pub const HELLO_WAIT: Duration = Duration::from_secs(5);
 /// From SIGTERM to SIGKILL, when stopping.
 pub const STOP_GRACE: Duration = Duration::from_secs(10);
 /// How often to look whether the console has been read.
 const CONSOLE_RETRY: Duration = Duration::from_micros(200);
 
-/// A listener of one bus's Frames: (bus, frame).
-pub type BusListener = Arc<dyn Fn(&str, &Frame) + Send + Sync>;
 /// A listener of console lines.
 pub type ConsoleListener = Arc<dyn Fn(&str) + Send + Sync>;
-
-/// Why an ECU did not start.
-#[derive(Debug)]
-pub enum EcuError {
-    /// Its command could not run.
-    Spawn(io::Error),
-    /// A Bus Channel could not be connected.
-    Connect(io::Error),
-    /// A channel did not start with a hello, or spoke an unknown version.
-    Protocol(ProtocolError),
-}
-
-impl fmt::Display for EcuError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            EcuError::Spawn(e) => write!(f, "cannot start: {}", strerror(e)),
-            EcuError::Connect(e) => write!(f, "cannot connect to its Bus Channels: {}", strerror(e)),
-            EcuError::Protocol(e) => e.fmt(f),
-        }
-    }
-}
-
-impl std::error::Error for EcuError {}
 
 /// No console line matched in time. Carries the console, as Python's
 /// AssertionError printed it.
@@ -74,45 +45,20 @@ impl fmt::Display for ConsoleTimeout {
 
 impl std::error::Error for ConsoleTimeout {}
 
-/// How to run an ECU: `Ecu::new(command, channels)`, then options, then
-/// `start()` (or `spawn()` then `connect()`).
+/// How to run an ECU: `Ecu::new(command)`, then options, then `start()`.
 #[derive(Clone)]
 pub struct Builder {
     command: Vec<String>,
-    channels: Vec<(String, PathBuf)>,
-    connect_timeout: Duration,
     cwd: Option<PathBuf>,
-    on_received: Option<BusListener>,
-    on_sent: Option<BusListener>,
     on_console: Option<ConsoleListener>,
-    queue_received: bool,
-    exits_with_ecu: bool,
-    /// The pipe an ECU in simulation time stands still at.
+    /// The pipe it stands still at.
     step_input: Option<PathBuf>,
 }
 
 impl Builder {
-    /// How long to retry connecting each channel (default 5 s).
-    pub fn connect_timeout(mut self, d: Duration) -> Self {
-        self.connect_timeout = d;
-        self
-    }
-
     /// The folder the command runs in.
     pub fn cwd(mut self, p: impl AsRef<Path>) -> Self {
         self.cwd = Some(p.as_ref().to_path_buf());
-        self
-    }
-
-    /// Sees each channel's received Frames, from the first one, on reader threads.
-    pub fn on_received(mut self, f: impl Fn(&str, &Frame) + Send + Sync + 'static) -> Self {
-        self.on_received = Some(Arc::new(f));
-        self
-    }
-
-    /// Sees each Frame sent to the ECU, once written.
-    pub fn on_sent(mut self, f: impl Fn(&str, &Frame) + Send + Sync + 'static) -> Self {
-        self.on_sent = Some(Arc::new(f));
         self
     }
 
@@ -122,50 +68,32 @@ impl Builder {
         self
     }
 
-    /// Keep received Frames for `receive()` (default true).
-    pub fn queue_received(mut self, b: bool) -> Self {
-        self.queue_received = b;
-        self
-    }
-
-    /// The command runs as long as the ECU does (it is the emulator, not a
-    /// launcher that returns at once): connecting gives up as soon as it exits.
-    pub fn exits_with_ecu(mut self, b: bool) -> Self {
-        self.exits_with_ecu = b;
-        self
-    }
-
-    /// The ECU runs in simulation time and stands still at this pipe: stopping
+    /// The ECU stands still at this pipe between Steps: stopping
     /// wakes it, since it would not see the SIGTERM there.
     pub fn stands_at(mut self, step_input: impl AsRef<Path>) -> Self {
         self.step_input = Some(step_input.as_ref().to_path_buf());
         self
     }
 
-    /// Runs the command (after removing any file at the channels' paths);
-    /// its channels are not connected yet.
-    pub fn spawn(self) -> Result<Ecu, EcuError> {
-        for (_, path) in &self.channels {
-            let _ = std::fs::remove_file(path);
-        }
-        let (reader, writer) = io::pipe().map_err(EcuError::Spawn)?;
+    /// Runs the command.
+    pub fn start(self) -> io::Result<Ecu> {
+        let (reader, writer) = io::pipe()?;
         let mut command = Command::new(&self.command[0]);
         command
             .args(&self.command[1..])
             .stdin(Stdio::null())
-            .stdout(writer.try_clone().map_err(EcuError::Spawn)?)
+            .stdout(writer.try_clone()?)
             .stderr(writer);
         if let Some(cwd) = &self.cwd {
             command.current_dir(cwd);
         }
-        let console_pipe = reader.try_clone().map_err(EcuError::Spawn)?;
-        let child = command.spawn().map_err(EcuError::Spawn)?;
+        let console_pipe = reader.try_clone()?;
+        let child = command.spawn()?;
         drop(command); // closes our copies of the pipe's write end
         let inner = Arc::new(Inner {
             pid: AtomicU32::new(child.id()),
             child: Mutex::new(Some(child)),
             status: Mutex::new(None),
-            channels: Mutex::new(Vec::new()),
             console: Arc::new(ConsoleState::default()),
             console_pipe,
             stopped: AtomicBool::new(false),
@@ -176,22 +104,8 @@ impl Builder {
         let (console, on_console) = (inner.console.clone(), inner.builder.on_console.clone());
         std::thread::Builder::new()
             .name("ecu-console".into())
-            .spawn(move || read_console(&console, on_console.as_ref(), reader))
-            .map_err(EcuError::Spawn)?;
+            .spawn(move || read_console(&console, on_console.as_ref(), reader))?;
         Ok(Ecu { inner })
-    }
-
-    /// Runs the command and connects its channels, waiting for each one's
-    /// hello. On a failure, stops what it started.
-    pub fn start(self) -> Result<Ecu, EcuError> {
-        let ecu = self.spawn()?;
-        match ecu.connect() {
-            Ok(()) => Ok(ecu),
-            Err(e) => {
-                ecu.stop();
-                Err(e)
-            }
-        }
     }
 }
 
@@ -217,7 +131,6 @@ struct Inner {
     child: Mutex<Option<Child>>,
     /// Its exit status, once it ended (negative: the signal that ended it).
     status: Mutex<Option<i32>>,
-    channels: Mutex<Vec<(String, BusChannel)>>,
     console: Arc<ConsoleState>,
     /// To see whether the console holds bytes that are not read yet.
     console_pipe: io::PipeReader,
@@ -238,65 +151,15 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Ecu {
-    /// `command`: the program and its arguments; `channels`: (bus, socket
-    /// path) of each controller, in the order the emulator serves them.
+    /// `command`: the program and its arguments.
     #[allow(clippy::new_ret_no_self)]
-    pub fn new<S: Into<String>, B: Into<String>, P: AsRef<Path>>(
-        command: impl IntoIterator<Item = S>,
-        channels: impl IntoIterator<Item = (B, P)>,
-    ) -> Builder {
+    pub fn new<S: Into<String>>(command: impl IntoIterator<Item = S>) -> Builder {
         Builder {
             command: command.into_iter().map(Into::into).collect(),
-            channels: channels.into_iter().map(|(b, p)| (b.into(), p.as_ref().to_path_buf())).collect(),
-            connect_timeout: Duration::from_secs(5),
             cwd: None,
-            on_received: None,
-            on_sent: None,
             on_console: None,
-            queue_received: true,
-            exits_with_ecu: false,
             step_input: None,
         }
-    }
-
-    /// Connects its channels in order, then waits for each one's hello.
-    pub fn connect(&self) -> Result<(), EcuError> {
-        let b = &self.inner.builder;
-        for (bus, path) in &b.channels {
-            let mut options = ConnectOptions {
-                connect_timeout: b.connect_timeout,
-                queue_received: b.queue_received,
-                ..ConnectOptions::default()
-            };
-            if let Some(f) = &b.on_received {
-                let (f, bus) = (f.clone(), bus.clone());
-                options.on_received = Some(Arc::new(move |frame: &Frame| f(&bus, frame)));
-            }
-            if let Some(f) = &b.on_sent {
-                let (f, bus) = (f.clone(), bus.clone());
-                options.on_sent = Some(Arc::new(move |frame: &Frame| f(&bus, frame)));
-            }
-            if b.exits_with_ecu {
-                let ecu = self.clone();
-                options.alive = Some(Arc::new(move || ecu.poll().is_none()));
-            }
-            let channel = BusChannel::connect(path, options).map_err(EcuError::Connect)?;
-            lock(&self.inner.channels).push((bus.clone(), channel));
-        }
-        for (_, channel) in self.channels() {
-            channel.expect_hello(HELLO_WAIT).map_err(EcuError::Protocol)?;
-        }
-        Ok(())
-    }
-
-    /// Its channels, in order.
-    pub fn channels(&self) -> Vec<(String, BusChannel)> {
-        lock(&self.inner.channels).clone()
-    }
-
-    /// The channel of a bus.
-    pub fn channel(&self, bus: &str) -> Option<BusChannel> {
-        lock(&self.inner.channels).iter().find(|(b, _)| b == bus).map(|(_, c)| c.clone())
     }
 
     /// The command's process id.
@@ -390,8 +253,7 @@ impl Ecu {
         lock(&self.inner.console.lines).unread.clear();
     }
 
-    /// Closes its channels, stops its command (SIGTERM, then SIGKILL after
-    /// 10 s) and removes the files at its channels' paths.
+    /// Stops its command: SIGTERM, then SIGKILL after 10 s.
     pub fn stop(&self) {
         self.inner.stopped.store(true, Ordering::Relaxed);
         stop(&self.inner);
@@ -400,9 +262,6 @@ impl Ecu {
 
 /// What `Ecu::stop` does.
 fn stop(inner: &Inner) {
-    for (_, channel) in lock(&inner.channels).clone() {
-        channel.close();
-    }
     let mut code = None;
     let mut child = lock(&inner.child);
     if let Some(c) = child.as_mut() {
@@ -432,9 +291,6 @@ fn stop(inner: &Inner) {
     drop(child); // poll() takes the status, then the child: never both the other way
     if code.is_some() {
         *lock(&inner.status) = code;
-    }
-    for (_, path) in &inner.builder.channels {
-        let _ = std::fs::remove_file(path);
     }
 }
 
@@ -505,12 +361,12 @@ mod tests {
         let listener = told.clone();
         let script = "for i in 1 2 3 4 5; do echo $i; done; printf 6; echo x > $0; sleep 20";
         let done = std::env::temp_dir().join(format!("netsim-console-{}", std::process::id()));
-        let ecu = Ecu::new(["sh", "-c", script, done.to_str().unwrap()], [] as [(&str, &str); 0])
+        let ecu = Ecu::new(["sh", "-c", script, done.to_str().unwrap()])
             .on_console(move |line| {
                 std::thread::sleep(Duration::from_millis(20));
                 lock(&listener).push(line.to_string());
             })
-            .spawn()
+            .start()
             .unwrap();
         while !done.exists() {
             std::thread::sleep(Duration::from_millis(1));

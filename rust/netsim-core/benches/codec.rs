@@ -6,12 +6,11 @@
 //! Frame, 19.5 us to encode it, and 5.8 us for COBS and the record.
 
 use std::hint::black_box;
-use std::time::Instant;
 
 use criterion::{criterion_group, criterion_main, Criterion};
-use netsim_core::channel::{cobs_decode, cobs_encode, frame_record, parse_record};
 use netsim_core::codec::{decode, decode_each, encode, physical};
 use netsim_core::network::{ByteOrder, Conversion, Frame, Number, Pdu, SendMode, Signal};
+use netsim_core::step::{cobs_decode, cobs_encode, frame_record, parse_step_record};
 
 fn eight_signals() -> Frame {
     let signals = (0..8)
@@ -70,25 +69,24 @@ fn benches(c: &mut Criterion) {
         .collect();
     c.bench_function("encode 8 Signals", |b| b.iter(|| encode(black_box(&frame), black_box(&values))));
 
-    let mut record = Vec::new();
+    let mut record = vec![0x01, 0]; // of controller 0
     frame_record(0x120, &data, false, 100_000, &mut record);
     let mut wire = Vec::new();
     cobs_encode(&record, &mut wire);
     let run = &wire[..wire.len() - 1];
-    let now = Instant::now();
     let mut buffer = Vec::with_capacity(32);
     c.bench_function("COBS decode + parse a frame record", |b| {
         b.iter(|| {
             buffer.clear();
             cobs_decode(black_box(run), &mut buffer).unwrap();
-            parse_record(&buffer, now)
+            parse_step_record(&buffer)
         })
     });
     let mut out = Vec::with_capacity(64);
     c.bench_function("frame record + COBS encode", |b| {
         b.iter(|| {
             out.clear();
-            record.clear();
+            record.truncate(2);
             frame_record(0x120, black_box(&data), false, 0, &mut record);
             cobs_encode(&record, &mut out);
         })

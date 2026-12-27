@@ -16,9 +16,9 @@ use common::{body_star, change_json, needs_openeac, write_manifest, TempDir};
 fn manifests_come_after_the_files_ecus_and_are_started() {
     let Some(openeac) = needs_openeac() else { return };
     let tmp = TempDir::new();
-    let door = write_manifest(tmp.path(), &[("Body", "door.sock")], "Door", None, "door.ecu.json");
+    let door = write_manifest(tmp.path(), &["Body"], "Door", None, "door.ecu.json");
     change_json(&door, serde_json::json!({"command": ["true"]}));
-    let bcm = write_manifest(tmp.path(), &[("Body", "bcm.sock")], "Bcm", None, "bcm.ecu.json");
+    let bcm = write_manifest(tmp.path(), &["Body"], "Bcm", None, "bcm.ecu.json");
     change_json(&bcm, serde_json::json!({"application": "bcm", "command": ["true"]}));
     let file = tmp.join("door.sim.json");
     let simulation = serde_json::json!({

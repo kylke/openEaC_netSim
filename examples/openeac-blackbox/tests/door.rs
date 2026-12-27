@@ -7,8 +7,8 @@ mod common;
 use std::collections::{HashMap, HashSet};
 
 use common::{door, door_and_bcm, door_network, Seen};
-use netsim_core::channel::Frame;
 use netsim_core::codec::decode;
+use netsim_core::frame::Frame;
 
 const PERIOD_US: i64 = 100_000;
 const TOLERANCE_US: i64 = 1_000; // task scheduling in the ECU

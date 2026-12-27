@@ -10,11 +10,9 @@
 mod common;
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
-use std::time::{Duration, Instant};
+use std::process::{Command, Output};
 
-use common::{body_star, door_star, hello, needs_openeac, write_manifest, EcuSide, TempDir};
-use netsim_core::channel::{cobs_encode, frame_record};
+use common::{body_star, door_star, needs_openeac, write_manifest, Act, StepEcu, TempDir, EXTENDED};
 use serde_json::{json, Value};
 
 fn expected_path(name: &str) -> PathBuf {
@@ -45,22 +43,16 @@ fn normalize(text: &str, tmp: &Path, openeac: &Path) -> String {
         .replace(&openeac.display().to_string(), "<openEaC>")
 }
 
-/// {exit, stdout (lines, or JSON objects without host_us), stderr (sorted lines)}.
+/// {exit, stdout (lines, or JSON objects), stderr (sorted lines, without the speed of the run)}.
 fn result(o: &Output, tmp: &Path, openeac: &Path, jsonl: bool) -> Value {
     let out = normalize(&String::from_utf8_lossy(&o.stdout), tmp, openeac);
     let stdout: Vec<Value> = if jsonl {
-        out.lines()
-            .map(|l| {
-                let mut entry: Value = serde_json::from_str(l).unwrap();
-                entry.as_object_mut().unwrap().remove("host_us");
-                entry
-            })
-            .collect()
+        out.lines().map(|l| serde_json::from_str(l).unwrap()).collect()
     } else {
         out.lines().map(|l| json!(l)).collect()
     };
     let err = normalize(&String::from_utf8_lossy(&o.stderr), tmp, openeac);
-    let mut stderr: Vec<&str> = err.lines().collect();
+    let mut stderr: Vec<&str> = err.lines().filter(|l| !l.contains(" of simulation time in ")).collect();
     stderr.sort();
     json!({"exit": o.status.code(), "stdout": stdout, "stderr": stderr})
 }
@@ -89,63 +81,40 @@ fn show() {
     }
 }
 
-/// A frame record on the wire, a 29-bit identifier too.
-fn frame(can_id: u32, data: &[u8], time_us: u32, extended: bool) -> Vec<u8> {
-    let mut record = Vec::new();
-    frame_record(can_id, data, extended, time_us, &mut record);
-    let mut wire = Vec::new();
-    cobs_encode(&record, &mut wire);
-    wire
-}
-
 /// The Trace of what the Door sends that a network may not expect: an
-/// unknown identifier, a Frame too short or too long, another ECU's Frame, the
-/// last ECU time, a 29-bit identifier.
+/// unknown identifier, a Frame too short or too long, another ECU's Frame, a
+/// 29-bit identifier.
 #[test]
 fn trace_edge_cases() {
     let Some(openeac) = needs_openeac() else { return };
-    let records = [
-        frame(0x120, &[0x02, 0x01, 0x23, 0x15, 0, 0, 0, 0], 100_000, false),
-        frame(0x121, &[0x00, 0x02], 1_000_000, false),
-        frame(0x555, &[0xab], 1_000_001, false),
-        frame(0x120, &[0x01], 1_000_002, false),
-        frame(0x200, &[0x02, 0x34, 0x12, 0x01, 0, 0, 0, 0], 1_000_003, false), // the Bcm's Frame, sent by the Door
-        frame(0x120, &[0xff; 8], u32::MAX, false),
-        frame(0x1ABCDEF, &[0; 8], 5, true),
-    ]
-    .concat();
     for format in ["text", "jsonl"] {
         let tmp = TempDir::new();
-        let side = EcuSide::new(tmp.join("Door.sock"));
-        let manifest = write_manifest(tmp.path(), &[("Body", path(&side.path))], "Door", None, "door.ecu.json");
-        let child = Command::new(env!("CARGO_BIN_EXE_netsim"))
-            .args([
-                "trace",
-                "--host-time",
-                "--network",
-                path(&body_star(&openeac)),
-                "--manifest",
-                path(&manifest),
-                "--format",
-                format,
-            ])
-            .current_dir(tmp.path())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        side.send(&hello(2, 0));
-        side.send(&records);
-        std::thread::sleep(Duration::from_millis(300));
-        side.close();
-        let deadline = Instant::now() + Duration::from_secs(10);
-        let pid = child.id();
-        let (done, output) = std::sync::mpsc::channel();
-        std::thread::spawn(move || done.send(child.wait_with_output().unwrap()));
-        let o = output.recv_timeout(deadline - Instant::now()).unwrap_or_else(|_| {
-            let _ = Command::new("kill").args(["-KILL", &pid.to_string()]).status();
-            panic!("netsim trace did not exit")
+        let door = StepEcu::new(tmp.path(), "door", |s| {
+            Act::Done(match s.until_ns {
+                1_002_000 => vec![(0, 0x120, vec![0x02, 0x01, 0x23, 0x15, 0, 0, 0, 0], 102)],
+                2_002_000 => vec![
+                    (0, 0x121, vec![0x00, 0x02], 1_102),
+                    (0, 0x555, vec![0xab], 1_202),
+                    (0, 0x120, vec![0x01], 1_302),
+                    (0, 0x200, vec![0x02, 0x34, 0x12, 0x01, 0, 0, 0, 0], 1_402), // the Bcm's Frame, sent by the Door
+                    (0, 0x120, vec![0xff; 8], 1_502),
+                    (0, 0x1ABCDEF | EXTENDED, vec![0; 8], 1_602),
+                ],
+                _ => return Act::End(Vec::new()),
+            })
         });
+        let manifest = door.manifest(tmp.path(), "door", "Door");
+        let network = body_star(&openeac);
+        let args = [
+            "trace",
+            "--network",
+            path(&network),
+            "--manifest",
+            path(&manifest),
+            "--format",
+            format,
+        ];
+        let o = netsim(&args, tmp.path());
         check(&format!("trace-body-{format}"), result(&o, tmp.path(), &openeac, format == "jsonl"));
     }
 }
@@ -157,9 +126,9 @@ fn errors() {
     let tmp = TempDir::new();
     let bad = tmp.write(
         "bad.ecu.json",
-        r#"{"format": "netsim-ecu/1", "application": "x", "ecu": "Door", "chanels": []}"#,
+        r#"{"format": "netsim-ecu/2", "application": "x", "ecu": "Door", "chanels": []}"#,
     );
-    let ghost = write_manifest(tmp.path(), &[("Body", "x.sock")], "Ghost", None, "ghost.ecu.json");
+    let ghost = write_manifest(tmp.path(), &["Body"], "Ghost", None, "ghost.ecu.json");
     let body = body_star(&openeac);
     let nowhere = tmp.join("nowhere.star");
     let cases: [(&str, Vec<&str>); 4] = [

@@ -115,14 +115,9 @@ export function formatG(value: number, precision: number): string {
   return sign + whole + (fraction ? "." + fraction : "");
 }
 
-/** In simulation time, that time, for every Frame. Otherwise ECU time for rx
- * (the one to judge its periods in), host time for tx, ext and for an rx Frame
- * without ECU time. Labelled as such. */
-export function timeText(e: Entry): { clock: "simulation" | "ecu" | "host"; text: string } {
-  const text = (us: number) => (us / 1e6).toFixed(6);
-  if (e.sim_us !== undefined) return { clock: "simulation", text: text(e.sim_us) };
-  if (e.dir === "rx" && e.time_us !== null) return { clock: "ecu", text: text(e.time_us) };
-  return { clock: "host", text: text(e.host_us ?? 0) };
+/** When it was sent, in seconds of simulation time. */
+export function timeText(e: Entry): string {
+  return (e.sim_us / 1e6).toFixed(6);
 }
 
 /** Where the clock is, and how fast it goes: "12.3 s, 0.98 × real time". */

@@ -14,12 +14,12 @@ use netsim_core::simulation::{Event, SetupEcu, SimulationSetup};
 fn a_started_ecu_is_noted_with_its_command() {
     let Some(openeac) = needs_openeac() else { return };
     let tmp = TempDir::new();
-    let manifest = write_manifest(tmp.path(), &[("Body", "door.sock")], "Door", None, "door.ecu.json");
+    let manifest = write_manifest(tmp.path(), &["Body"], "Door", None, "door.ecu.json");
     // It exits at once: the start fails, after the note.
     change_json(&manifest, serde_json::json!({"command": ["sh", "-c", "exit 0"]}));
     let simulation = SimulationSetup::new(vec![SetupEcu::new(&manifest, false)])
         .with_network(door_star(&openeac), None)
-        .create_in_host_time(Duration::from_secs(5), &[])
+        .create(Duration::from_secs(5))
         .unwrap();
     let subscription = simulation.subscribe(1024);
     let _ = simulation.start();

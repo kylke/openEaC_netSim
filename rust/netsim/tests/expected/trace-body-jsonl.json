@@ -1,8 +1,8 @@
 {
   "exit": 0,
   "stderr": [
-    "netsim: door: Bus Channel Body closed",
-    "netsim: door: Bus Channel Body: controller 0, protocol version 2",
+    "netsim: door: its step pipes closed",
+    "netsim: door: joined at 0.000002 s of its clock: step protocol version 1, CAN controllers 0",
     "netsim: door: the manifest has no command: attaching to the running ECU",
     "netsim: network BODY: oem"
   ],
@@ -28,7 +28,8 @@
         "DoorOpen": 0,
         "DoorTemp": 21
       },
-      "time_us": 100000
+      "sim_us": 100,
+      "time_us": 102
     },
     {
       "bus": "Body",
@@ -45,7 +46,8 @@
       "signals": {
         "WindowPos": 512
       },
-      "time_us": 1000000
+      "sim_us": 1100,
+      "time_us": 1102
     },
     {
       "bus": "Body",
@@ -58,7 +60,8 @@
       "physical": {},
       "problem": "unknown",
       "signals": {},
-      "time_us": 1000001
+      "sim_us": 1200,
+      "time_us": 1202
     },
     {
       "bus": "Body",
@@ -81,7 +84,8 @@
         "DoorOpen": 1,
         "DoorTemp": 0
       },
-      "time_us": 1000002
+      "sim_us": 1300,
+      "time_us": 1302
     },
     {
       "bus": "Body",
@@ -100,7 +104,8 @@
         "LockRequest": 2,
         "VehicleSpeed": 4660
       },
-      "time_us": 1000003
+      "sim_us": 1400,
+      "time_us": 1402
     },
     {
       "bus": "Body",
@@ -123,7 +128,8 @@
         "DoorOpen": 1,
         "DoorTemp": -1
       },
-      "time_us": 4294967295
+      "sim_us": 1500,
+      "time_us": 1502
     },
     {
       "bus": "Body",
@@ -136,7 +142,8 @@
       "physical": {},
       "problem": "unknown",
       "signals": {},
-      "time_us": 5
+      "sim_us": 1600,
+      "time_us": 1602
     }
   ]
 }
