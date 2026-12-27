@@ -117,6 +117,8 @@ An outside connection shares some buses of the Simulation with programs or hardw
 
 Outside connections do not keep a Simulation with ECUs under test running: it ends with the last of them, as without connections. A Simulation without any ECU under test, which only a connection allows, plays the Rest of Bus for the outside and runs until it is stopped. Its network must be given, since no ECU Manifest names one.
 
+In simulation time, the clock's thread sends to the outside and hands over what arrives, [step by step](simulation-time.md#with-an-outside-connection): no writer's queue, and nothing dropped.
+
 ## Lost Frames
 
 The Rest of Bus and the routers follow the host time, and every ECU under test runs on its own clock. An ECU paused in a debugger, or a host too slow for all of them, loses Frames. netsim says where it sees it:

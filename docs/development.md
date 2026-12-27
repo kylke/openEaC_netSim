@@ -47,7 +47,7 @@ Clone openEaC next to this repository (`../openEaC`) to run the tests that need 
 | `netsim-core/tests/simulation.rs`, `simulation_ends.rs` | The Simulation: routers, ECU states, events, falling behind; how it and its ECUs end. |
 | `netsim-core/tests/simulation_time.rs` | Simulation time, with fake ECUs on real pipes: Steps, the order of Frames, waiting, pace, ending, taking over. |
 | `netsim-core/tests/connections.rs` | Outside connections, with a fake kind: both directions, ECUs played outside, what is flagged or dropped, opening and closing. |
-| `netsim-silkit/tests/silkit.rs` | The `silkit` connection against the real SIL Kit: an outside tool in C (`tests/peer/peer.c`, written against SIL Kit's headers), its registry, and what goes wrong. |
+| `netsim-silkit/tests/silkit.rs` | The `silkit` connection against the real SIL Kit: an outside tool in C (`tests/peer/peer.c`, written against SIL Kit's headers), one that follows its virtual time (`clocked.c`), its registry and system controller, and what goes wrong. |
 | `netsim/tests/cli.rs` | The `netsim` command, run as a process against fake ECU sides. |
 | `netsim/tests/outputs.rs` | What `netsim` prints, whole: `show`, the Trace of edge cases, error messages (below). |
 | `netsim/src/gui/tests.rs` | The GUI's server through HTTP: who may call, editing, running, events, history. |

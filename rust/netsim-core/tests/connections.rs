@@ -110,6 +110,7 @@ fn can(can_id: u32, data: &[u8]) -> OutsideFrame<'_> {
         remote: false,
         fd: false,
         data,
+        time_ns: 0,
     }
 }
 
@@ -545,5 +546,18 @@ fn a_kind_netsim_does_not_have_and_settings_its_kind_refuses() {
     assert_eq!(
         setup.create_with(SECOND, &Fake::default().kinds()).err().unwrap().to_string(),
         "connections[0]: unknown key `sped`"
+    );
+}
+
+/// This kind has no clock that a Simulation in simulation time could follow.
+#[test]
+fn a_kind_without_a_clock_is_refused_in_simulation_time() {
+    let Some(openeac) = needs_openeac() else { return };
+    let tmp = TempDir::new();
+    let (_side, setup) = door(&tmp, &openeac, vec![shares(&[("Body", None)], &["Bcm"])]);
+    let made = setup.create_in_simulation_time(SECOND, Default::default(), &Fake::default().kinds());
+    assert_eq!(
+        made.err().unwrap().to_string(),
+        "connections[0]: buses cannot be shared through fake in simulation time"
     );
 }

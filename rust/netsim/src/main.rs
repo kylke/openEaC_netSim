@@ -339,7 +339,7 @@ fn simulate(setup: Result<SimulationSetup, String>, running: &RunningArgs, save:
     let setup = setup?;
     let timeout = Duration::try_from_secs_f64(running.connect_timeout).map_err(|_| "--connect-timeout must be a number of seconds")?;
     let simulation = match running.time.simulation_time() {
-        Some(time) => setup.create_in_simulation_time(timeout, time),
+        Some(time) => setup.create_in_simulation_time(timeout, time, &running.library.kinds()),
         None => setup.create_with(timeout, &running.library.kinds()),
     };
     let simulation = Arc::new(simulation.map_err(|e| e.to_string())?);
@@ -380,6 +380,7 @@ fn simulate(setup: Result<SimulationSetup, String>, running: &RunningArgs, save:
     simulation.unsubscribe(subscription.id);
     let ran = simulation.simulation_time().map(|t| t.as_secs_f64());
     let ecus = simulation.ecus();
+    let broke = simulation.clock_broke();
     drop(simulation); // the aborter sees it is the last one
     let _ = aborter.join();
     let _ = printer.join();
@@ -392,7 +393,7 @@ fn simulate(setup: Result<SimulationSetup, String>, running: &RunningArgs, save:
     let failed = |f: Failure| ecus.iter().any(|e| e.state == EcuState::Failed && e.failure == Some(f));
     Ok(if failed(Failure::Protocol) {
         EXIT_PROTOCOL
-    } else if !started || failed(Failure::Start) {
+    } else if !started || broke || failed(Failure::Start) {
         EXIT_CHANNEL
     } else {
         EXIT_OK

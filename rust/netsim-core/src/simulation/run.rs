@@ -695,7 +695,11 @@ impl Inner {
                     }
                 },
             );
-            let open: Arc<dyn OutsideConnection> = match c.kind.open(&c.setup, events) {
+            let opened = match &self.time {
+                Some(time) => c.kind.open_with_clock(&c.setup, events, time.step()),
+                None => c.kind.open(&c.setup, events),
+            };
+            let open: Arc<dyn OutsideConnection> = match opened {
                 Ok(open) => Arc::from(open),
                 Err(error) => {
                     self.close_connections();
@@ -704,7 +708,8 @@ impl Inner {
             };
             *lock(&c.open) = Some(open.clone());
             for shared in &c.setup.buses {
-                if let Some(router) = self.router(&shared.bus) {
+                // in simulation time, the clock sends
+                if let Some(router) = self.router(&shared.bus).filter(|_| self.time.is_none()) {
                     router.attach_outside(i, kind, open.clone());
                 }
                 let name = shared.outside_name();
@@ -762,7 +767,12 @@ impl Inner {
             }
             return;
         }
+        let time_ns = frame.time_ns;
         if let Some(frame) = Frame::new(frame.can_id, frame.data, 0, frame.extended, Instant::now()) {
+            if let Some(time) = &self.time {
+                time.arrived(time_ns, router.name.clone(), frame); // for the clock to give
+                return;
+            }
             router.forward(Node::Outside(i), &frame);
             let start = *lock(&self.trace_start);
             let entry = Entry::outside(&self.network, router.name.clone(), frame, &c.setup.ecus, start);
@@ -1288,6 +1298,9 @@ impl Simulation {
             *lock(&sim.ecus[i].run) = EcuRun::default();
             sim.set_ecu(i, EcuState::Stopped, None, None);
         }
+        if let Some(time) = &sim.time {
+            time.reset();
+        }
         if let Err(error) = sim.open_connections() {
             sim.note(None, &error);
             sim.set_ended(true);
@@ -1306,7 +1319,10 @@ impl Simulation {
             }
         }
         let connected = |r: &Router| match &sim.time {
-            Some(_) => stepped.iter().any(|e| e.is_on(&r.name)),
+            Some(_) => {
+                let shares = |c: &Connection| c.setup.buses.iter().any(|b| *b.bus == *r.name);
+                stepped.iter().any(|e| e.is_on(&r.name)) || sim.connections.iter().any(shares)
+            }
             None => r.connected(),
         };
         if sim.rest_of_bus && !sim.stopping() {

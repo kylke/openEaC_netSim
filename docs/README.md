@@ -53,7 +53,7 @@ The [ADRs](../adr/) say why netsim is built as it is:
 - [0004](../adr/0004-netsim-is-a-rust-workspace-its-core-is-the-api.md): netsim is a Rust workspace, whose core is the API.
 - [0005](../adr/0005-netsim-judges-no-timing.md): netsim judges no timing, neither its own nor an ECU's.
 - [0006](../adr/0006-outside-tools-join-buses-through-outside-connections.md): outside tools join a Simulation's buses through outside connections, SIL Kit first.
-- [0007](../adr/0007-simulations-run-in-simulation-time.md): Simulations run in simulation time, one clock for the ECUs and the Rest of Bus (built for the command line, the library and the GUI; SIL Kit follows).
+- [0007](../adr/0007-simulations-run-in-simulation-time.md): Simulations run in simulation time, one clock for the ECUs and the Rest of Bus (SIL Kit's shared clock leads when there is one).
 
 ## Working on netsim
 

@@ -64,7 +64,7 @@ Nothing here can change while a Simulation runs.
 - **remove**: take it out of the Simulation.
 - **Add ECU under test…**: pick its ECU Manifest (`*.ecu.json`). The same manifest cannot be added twice.
 - **Network**: the network played, by default the one the manifests name ("from the ECU Manifests"). **Change…** picks a network file (`*.star`) and, when it defines several, the value to play. **use the manifests'** goes back to the default.
-- **Outside connections**: shown when the Simulation file has some: the buses each shares, and the ECUs played outside ([Sharing buses through SIL Kit](sil-kit.md)). They cannot be edited here; saving keeps them.
+- **Outside connections**: shown when the Simulation file has some: the buses each shares, and the ECUs played outside ([Sharing buses through SIL Kit](sil-kit.md)). They cannot be edited here; saving keeps them. In simulation time, the top bar says **waits for silkit** while [the outside tools](sil-kit.md#in-simulation-time) are not ready; the Notes say more.
 - **play the Rest of Bus**: when unticked, netsim only traces the ECUs under test.
 - **run in simulation time**: see [below](#simulation-time).
 - Below, in red: why this cannot make a Simulation yet (no network, two manifests naming different networks, an ECU not in the network…).
