@@ -30,7 +30,7 @@ use crate::ecu::{Ecu, EcuError};
 use crate::manifest::EcuManifest;
 use crate::network::Network;
 use crate::paths::strerror;
-use crate::rest_of_bus::{FrameSink, RestOfBus};
+use crate::rest_of_bus::{FrameSink, RestOfBus, UnknownSignal};
 use crate::trace::{Dir, Entry};
 
 /// How long an attached channel may stay silent at start, then how long its
@@ -1193,6 +1193,29 @@ impl Simulation {
         lock(&self.inner.rest)
             .as_ref()
             .map(|r| r.frames().iter().map(|f| f.name.clone()).collect())
+    }
+
+    /// Sets raw Signal values of the Rest of Bus ([`RestOfBus::set`]). While it
+    /// does not run, it sends no Signal: each is unknown.
+    pub fn set(&self, values: &[(&str, i128)]) -> Result<(), UnknownSignal> {
+        match (&*lock(&self.inner.rest), values.first()) {
+            (Some(rest), _) => rest.set(values),
+            (None, Some((name, _))) => Err(UnknownSignal(name.to_string())),
+            (None, None) => Ok(()),
+        }
+    }
+
+    /// The Rest of Bus stops sending that ECU's Frames until `resume`.
+    pub fn silence(&self, ecu: &str) {
+        if let Some(rest) = &*lock(&self.inner.rest) {
+            rest.silence(ecu);
+        }
+    }
+
+    pub fn resume(&self, ecu: &str) {
+        if let Some(rest) = &*lock(&self.inner.rest) {
+            rest.resume(ecu);
+        }
     }
 
     pub fn info(&self) -> SimulationInfo {

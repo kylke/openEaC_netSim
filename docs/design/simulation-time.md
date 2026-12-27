@@ -58,6 +58,18 @@ It waits for its subscribers too: when the channel of one is full, the Simulatio
 
 `set_pace()` changes it at any moment. It never changes the Trace.
 
+## Standing still
+
+For tests, the library can make the clock stand still. With `SimulationTime { held: true, .. }`, a started Simulation stands at 0, and **`run_until(t)`** lets it run to t, where it stands still again:
+
+- the Step that would go beyond t ends at t, and the next one starts there;
+- the Frames the ECUs sent up to t have been handed over and told to the subscribers, and the Rest of Bus's of t have not: what `set()`, `silence()` and `resume()` change while it stands counts from t;
+- every console line an ECU wrote up to t has been told, so a test can also see that a line did **not** come. This needs a command that is the emulator, or becomes it: one that passes the console on (such as `tools/dev`) may be late.
+
+It returns false when the Simulation ends or is stopped first. In a Simulation that is not held, it makes it stand still from the first end of a Step at or after t. When several threads call it, the Simulation runs to the latest of their times, and all of them return there.
+
+The thread that calls it cannot read its subscription meanwhile: the channel needs room for all the events up to t, or the Simulation waits for ever.
+
 ## Ending
 
 - **An ECU whose emulator ends** closes its pipes: it is `exited` with its command's status, or `closed` ("its step pipes closed") when its command has not exited 0.5 s later, or was not started by netsim. What it sent before counts. The others go on without it.

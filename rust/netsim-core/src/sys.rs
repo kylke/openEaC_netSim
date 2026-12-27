@@ -36,14 +36,13 @@ pub(crate) fn terminate(pid: u32) {
 }
 
 /// Waits until `read` can be read or has ended, or `write` (if any) can be
-/// written; at most `timeout`. The caller tries again and sees which.
-pub(crate) fn wait_ready(read: c_int, write: Option<c_int>, timeout: Duration) {
+/// written; at most `timeout`. False when neither came. The caller tries again
+/// and sees which.
+pub(crate) fn wait_ready(read: c_int, write: Option<c_int>, timeout: Duration) -> bool {
     let entry = |fd, events| PollFd { fd, events, revents: 0 };
     let mut fds = [entry(read, POLLIN), entry(write.unwrap_or(-1), POLLOUT)]; // -1: ignored
     let ms = timeout.as_millis().min(i32::MAX as u128) as c_int;
     // SAFETY: poll(2) reads and writes `fds`, an array of two pollfd that
     // outlives the call, and is told its length.
-    unsafe {
-        poll(fds.as_mut_ptr(), fds.len() as c_ulong, ms);
-    }
+    unsafe { poll(fds.as_mut_ptr(), fds.len() as c_ulong, ms) > 0 }
 }

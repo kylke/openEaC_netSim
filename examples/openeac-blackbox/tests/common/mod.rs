@@ -7,20 +7,24 @@
 
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
+use netsim_core::channel::Frame;
 use netsim_core::ecu::Ecu;
+use netsim_core::manifest;
 use netsim_core::network::{self, Network};
 use netsim_core::paths::{abspath, normpath};
-use netsim_core::rest_of_bus::RestOfBus;
+use netsim_core::simulation::{Event, Simulation, SimulationTime, Subscription};
 use regex::Regex;
 
 /// apps/door/config.star: buses = {"Body": "CAN0"}; CAN0 is id 0 in target.star.
 /// The Door's hand-written ECU Manifests repeat it (manifests.rs).
 pub const DOOR_BUSES: [(&str, u64); 1] = [("Body", 0)];
 
-/// Host time: only a guard against a hang, never a test of timing.
+/// Host time, as CONSOLE: only a guard against a hang (in one `run_until`, or
+/// at the start), never a test of timing.
 pub const HANG: Duration = Duration::from_secs(10);
 /// How long `wait_console` waits, unless a test says otherwise.
 pub const CONSOLE: Duration = Duration::from_secs(2);
@@ -94,38 +98,136 @@ fn trouble() -> Regex {
     Regex::new(r"^(Det error|OS error|OS shutdown)").unwrap()
 }
 
-/// The Door, running. No test may make its stack report an error to Det or
-/// the OS: checked when it is dropped, then the Door stops. One Door at a
-/// time (tests run in parallel; the Doors would share their socket).
-pub struct Door(Ecu, #[allow(dead_code)] MutexGuard<'static, ()>);
+/// No test may make the Door's stack report an error to Det or the OS.
+fn check_console(console: &[String]) {
+    let trouble = trouble();
+    let reported: Vec<&String> = console.iter().filter(|l| trouble.is_match(l)).collect();
+    assert!(reported.is_empty(), "{console:?}");
+}
+
+/// One Door at a time: tests run in parallel, and Doors would share their
+/// pipes and their socket.
+fn one_door() -> MutexGuard<'static, ()> {
+    static ONE_DOOR: Mutex<()> = Mutex::new(());
+    ONE_DOOR.lock().unwrap_or_else(|e| e.into_inner()) // a failed test's Door is gone
+}
+
+/// The Door in simulation time (adr/0013). It stands still, and only runs in
+/// `run_until`: a test takes no longer than the computer needs, and gives the
+/// same result every time. Its console is checked when it is dropped.
+pub struct Door {
+    simulation: Simulation,
+    events: Subscription,
+    console: Vec<String>,
+    _one: MutexGuard<'static, ()>,
+}
+
+/// What came out of the Door in one `run_until`.
+pub struct Seen {
+    /// The Frames it sent, each with its simulation time in us.
+    pub frames: Vec<(u64, Frame)>,
+    pub console: Vec<String>,
+}
+
+impl Door {
+    /// Runs until `ms` of simulation time, counted from the Door's start.
+    pub fn run_until(&mut self, ms: u64) -> Seen {
+        let simulation = &self.simulation;
+        let reached = std::thread::scope(|scope| {
+            let (done, watched) = std::sync::mpsc::channel::<()>();
+            scope.spawn(move || {
+                if watched.recv_timeout(HANG) == Err(RecvTimeoutError::Timeout) {
+                    simulation.abort(); // the notes below say what it waited for
+                }
+            });
+            let reached = simulation.run_until(Duration::from_millis(ms));
+            drop(done);
+            reached
+        });
+        let mut seen = Seen { frames: Vec::new(), console: Vec::new() };
+        let mut notes = Vec::new();
+        for event in self.events.events.try_iter() {
+            match &*event {
+                Event::Trace(t) if t.ecu.is_some() => seen.frames.push((t.sim_us.unwrap(), t.frame)),
+                Event::Console { line, .. } => seen.console.push(line.clone()),
+                Event::Note { text, .. } => notes.push(text.clone()),
+                _ => {}
+            }
+        }
+        self.console.extend(seen.console.iter().cloned());
+        assert!(reached, "the Door did not get to {ms} ms: {notes:?}, console: {:?}", self.console);
+        seen
+    }
+}
 
 impl Deref for Door {
+    type Target = Simulation;
+    fn deref(&self) -> &Simulation {
+        &self.simulation
+    }
+}
+
+impl Drop for Door {
+    fn drop(&mut self) {
+        self.simulation.stop();
+        if !std::thread::panicking() {
+            check_console(&self.console);
+        }
+    }
+}
+
+fn start_door(rest_of_bus: bool) -> Door {
+    let one = one_door();
+    let directory = apps_dir().join("door");
+    // The manifest, but for where the Door was built and that it runs right here.
+    let mut manifest = manifest::load(&sim_dir().join("apps/door/door.ecu.json")).unwrap_or_else(|e| panic!("{e}"));
+    let step = manifest.step.as_mut().unwrap();
+    // A Door that stands still sees no Ctrl-C: it must not outlive an
+    // interrupted test, or it would hold its pipes against the next.
+    let run = directory.join("door-run").display().to_string();
+    step.command = Some(["setpriv", "--pdeathsig", "KILL", &run, "--step"].map(String::from).to_vec());
+    step.input = directory.join("door.step.in");
+    step.output = directory.join("door.step.out");
+    let network = Network::clone(&door_network());
+    let time = SimulationTime { held: true, ..SimulationTime::default() };
+    let simulation = Simulation::in_simulation_time(network, vec![(manifest, false)], rest_of_bus, HANG, time).unwrap();
+    // More than any test's events: nothing reads them while it runs.
+    let events = simulation.subscribe(1 << 16);
+    simulation.start().unwrap();
+    Door { simulation, events, console: Vec::new(), _one: one }
+}
+
+/// The Door alone.
+pub fn door() -> Door {
+    start_door(false)
+}
+
+/// The Door with the Bcm, the rest of the body network, played around it.
+pub fn door_and_bcm() -> Door {
+    start_door(true)
+}
+
+/// The Door on its Bus Channel, in host time.
+pub struct BusChannelDoor(Ecu, #[allow(dead_code)] MutexGuard<'static, ()>);
+
+impl Deref for BusChannelDoor {
     type Target = Ecu;
     fn deref(&self) -> &Ecu {
         &self.0
     }
 }
 
-impl Drop for Door {
+impl Drop for BusChannelDoor {
     fn drop(&mut self) {
         let console = self.0.console();
         self.0.stop();
         if !std::thread::panicking() {
-            let trouble = trouble();
-            let reported: Vec<&String> = console.iter().filter(|l| trouble.is_match(l)).collect();
-            assert!(reported.is_empty(), "{console:?}");
+            check_console(&console);
         }
     }
 }
 
-pub fn door() -> Door {
-    static ONE_DOOR: Mutex<()> = Mutex::new(());
-    let guard = ONE_DOOR.lock().unwrap_or_else(|e| e.into_inner()); // a failed test's Door is gone
-    Door(ecu_application("door", &DOOR_BUSES), guard)
-}
-
-/// The Bcm, the rest of the body network around the Door; stopped when dropped.
-/// Declare it after the Door, so that it stops first.
-pub fn bcm(door: &Door) -> RestOfBus {
-    RestOfBus::new(door_network(), ["Door"], door.channels()).start().unwrap()
+pub fn bus_channel_door() -> BusChannelDoor {
+    let one = one_door();
+    BusChannelDoor(ecu_application("door", &DOOR_BUSES), one)
 }

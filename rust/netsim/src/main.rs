@@ -161,6 +161,7 @@ impl TimeArgs {
             step: self.step_size.unwrap_or(default.step),
             pace: if self.real_time { Pace::RealTime } else { Pace::Fastest },
             duration: self.duration,
+            held: false,
         })
     }
 }

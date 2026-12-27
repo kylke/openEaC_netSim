@@ -26,6 +26,12 @@ fn the_door_manifest_matches_the_door(name: &str, build: &str) {
     }
     let program = m.command.as_ref().unwrap().last().unwrap();
     assert_eq!(realpath(&m.directory().join(program)), built.join("door-run"));
+    let step = m.step.as_ref().unwrap();
+    let mut command = m.command.clone().unwrap();
+    command.push("--step".into());
+    assert_eq!(step.command.as_ref(), Some(&command));
+    assert_eq!(realpath(&step.input), built.join("door.step.in"));
+    assert_eq!(realpath(&step.output), built.join("door.step.out"));
 }
 
 #[test]
