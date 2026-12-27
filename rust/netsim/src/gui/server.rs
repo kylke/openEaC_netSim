@@ -465,7 +465,6 @@ impl Server {
                 ws.set_network(optional(&body, "file")?, optional(&body, "value")?)?;
             }
             ("PUT", "rest-of-bus") => ws.set_rest_of_bus(truthy(body(parts, raw)?.get("enabled")))?,
-            ("PUT", "simulation-time") => ws.set_simulation_time(truthy(body(parts, raw)?.get("enabled")))?,
             ("PUT", "pace") => ws.set_pace(text(&body(parts, raw)?, "pace")?)?,
             ("POST", "open") => ws.open(text(&body(parts, raw)?, "path")?)?,
             ("POST", "save") => {

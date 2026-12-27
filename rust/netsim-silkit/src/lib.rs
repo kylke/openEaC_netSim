@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The outside connection of kind `silkit` (adr/0006, `docs/design/sil-kit.md`):
 //! netsim joins CAN buses of SIL Kit, a library with which programs share
-//! simulated buses. In simulation time it takes part in SIL Kit's virtual time
-//! (clock.rs), which the Simulation follows. The library is the user's, loaded when a Simulation starts.
+//! simulated buses. It takes part in SIL Kit's virtual time (clock.rs), which
+//! the Simulation follows. The library is the user's, loaded when a Simulation starts.
 
 mod api;
 mod clock;
@@ -78,32 +78,7 @@ impl ConnectionKind for SilKit {
         Ok(())
     }
 
-    fn open(&self, setup: &SetupConnection, events: ConnectionEvents) -> Result<Box<dyn OutsideConnection>, String> {
-        self.join(setup, events, None)
-    }
-
-    fn has_clock(&self) -> bool {
-        true
-    }
-
-    fn open_with_clock(
-        &self,
-        setup: &SetupConnection,
-        events: ConnectionEvents,
-        step: Duration,
-    ) -> Result<Box<dyn OutsideConnection>, String> {
-        self.join(setup, events, Some(step))
-    }
-}
-
-impl SilKit {
-    /// `step`: takes part in SIL Kit's virtual time.
-    fn join(
-        &self,
-        setup: &SetupConnection,
-        events: ConnectionEvents,
-        step: Option<Duration>,
-    ) -> Result<Box<dyn OutsideConnection>, String> {
+    fn open(&self, setup: &SetupConnection, events: ConnectionEvents, step: Duration) -> Result<Box<dyn OutsideConnection>, String> {
         let (registry, name) = settings(setup)?;
         let api = Api::load(self.library.as_deref())?;
         let participant = loop {
@@ -125,19 +100,17 @@ impl SilKit {
             controllers: HashMap::new(),
             contexts: Vec::new(),
             left: self.left.clone(),
-            run: step.map(|step| Arc::new(Run::new(events.clone(), &registry, &name, step))),
+            run: Arc::new(Run::new(events.clone(), &registry, &name, step)),
             clock: None,
         };
-        if let Some(step) = step {
-            let context = joined.context("", &events);
-            // SAFETY: the participant is alive; its contexts outlive it (Joined).
-            let clock = unsafe {
-                joined
-                    .api
-                    .clock(joined.participant, step.as_nanos() as u64, context, &clock::HANDLERS)
-            }?;
-            joined.clock = Some(clock);
-        }
+        let context = joined.context("", &events);
+        // SAFETY: the participant is alive; its contexts outlive it (Joined).
+        let clock = unsafe {
+            joined
+                .api
+                .clock(joined.participant, step.as_nanos() as u64, context, &clock::HANDLERS)
+        }?;
+        joined.clock = Some(clock);
         // Dropping `joined` on an error leaves the buses already joined.
         for (i, shared) in setup.buses.iter().enumerate() {
             let context = joined.context(&shared.bus, &events);
@@ -151,10 +124,8 @@ impl SilKit {
         let context = joined.context("", &events);
         // SAFETY: as above.
         unsafe { joined.api.watch(joined.participant, context, &WATCH) }?;
-        if let Some(clock) = joined.clock {
-            // SAFETY: as above.
-            unsafe { joined.api.start(clock) }?;
-        }
+        // SAFETY: as above.
+        unsafe { joined.api.start(clock) }?;
         Ok(Box::new(Connection(RwLock::new(Some(joined)))))
     }
 }
@@ -171,8 +142,7 @@ struct Context {
     /// The network's name of the bus; empty for the joining and leaving of tools.
     bus: Arc<str>,
     events: ConnectionEvents,
-    /// In simulation time.
-    run: Option<Arc<Run>>,
+    run: Arc<Run>,
 }
 
 /// netsim on SIL Kit's buses, until dropped.
@@ -185,8 +155,9 @@ struct Joined {
     contexts: Vec<*mut Context>,
     /// Told when it has left the registry.
     left: Arc<Mutex<Option<Instant>>>,
-    /// In simulation time: how the common run goes, and netsim's part in it.
-    run: Option<Arc<Run>>,
+    /// How the common run goes.
+    run: Arc<Run>,
+    /// netsim's part in it; `None` only while joining.
     clock: Option<Clock>,
 }
 
@@ -209,8 +180,8 @@ impl Joined {
 
 impl Drop for Joined {
     fn drop(&mut self) {
-        if let (Some(run), Some(clock)) = (&self.run, self.clock) {
-            run.leave(&self.api, clock);
+        if let Some(clock) = self.clock {
+            self.run.leave(&self.api, clock);
         }
         // SAFETY: destroyed once. It waits for SIL Kit's thread, so no handler
         // runs after it, and the contexts are no longer read. If it fails, one
@@ -245,13 +216,11 @@ impl OutsideConnection for Connection {
         let run = {
             let joined = self.0.read().unwrap_or_else(|e| e.into_inner());
             let Some(joined) = &*joined else { return NextStep::GaveUp };
-            let (Some(run), Some(clock)) = (&joined.run, joined.clock) else {
-                return NextStep::Broken("it was opened without its clock".into());
-            };
-            if let Err(error) = run.finish_step(&joined.api, clock) {
+            let Some(clock) = joined.clock else { return NextStep::GaveUp };
+            if let Err(error) = joined.run.finish_step(&joined.api, clock) {
                 return NextStep::Broken(error);
             }
-            run.clone()
+            joined.run.clone()
         };
         run.wait(go_on)
     }
@@ -288,28 +257,23 @@ unsafe extern "C" fn on_joined(context: *mut c_void, _monitor: *mut c_void, who:
     let context = &*context.cast::<Context>();
     let name = c_string((*who).name);
     context.events.note(&format!("{name} joined SIL Kit"));
-    if let Some(run) = &context.run {
-        run.joined(name);
-    }
+    context.run.joined(name);
 }
 
 unsafe extern "C" fn on_left(context: *mut c_void, _monitor: *mut c_void, who: *const ParticipantConnection) {
     let context = &*context.cast::<Context>();
     let name = c_string((*who).name);
     context.events.note(&format!("{name} left SIL Kit"));
-    if let Some(run) = &context.run {
-        run.left(&name);
-    }
+    context.run.left(&name);
 }
 
 unsafe extern "C" fn on_status(context: *mut c_void, _monitor: *mut c_void, name: *const c_char, status: *const ParticipantStatus) {
-    if let Some(run) = &(*context.cast::<Context>()).run {
-        run.status(&c_string(name), (*status).state, &c_string((*status).reason));
-    }
+    let run = &(*context.cast::<Context>()).run;
+    run.status(&c_string(name), (*status).state, &c_string((*status).reason));
 }
 
 unsafe extern "C" fn on_system(context: *mut c_void, _monitor: *mut c_void, state: i16) {
-    if let (Some(run), STATE_ERROR) = (&(*context.cast::<Context>()).run, state) {
-        run.failed();
+    if state == STATE_ERROR {
+        (*context.cast::<Context>()).run.failed();
     }
 }

@@ -59,7 +59,7 @@ A row is shown when all of these hold:
 ### Display rules
 
 - **id**: `0x` and its hexadecimal value, padded to 3 digits, or 8 for an extended id.
-- **time**: in seconds with 6 decimals. With a `sim_us` (a Simulation in simulation time): that, labelled "simulation time". For `rx` with a `time_us`: the ECU time, labelled "ECU time". Otherwise: `host_us`, labelled "host time".
+- **time**: `sim_us`, in seconds with 6 decimals.
 - **Signals**: each `Name=<physical>`, with ` <unit>` when the network gives the Signal a unit, separated by two spaces. Numbers: integers as they are, others with 10 significant digits, as the command line does. An unknown Frame shows its data, or `-`. A problem follows in brackets.
 - **Export** writes the rows shown, each as one JSON line, as the command line's `--format jsonl` does, into `trace.jsonl`.
 

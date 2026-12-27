@@ -14,14 +14,14 @@ use netsim_core::simulation::{SetupEcu, SimulationSetup};
 fn a_simulation_keeps_the_last_200_console_lines_of_an_ecu_in_order() {
     let Some(openeac) = needs_openeac() else { return };
     let tmp = TempDir::new();
-    let manifest = write_manifest(tmp.path(), &[("Body", "door.sock")], "Door", None, "door.ecu.json");
-    // 250 lines, then it ends without serving its socket: it cannot start, but
+    let manifest = write_manifest(tmp.path(), &["Body"], "Door", None, "door.ecu.json");
+    // 250 lines, then it ends without its step pipes: it cannot start, but
     // its console is read to the end.
     let script = "i=0; while [ $i -lt 250 ]; do echo line$i; i=$((i+1)); done; exit 4";
     change_json(&manifest, serde_json::json!({ "command": ["sh", "-c", script] }));
     let simulation = SimulationSetup::new(vec![SetupEcu::new(&manifest, false)])
         .with_network(door_star(&openeac), None)
-        .create_in_host_time(Duration::from_secs(30), &[])
+        .create(Duration::from_secs(30))
         .unwrap();
     simulation.start().unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);

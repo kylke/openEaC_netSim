@@ -1,42 +1,33 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The performance gate (PERF_REWRITE_PLAN.md, Q22): runs the load scenarios
-against a netsim command and compares them with bench/baseline.json.
+"""The performance gate: runs the load scenarios against a netsim command and
+compares them with bench/baseline.json.
 
     python3 bench/compare.py record                   # the baseline, from this machine and this netsim
-    python3 bench/compare.py check [--netsim CMD]     # fails on a regression above 10%; reports the Q1 target
+    python3 bench/compare.py check [--netsim CMD]     # fails on a regression above 10%; reports the target
     python3 bench/compare.py floor [--netsim CMD]     # fails below FLOOR Frames/s flat out (CI)
 
-check fails on a regression of the paced scenarios; the capacity scenario,
-whose flat-out rate varies by 20% or more from run to run, is only reported.
-check and record run on a developer's machine: timing depends on it, and
-the baseline records which machine it came from. floor runs the capacity
-scenario and fails below a fixed minimum, half what the developer's machine
-does: loose enough for shared runners (CI), tight enough to catch netsim
-falling back towards the Python netsim's 2,000 Frames/s."""
+check judges the CPU time of the realistic scenarios, and that no Frame is
+missing. How fast they and the capacity scenario go varies by 20% or more from
+run to run: it is only reported. check and record run on a developer's machine:
+timing depends on it, and the baseline records which machine it came from. floor
+runs the capacity scenario and fails below a fixed minimum: loose enough for
+shared runners (CI), tight enough to catch netsim becoming several times slower."""
 import argparse
 import json
 import os
 import platform
-import shlex
 import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(__file__))
-from load import TARGET, capacity, default_netsim, paced  # noqa: E402
+from load import TARGET, capacity, netsim_command, realistic  # noqa: E402
 from synthetic import ROOT  # noqa: E402
 
 BASELINE = Path(__file__).resolve().parent / "baseline.json"
 RUNS = [("small", "cli"), ("medium", "cli"), ("large", "cli"), ("target", "cli"), ("target", "gui")]
-TOLERANCE = 0.10
-FLOOR = 175_000  # Frames/s: half of 351,000-446,000 here (step 7); CI's runners did 290,000-551,000
-GUI_BATCH_MS = 50  # the GUI sends events in batches of up to 50 ms (ADR 0003)
-
-# For each measure: whether higher is better, and an absolute slack below which a change is noise.
-MEASURES = {
-    "rx_per_s": (True, 0), "tx_per_s": (True, 0), "cpu_percent": (False, 3.0),
-    "trace_lag_ms_p99": (False, 1.0), "rob_period_ms_p99_error": (False, 0.5),
-}
+TOLERANCE, SLACK_MS = 0.10, 10.0  # of the CPU time: a smaller change is noise
+FLOOR = 175_000  # Frames/s
 
 
 def machine():
@@ -53,7 +44,7 @@ def measure(netsim, seconds):
     results = []
     for scenario, front_end in RUNS:
         print(f"... {scenario} ({front_end})", file=sys.stderr, flush=True)
-        results.append(paced(scenario, netsim, front_end, seconds))
+        results.append(realistic(scenario, netsim, front_end, seconds))
     print("... capacity", file=sys.stderr, flush=True)
     results.append(capacity(netsim))
     return results
@@ -64,41 +55,18 @@ def key(r):
 
 
 def regressions(base, new):
-    out = []
-    for measure, (higher_better, slack) in MEASURES.items():
-        b, n = base.get(measure), new.get(measure)
-        if b is None or n is None:
-            continue
-        if higher_better and n < b * (1 - TOLERANCE) - slack:
-            out.append(f"{measure} {b} -> {n}")
-        if not higher_better and n > b * (1 + TOLERANCE) + slack:
-            out.append(f"{measure} {b} -> {n}")
-    return out
-
-
-def target_misses(r):
-    """What the target scenario misses of Q1: every Frame on time, and the limits of TARGET."""
-    misses = []
-    if r["rx_per_s"] < 0.99 * r["rx_target"]:
-        misses.append(f"rx {r['rx_per_s']}/{r['rx_target']} Frames/s")
-    if r["tx_per_s"] < 0.99 * r["tx_target"]:
-        misses.append(f"tx {r['tx_per_s']}/{r['tx_target']} Frames/s")
-    lag = TARGET["trace_lag_ms_p99"] + (GUI_BATCH_MS if r["front_end"] == "gui" else 0)
-    for measure, limit in (("rob_period_ms_p99_error", TARGET["rob_period_ms_p99_error"]),
-                           ("trace_lag_ms_p99", lag), ("cpu_percent", TARGET["cpu_percent"])):
-        if r[measure] is None or r[measure] > limit:
-            misses.append(f"{measure} {r[measure]} > {limit}")
-    return misses
+    b, n = base["cpu_ms_per_s"], new["cpu_ms_per_s"]
+    out = [f"cpu_ms_per_s {b} -> {n}"] if n > b * (1 + TOLERANCE) + SLACK_MS else []
+    return out + ([f"{new['missing']} Frames missing"] if new.get("missing") else [])
 
 
 def table(results):
-    cols = ["cpu_percent", "rx_per_s", "rx_target", "tx_per_s", "tx_target", "trace_lag_ms_p99", "rob_period_ms_p99_error"]
-    lines = ["| scenario | " + " | ".join(cols) + " |", "|---" * (len(cols) + 1) + "|"]
+    lines = ["| scenario | CPU, ms per s of simulation time | times real time | Frames missing |", "|---|---|---|---|"]
     for r in results:
         if r["scenario"] == "capacity":
-            lines.append(f"| capacity | {r['rx_per_s']} Frames/s traced, flat out |" + " |" * (len(cols) - 1))
+            lines.append(f"| capacity | {r['frames_per_s']} Frames/s traced, flat out | | {r['missing']} |")
         else:
-            lines.append(f"| {key(r)} | " + " | ".join(str(r.get(c)) for c in cols) + " |")
+            lines.append(f"| {key(r)} | {r['cpu_ms_per_s']} | {r['times_real_time']} | {r.get('missing', '')} |")
     return "\n".join(lines)
 
 
@@ -113,17 +81,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("mode", choices=["record", "check", "floor"])
     parser.add_argument("--netsim", default=None, help="the netsim command to judge (default: rust/target/release/netsim)")
-    parser.add_argument("--seconds", type=float, default=10.0)
-    parser.add_argument("--require-target", action="store_true", help="check: also fail when the target scenario misses Q1")
+    parser.add_argument("--seconds", type=int, default=10, help="of simulation time, for each scenario (default 10)")
+    parser.add_argument("--require-target", action="store_true", help="check: also fail when the target scenario misses the target")
     args = parser.parse_args()
-    netsim = shlex.split(args.netsim or default_netsim())
-    if os.sep in netsim[0]:  # runs start in folders of their own
-        netsim[0] = os.path.abspath(netsim[0])
+    netsim = netsim_command(args.netsim)
 
     if args.mode == "floor":
         r = capacity(netsim)
-        print(f"capacity: {r['rx_per_s']} Frames/s (at least {FLOOR}; runs {r.get('runs_rx_per_s')})")
-        sys.exit(0 if r["rx_per_s"] >= FLOOR and r["completed"] else 1)
+        print(f"capacity: {r['frames_per_s']} Frames/s (at least {FLOOR}; runs {r['runs']}), {r['missing']} Frames missing")
+        sys.exit(0 if r["frames_per_s"] >= FLOOR and not r["missing"] else 1)
 
     results = measure(netsim, args.seconds)
     print(table(results))
@@ -139,18 +105,18 @@ def main():
     base = {key(r): r for r in baseline["results"]}
     failed = False
     for r in results:
-        found = regressions(base[key(r)], r) if key(r) in base else ["not in the baseline"]
-        if r["scenario"] == "capacity":  # a flat-out rate varies by 20% or more: for information (floor gates it)
-            b = base.get(key(r), {}).get("rx_per_s")
-            print(f"info capacity: {r['rx_per_s']} Frames/s (baseline {b}; runs {r.get('runs_rx_per_s')})")
+        if r["scenario"] == "capacity":
+            b = base.get(key(r), {}).get("frames_per_s")
+            print(f"info capacity: {r['frames_per_s']} Frames/s (baseline {b}; runs {r['runs']})")
             continue
+        found = regressions(base[key(r)], r) if key(r) in base else ["not in the baseline"]
         print(f"{'FAIL' if found else 'ok  '} {key(r)}" + (": " + "; ".join(found) if found else ""))
         failed |= bool(found)
-    for r in results:
         if r["scenario"] == "target":
-            misses = target_misses(r)
-            print(f"target {r['front_end']}: " + ("meets Q1" if not misses else "misses Q1: " + "; ".join(misses)))
-            failed |= bool(misses) and args.require_target
+            limit = TARGET["cpu_ms_per_s"]
+            meets = r["cpu_ms_per_s"] <= limit
+            print(f"target {r['front_end']}: {'meets' if meets else 'misses'} {limit} ms per s")
+            failed |= not meets and args.require_target
     sys.exit(1 if failed else 0)
 
 

@@ -278,13 +278,11 @@ fn free_tools(state: &mut State, last: bool) -> Vec<String> {
 /// # Safety
 /// `context` is a `Context` that lives as long as its participant.
 unsafe fn change(context: *mut c_void, change: impl FnOnce(&mut State)) {
-    if let Some(run) = &(*context.cast::<Context>()).run {
-        run.change(change);
-    }
+    (*context.cast::<Context>()).run.change(change);
 }
 
 unsafe extern "C" fn on_step(context: *mut c_void, _time_sync: Handle, now_ns: u64, duration_ns: u64) {
-    let Some(run) = &(*context.cast::<Context>()).run else { return };
+    let run = &(*context.cast::<Context>()).run;
     run.change(|state| {
         // The Simulation counts the steps: its time is SIL Kit's as long as they are all of one size.
         if (now_ns, duration_ns) != (state.steps * run.step_ns, run.step_ns) {

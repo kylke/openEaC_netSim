@@ -19,19 +19,12 @@ fn the_door_manifest_matches_the_door(name: &str, build: &str) {
     let network = sim_dir().join("networks/door-supplier/door.star");
     assert_eq!(realpath(m.network_file.as_deref().unwrap()), realpath(&network));
     assert_eq!(m.network_value.as_deref(), Some("DOOR"));
-    let buses: HashMap<&str, Option<u64>> = m.channels.iter().map(|c| (c.bus.as_str(), c.controller)).collect();
-    assert_eq!(buses, DOOR_BUSES.iter().map(|(b, c)| (*b, Some(*c))).collect());
-    for c in &m.channels {
-        assert_eq!(realpath(&c.socket), built.join(format!("door.can{}.sock", c.controller.unwrap())));
-    }
-    let program = m.command.as_ref().unwrap().last().unwrap();
-    assert_eq!(realpath(&m.directory().join(program)), built.join("door-run"));
-    let step = m.step.as_ref().unwrap();
-    let mut command = m.command.clone().unwrap();
-    command.push("--step".into());
-    assert_eq!(step.command.as_ref(), Some(&command));
-    assert_eq!(realpath(&step.input), built.join("door.step.in"));
-    assert_eq!(realpath(&step.output), built.join("door.step.out"));
+    let buses: HashMap<&str, u8> = m.channels.iter().map(|c| (c.bus.as_str(), c.controller)).collect();
+    assert_eq!(buses, HashMap::from(DOOR_BUSES));
+    let [.., program, step] = m.command.as_deref().unwrap() else { panic!("{:?}", m.command) };
+    assert_eq!((realpath(&m.directory().join(program)), step.as_str()), (built.join("door-run"), "--step"));
+    assert_eq!(realpath(&m.step.input), built.join("door.step.in"));
+    assert_eq!(realpath(&m.step.output), built.join("door.step.out"));
 }
 
 #[test]

@@ -1,5 +1,5 @@
 ---
-status: accepted; its choice of Python is superseded by 0004
+status: accepted; its choice of Python is superseded by 0004; since 0007 the spec copied from openEaC is the step protocol's (`spec/step-protocol.md`)
 ---
 
 # Python, reading network files by path with starlark-rust

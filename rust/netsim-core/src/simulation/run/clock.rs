@@ -1,21 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The clock of a Simulation in simulation time (adr/0007,
-//! `docs/design/simulation-time.md`): one thread that gives every ECU under
-//! test its Frames, lets them all run one Step, waits until each stands still
-//! again, and only then moves on. With an outside connection, it also waits for
-//! the clock the outside tools share, before each of its steps. Nothing in it follows the host's clock but
-//! the pace and the notes, so two runs give the same Trace.
+//! The clock of a Simulation (adr/0007, `docs/design/simulation-time.md`): one
+//! thread that gives every ECU under test its Frames, lets them all run one
+//! Step, waits until each stands still again, and only then moves on. With an
+//! outside connection, it also waits for the clock the outside tools share,
+//! before each of its steps. Nothing in it follows the host's clock but the
+//! pace and the notes, so two runs give the same Trace.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use super::{item, lock, EcuState, Event, Failure, FramesSentBy, Inner, Node, Simulation, SimulationError, WriteItem, EXIT_GRACE};
-use crate::channel::Frame;
-use crate::connection::{ConnectionKind, NextStep, OutsideConnection, SetupConnection};
+use super::{lock, EcuState, Event, Failure, FramesSentBy, Inner, Node, Simulation, SimulationError, EXIT_GRACE};
+use crate::connection::{NextStep, OutsideConnection};
 use crate::ecu::Ecu;
-use crate::manifest::EcuManifest;
-use crate::network::Network;
+use crate::frame::Frame;
 use crate::paths::strerror;
 use crate::pyfmt::seconds;
 use crate::rest_of_bus::{FrameSink, Schedule};
@@ -53,7 +51,7 @@ pub enum Pace {
     RealTime,
 }
 
-/// How a Simulation runs in simulation time.
+/// How a Simulation's time passes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SimulationTime {
     /// The size of a Step: whole microseconds, from `MIN_STEP` to `MAX_STEP`.
@@ -80,7 +78,7 @@ impl Default for SimulationTime {
 type Arrived = (u64, Arc<str>, Frame);
 
 /// Frames of the Rest of Bus for the next Step, with their bus.
-type Sent = Arc<Mutex<Vec<(Arc<str>, WriteItem)>>>;
+type Sent = Arc<Mutex<Vec<(Arc<str>, Frame)>>>;
 
 /// How far the clock may go (`Simulation::run_until`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,7 +112,7 @@ pub(super) struct TimeState {
 }
 
 impl TimeState {
-    fn new(time: SimulationTime) -> Result<TimeState, SimulationError> {
+    pub(super) fn new(time: SimulationTime) -> Result<TimeState, SimulationError> {
         let whole = |d: Duration, what: &str| {
             let ns = u64::try_from(d.as_nanos())
                 .ok()
@@ -170,9 +168,10 @@ struct ForNextStep {
 }
 
 impl FrameSink for ForNextStep {
-    fn send(&self, can_id: u32, data: &[u8]) -> std::io::Result<()> {
-        lock(&self.sent).push((self.bus.clone(), item(can_id, data, false)));
-        Ok(())
+    fn send(&self, can_id: u32, data: &[u8]) {
+        if let Some(frame) = Frame::new(can_id, data, 0, false) {
+            lock(&self.sent).push((self.bus.clone(), frame));
+        }
     }
 }
 
@@ -226,11 +225,11 @@ struct Waiting {
 impl Inner {
     /// Starts an ECU under test, or attaches to it: it then stands still.
     /// `None` when it failed.
-    pub(super) fn start_stepped(self: &Arc<Self>, i: usize) -> Option<Stepped> {
+    pub(super) fn start_ecu(self: &Arc<Self>, i: usize) -> Option<Stepped> {
         self.set_ecu(i, EcuState::Starting, None, None);
         let e = &self.ecus[i];
         if e.attach && !e.explicit_attach {
-            self.note(Some(i), "the manifest has no step command: attaching to the running ECU");
+            self.note(Some(i), "the manifest has no command: attaching to the running ECU");
         }
         match self.reach(i) {
             Ok(stepped) => {
@@ -248,22 +247,20 @@ impl Inner {
     fn reach(self: &Arc<Self>, i: usize) -> Result<Stepped, (String, Failure)> {
         let e = &self.ecus[i];
         let m = &e.manifest;
-        let step = m.step.as_ref().expect("checked when the Simulation was made");
         let failed = |text: String| (format!("cannot reach it through its step pipes: {text}"), Failure::Start);
         let mut process = None;
         if !e.attach {
             let sim = Arc::downgrade(self);
-            let builder = m
-                .step_process()
-                .expect("a step command: it is not attached to")
-                .on_console(move |line| {
-                    if let Some(sim) = sim.upgrade() {
-                        sim.console(i, line);
-                    }
-                });
-            let command = step.command.as_deref().unwrap_or_default().join(" ");
+            let builder = m.process().expect("a command: it is not attached to").on_console(move |line| {
+                if let Some(sim) = sim.upgrade() {
+                    sim.console(i, line);
+                }
+            });
+            let command = m.command.as_deref().unwrap_or_default().join(" ");
             self.note(Some(i), &format!("starting {command}"));
-            let started = builder.spawn().map_err(|e| (e.to_string(), Failure::Start))?;
+            let started = builder
+                .start()
+                .map_err(|e| (format!("cannot start: {}", strerror(&e)), Failure::Start))?;
             lock(&e.run).process = Some(started.clone());
             process = Some(started);
         }
@@ -276,7 +273,7 @@ impl Inner {
             None => failed(format!("no hello within {} s", seconds(self.connect_timeout))),
         };
         let mut pipes = loop {
-            match StepPipes::open(&step.input, &step.output) {
+            match StepPipes::open(&m.step.input, &m.step.output) {
                 Ok(Some(pipes)) => break pipes,
                 Ok(None) if go_on() => std::thread::sleep(OPEN_RETRY),
                 Ok(None) => return Err(gave_up()),
@@ -300,7 +297,7 @@ impl Inner {
         let has = has.join(", ");
         let mut channels = Vec::new();
         for c in &m.channels {
-            let id = c.controller.expect("checked with the manifest") as u8;
+            let id = c.controller;
             if controllers & (1 << id) == 0 {
                 let text = format!("bus {}: the ECU has no CAN controller {id} (it has {has})", c.bus);
                 return Err((text, Failure::Start));
@@ -331,7 +328,7 @@ impl Inner {
 
     /// Starts the clock, with the ECUs under test that stand still.
     pub(super) fn start_clock(self: &Arc<Self>, ecus: Vec<Stepped>) {
-        let time = self.time.as_ref().expect("a Simulation in simulation time");
+        let time = &self.time;
         time.now_ns.store(0, Ordering::Relaxed);
         lock(&time.sent).clear();
         *lock(&time.hold) = if time.held { Hold::Until(0) } else { Hold::Free };
@@ -357,7 +354,7 @@ impl Inner {
         };
         let thread = std::thread::Builder::new().name("clock".into()).spawn(move || clock.run());
         match thread {
-            Ok(thread) => *lock(&self.watcher) = Some(thread),
+            Ok(thread) => *lock(&self.clock) = Some(thread),
             Err(e) => {
                 self.note(None, &format!("cannot start the clock: {}", strerror(&e)));
                 self.set_hold(Hold::NoClock);
@@ -368,7 +365,7 @@ impl Inner {
 
     fn set_hold(&self, hold: Hold) {
         let stop = lock(&self.stop);
-        *lock(&self.time.as_ref().expect("a Simulation in simulation time").hold) = hold;
+        *lock(&self.time.hold) = hold;
         drop(stop);
         self.stop_changed.notify_all();
     }
@@ -394,7 +391,7 @@ struct Clock {
 
 impl Clock {
     fn time(&self) -> &TimeState {
-        self.sim.time.as_ref().expect("a Simulation in simulation time")
+        &self.sim.time
     }
 
     fn run(mut self) {
@@ -524,16 +521,15 @@ impl Clock {
         due.sort_by_key(|w| w.time_us); // stable: the setup's order at the same time, then the outside
         self.given_us = now_us;
         for w in due {
-            self.give(&w.bus, &item(w.frame.can_id, w.frame.data(), w.frame.extended), Some(w.from));
+            self.give(&w.bus, &w.frame, Some(w.from));
             match w.from {
                 Node::Ecu(i) => {
                     let ecu = self.sim.ecus[i].ecu.clone();
                     self.trace(Dir::Rx, w.bus, w.frame, Some(ecu), w.time_us);
                 }
                 Node::Outside(i) => {
-                    let start = *lock(&self.sim.trace_start);
                     let ecus = &self.sim.connections[i].setup.ecus;
-                    let entry = Entry::outside(&self.sim.network, w.bus, w.frame, ecus, start).at(w.time_us);
+                    let entry = Entry::outside(&self.sim.network, w.bus, w.frame, ecus, w.time_us);
                     self.sim.emit(Event::Trace(entry));
                 }
             }
@@ -559,7 +555,7 @@ impl Clock {
         };
         // what came meanwhile stays behind them
         lock(&self.time().arrived).splice(0..0, later);
-        let place = |bus: &str| self.sim.routers.iter().position(|r| *r.name == *bus);
+        let place = |bus: &str| self.sim.buses.iter().position(|b| **b == *bus);
         due.sort_by_cached_key(|(time_ns, bus, f)| (*time_ns, place(bus), f.extended, f.can_id));
         let from = Node::Outside(outside.i);
         let due = due.into_iter().map(|(time_ns, bus, frame)| Waiting {
@@ -579,26 +575,22 @@ impl Clock {
         // miss the Frames sent once at start.
         if self.now_ns >= REST_OF_BUS_START_NS {
             if let Some(schedule) = &mut self.schedule {
-                let _ = schedule.send_due(self.now_ns); // its sinks never fail
+                schedule.send_due(self.now_ns);
             }
             let sent = std::mem::take(&mut *lock(&self.time().sent));
-            for (bus, item) in sent {
-                self.give(&bus, &item, None);
-                let (can_id, data, len, extended) = item;
-                if let Some(frame) = Frame::new(can_id, &data[..len as usize], 0, extended, Instant::now()) {
-                    self.trace(Dir::Tx, bus, frame, None, now_us);
-                }
+            for (bus, frame) in sent {
+                self.give(&bus, &frame, None);
+                self.trace(Dir::Tx, bus, frame, None, now_us);
             }
         }
     }
 
     /// Queues a Frame for every ECU on the bus, and sends it outside, but not to
     /// where it is from.
-    fn give(&mut self, bus: &Arc<str>, (can_id, data, len, extended): &WriteItem, from: Option<Node>) {
-        let data = &data[..*len as usize];
+    fn give(&mut self, bus: &Arc<str>, frame: &Frame, from: Option<Node>) {
         for ecu in self.ecus.iter_mut().filter(|e| Some(Node::Ecu(e.ecu)) != from) {
             if let Some((_, controller)) = ecu.channels.iter().find(|(b, _)| *b == *bus) {
-                push_step_frame(*controller, *can_id, data, *extended, &mut ecu.wire);
+                push_step_frame(*controller, frame.can_id, frame.data(), frame.extended, &mut ecu.wire);
             }
         }
         let Some(outside) = self.outside.as_mut().filter(|o| Some(Node::Outside(o.i)) != from) else {
@@ -606,7 +598,7 @@ impl Clock {
         };
         let connection = &self.sim.connections[outside.i];
         if connection.setup.buses.iter().any(|b| *b.bus == **bus) {
-            if let Err(error) = outside.open.send(bus, *can_id, data, *extended) {
+            if let Err(error) = outside.open.send(bus, frame.can_id, frame.data(), frame.extended) {
                 if !outside.failing.contains(bus) {
                     outside.failing.push(bus.clone());
                     let kind = connection.kind.name();
@@ -617,8 +609,7 @@ impl Clock {
     }
 
     fn trace(&self, dir: Dir, bus: Arc<str>, frame: Frame, ecu: Option<Arc<str>>, time_us: u64) {
-        let start = *lock(&self.sim.trace_start);
-        let entry = Entry::new(&self.sim.network, dir, bus, frame, ecu, start).at(time_us);
+        let entry = Entry::new(&self.sim.network, dir, bus, frame, ecu, time_us);
         self.sim.emit(Event::Trace(entry));
     }
 
@@ -766,9 +757,7 @@ impl Patience<'_> {
     }
 
     fn waits_for(&self, what: Option<String>) {
-        if let Some(time) = &self.sim.time {
-            *lock(&time.waits_for) = what;
-        }
+        *lock(&self.sim.time.waits_for) = what;
     }
 
     fn done(&self) {
@@ -803,85 +792,37 @@ fn exit_status(process: Option<&Ecu>) -> Option<i32> {
     }
 }
 
-/// Every ECU under test can run in simulation time.
-pub(in crate::simulation) fn check_steps(ecus: &[(EcuManifest, bool)]) -> Result<(), SimulationError> {
-    match ecus.iter().find(|(m, _)| m.step.is_none()) {
-        None => Ok(()),
-        Some((m, _)) => Err(SimulationError::Setup(format!(
-            "{}: {} cannot run in simulation time: its ECU Manifest has no `step`. Add one, which says how to run \
-             it one Step at a time (spec/ecu-manifest.md, Simulation time), or run in host time",
-            m.path.display(),
-            m.application
-        ))),
-    }
-}
-
 impl Simulation {
-    /// As `new`, to run in simulation time (adr/0007). Fails when an ECU under
-    /// test cannot be stepped, and names it.
-    pub fn in_simulation_time(
-        network: Network,
-        ecus: Vec<(EcuManifest, bool)>,
-        rest_of_bus: bool,
-        connect_timeout: Duration,
-        time: SimulationTime,
-    ) -> Result<Simulation, SimulationError> {
-        Simulation::on_shared_clock(network, ecus, rest_of_bus, connect_timeout, time, None)
-    }
-
-    /// As `in_simulation_time`, following the clock of the outside connection, if
-    /// there is one. That is not checked here, as in `with_connections`.
-    pub(in crate::simulation) fn on_shared_clock(
-        network: Network,
-        ecus: Vec<(EcuManifest, bool)>,
-        rest_of_bus: bool,
-        connect_timeout: Duration,
-        time: SimulationTime,
-        connection: Option<(Arc<dyn ConnectionKind>, SetupConnection)>,
-    ) -> Result<Simulation, SimulationError> {
-        check_steps(&ecus)?;
-        let time = TimeState::new(time)?;
-        Ok(Simulation::make(
-            network,
-            ecus,
-            rest_of_bus,
-            connect_timeout,
-            connection.into_iter().collect(),
-            Some(time),
-        ))
-    }
-
-    /// The simulation time reached, from the last start; `None` in host time.
-    pub fn simulation_time(&self) -> Option<Duration> {
-        let time = self.inner.time.as_ref()?;
-        Some(Duration::from_nanos(time.now_ns.load(Ordering::Relaxed)))
+    /// The simulation time reached, from the last start.
+    pub fn simulation_time(&self) -> Duration {
+        Duration::from_nanos(self.inner.time.now_ns.load(Ordering::Relaxed))
     }
 
     /// The ECU Application the Simulation has waited for longer than 1 s,
     /// because it has not finished its Step (at a breakpoint, say); or the kind of
     /// its outside connection, when it waits for the outside tools.
     pub fn waits_for(&self) -> Option<String> {
-        lock(&self.inner.time.as_ref()?.waits_for).clone()
+        lock(&self.inner.time.waits_for).clone()
     }
 
     /// Whether the last run ended because the clock of its outside connection
     /// could not go on: a note says why.
     pub fn clock_broke(&self) -> bool {
-        self.inner.time.as_ref().is_some_and(|t| t.broken.load(Ordering::Relaxed))
+        self.inner.time.broken.load(Ordering::Relaxed)
     }
 
     /// Runs until that simulation time, counted from the start, and stands
     /// still there: true once it does. What the ECUs sent and wrote on their
     /// consoles up to then has been told; what `set()` and `silence()` then
     /// change counts from there. False when the Simulation ended or was stopped
-    /// before, does not run, or is in host time. Where it stands at a later
+    /// before, or does not run. Where it stands at a later
     /// time already, it stays; of several callers, the latest time counts.
     ///
     /// It waits for ever for an ECU, and for a subscriber whose channel is full:
     /// one read by this same thread needs room for all that comes meanwhile.
     pub fn run_until(&self, time: Duration) -> bool {
         let sim = &self.inner;
-        let Some(state) = &sim.time else { return false };
+        let state = &sim.time;
         let target = u64::try_from(time.as_nanos())
             .unwrap_or(u64::MAX)
             .div_ceil(1000)
@@ -908,15 +849,12 @@ impl Simulation {
         }
     }
 
-    /// Changes how fast simulation time passes, at any moment. It does nothing
-    /// in host time.
+    /// Changes how fast simulation time passes, at any moment.
     pub fn set_pace(&self, pace: Pace) {
-        if let Some(time) = &self.inner.time {
-            *lock(&time.pace) = pace;
-            // taken and left: a clock about to wait has seen the pace, or is waiting
-            drop(lock(&self.inner.stop));
-            self.inner.stop_changed.notify_all();
-        }
+        *lock(&self.inner.time.pace) = pace;
+        // taken and left: a clock about to wait has seen the pace, or is waiting
+        drop(lock(&self.inner.stop));
+        self.inner.stop_changed.notify_all();
     }
 }
 

@@ -12,14 +12,14 @@ use common::{door_star, needs_openeac, write_manifest, TempDir};
 use serde_json::json;
 
 fn rest_of_bus(tmp: &TempDir, openeac: &Path, options: &[&str]) -> Output {
-    let door = write_manifest(tmp.path(), &[("Body", "none.sock")], "Door", None, "door.ecu.json");
+    let door = write_manifest(tmp.path(), &["Body"], "Door", None, "door.ecu.json");
     Command::new(env!("CARGO_BIN_EXE_netsim"))
         .arg("rest-of-bus")
         .arg("--network")
         .arg(door_star(openeac))
         .arg("--manifest")
         .arg(door)
-        .args(["--host-time", "--connect-timeout", "0.1"])
+        .args(["--connect-timeout", "0.1"])
         .args(options)
         .output()
         .unwrap()
@@ -64,7 +64,7 @@ fn the_options_are_saved_and_a_missing_library_stops_the_run() {
     let run = Command::new(env!("CARGO_BIN_EXE_netsim"))
         .arg("run")
         .arg(&file)
-        .args(["--host-time", "--silkit-library", "/nowhere/libSilKit.so"])
+        .args(["--silkit-library", "/nowhere/libSilKit.so"])
         .output()
         .unwrap();
     failed_to_load(&run);

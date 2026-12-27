@@ -5,8 +5,8 @@
 [SIL Kit](https://github.com/vectorgrp/sil-kit) is a library with which programs share simulated CAN buses. With it, **outside tools** (a virtual ECU of another company, a simulation model with a CAN interface) can join the buses of a Simulation, next to your ECUs under test.
 
 ```
- ECU under test ◄── Bus Channel ──► netsim ◄── SIL Kit bus ──► outside tool
- (openEaC's Door)                   Rest of Bus, Trace         (playing the Bcm)
+ ECU under test ◄── step protocol ──► netsim ◄── SIL Kit bus ──► outside tool
+ (openEaC's Door)                     Rest of Bus, Trace         (playing the Bcm)
 ```
 
 ## What you need
@@ -37,7 +37,7 @@ What outside tools send is in the Trace as `ext`. `--save` keeps the options (bu
 
 **Name every ECU that a tool plays.** Otherwise the Rest of Bus plays it as well, and both send its Frames. The Trace flags the tool's: `[sent by Bcm in the network]`. The other way round, an ECU you name and no tool plays is silent. It is also silent on the buses you do not share, with a note: `Bcm is not played on bus Chassis, which silkit does not share`.
 
-## In simulation time
+## One clock
 
 netsim, its ECUs and the outside tools share one clock, SIL Kit's **virtual time**: nobody runs ahead, and no Frame is lost. All start together, so SIL Kit must be told who takes part. That is what the system controller above is for: give it `netsim` and the name of each tool that follows virtual time.
 
@@ -49,10 +49,6 @@ The clock starts when all are there. After 1 s of waiting, a note gives the comm
 - **A Frame takes one Step** to reach a tool, and one back.
 
 **A tool without virtual time** can take part as well; do not name it to the system controller (`sil-kit-system-controller netsim` if there is no other tool). Its Frames count when they arrive, so runs are not repeatable. Add `--real-time`: otherwise the Simulation runs faster than the tool. A note names such a tool, unless it takes part in SIL Kit's lifecycle all the same.
-
-## In host time
-
-With `--host-time` (in the GUI, untick **run in simulation time**), there is no common clock and no system controller, and programs may join and leave at any time. But a tool that needs a Frame sent only on change must be there before netsim: the Rest of Bus sends such a Frame once, when the Simulation starts.
 
 ## Without an ECU under test
 
@@ -68,15 +64,13 @@ netsim rest-of-bus --network ../openEaC/testbed/networks/oem/body.star \
 
 ## Limits
 
-- **In host time, runs are not repeatable.** SIL Kit gives no Frame its sender's time, so an outside tool cannot judge an ECU under test's periods: judge them in the Trace, in ECU time. In simulation time, a tool sees them rounded up to the next Step.
-- **In host time, SIL Kit's virtual time is not followed.** A tool that uses it does not wait for netsim, and may run far ahead of it. Run in simulation time, or tell the tool to follow the host's clock (Vector's FMU importer: `--time-sync-mode unsynchronized`).
-- **In simulation time, a Simulation has one SIL Kit connection.** It may share several buses.
+- **A tool sees an ECU's periods in whole Steps**: SIL Kit gives a Frame the time of the step it was sent in, not the ECU's own. Judge them in the Trace.
+- **A Simulation has one SIL Kit connection.** It may share several buses.
 - **Classic CAN data frames only**, of up to 8 bytes. CAN FD and remote frames from outside are dropped, with a note and a count.
 - **CAN Frames only.** A model that exchanges plain values, as most FMUs do, needs something that puts them in Frames.
 - **A paused tool costs memory.** SIL Kit keeps every Frame for a tool that does not read (paused in a debugger, for example) in netsim's memory, without a limit or a note: about 200 bytes per Frame. The tool gets them all when it goes on.
 - SIL Kit's CAN has no arbitration and no bus errors.
 - A program's name on a registry is unique. For two netsims on one registry, give one another `--silkit-name`.
-- Two connections of a Simulation file on one registry must not give two buses the same name outside: they would be one bus there. netsim does not check it.
 
 ## When it does not work
 

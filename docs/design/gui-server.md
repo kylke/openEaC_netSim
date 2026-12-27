@@ -14,11 +14,11 @@
 - A **setup** ([The Simulation](simulation.md#the-setup)): opened from a Simulation file, or made from `netsim gui`'s options. With `--manifest`, those ECUs come after the file's; `--network` replaces the network.
 - The **file** it was opened from or last saved to, or none.
 - A **preview**: the Simulation the setup makes, not started, made again after every change, to show its network. When the setup cannot make one, the **problem** says why (the error of [making a Simulation](simulation.md#making-a-simulation-from-it)).
-- Whether its next Simulation runs in **simulation time** (at first, yes), and its **pace** (at first at most real time). They are not in the Simulation file, and opening one keeps them.
+- The **pace** of its next Simulation (at first at most real time). It is not in the Simulation file, and opening one keeps it.
 - The current **Simulation**, once started.
 - A **history**: the last 100,000 `trace` events, the last 500 `note` events, and, per ECU Application, its last 500 `console` events.
 
-It reads the Simulation's events through a subscription ([Simulations](library-api.md#simulations)) of 262,144 events, which a forwarder thread numbers and delivers. When the Workspace falls that far behind, it loses events and a note says how many. When a Simulation ends, the runner waits for the forwarder before it emits the last `state`, so that `state` comes after the Simulation's last events.
+It reads the Simulation's events through a subscription ([Simulations](library-api.md#simulations)) of 4096 events, which a forwarder thread numbers and delivers. When the Workspace falls that far behind, the Simulation waits; only once it is stopped can events be lost, and a note then says how many. When a Simulation ends, the runner waits for the forwarder before it emits the last `state`, so that `state` comes after the Simulation's last events.
 
 ### Editing
 
@@ -31,7 +31,6 @@ The setup can only change while no Simulation runs ("stop the Simulation first")
 | set attach (index, true or false) | |
 | set the network (file, value) | An empty file goes back to the manifests' network. An empty value means none. |
 | set the Rest of Bus (true or false) | |
-| set simulation time (true or false) | When on, the setup's problem also says what cannot run in [simulation time](simulation-time.md#what-it-needs). |
 | open (path) | Reads the Simulation file; it becomes the setup and the file. |
 | save (path or none) | Writes the setup as a Simulation file to the path, or to the file; with neither, an error ("give the Simulation file to save to"). The path becomes the file. Saving is allowed while running. |
 
@@ -43,7 +42,7 @@ The setup can only change while no Simulation runs ("stop the Simulation first")
 - The Workspace is **running** from start until its Simulation has stopped.
 - **close** (when `netsim gui` exits): stop, then wait for that thread.
 
-### A Simulation in simulation time
+### The Simulation's clock
 
 - **It waits for the browsers**, so that none loses a Frame of the Trace and none is flooded: while a browser has 2000 events waiting, the forwarder stops reading, the subscription (4096 events here) fills, and the clock stands still. A browser gets a batch every 50 ms, so the most it is sent is some 40,000 events a second. One that has taken nothing for 5 s is **left behind**: its stream ends, and it catches up from the history when it connects again. Once `stop` is asked, the forwarder waits for no browser: it takes what is left of the last Step at once.
 - **It says where its clock is**: every 200 ms, when that changed, the Workspace emits a `clock` event: the time reached, the speed over the last second, and the ECU Application it waits for, if it has for more than 1 s.
@@ -57,13 +56,13 @@ The setup can only change while no Simulation runs ("stop the Simulation first")
  "setup": {"network": {"file": path | null, "value": name | null},
            "rest_of_bus": bool,
            "ecus": [{"index", "manifest", "attach",
-                     "application", "ecu", "buses", "command": [args] | null,   (when the manifest loads; in simulation time, its `step`'s command)
+                     "application", "ecu", "buses", "command": [args] | null,   (when the manifest loads)
                      "problem": text | null}],
            "connections": [{"kind", "buses": [{"bus", "name"}], "ecus"}]},    name: the bus's name outside
- "simulation_time": bool, "pace": "real_time" | "fastest",
+ "pace": "real_time" | "fastest",
  "clock": {"time_us": the simulation time reached,
            "speed": times real time | null when it does not run,
-           "waits_for": application | null} | null,                       null in host time;
+           "waits_for": application | null} | null,                       null when none has run;
                                                                     the kind of the outside connection when it waits for that
  "problem": text | null,
  "network": {"name", "contributors", "buses", "ecus",
@@ -81,7 +80,7 @@ Each ECU's manifest is read again for every state, so a manifest edited on disk 
 The Workspace forwards every Simulation event, and adds three:
 
 - `state` (`state`: the state above), after each edit, each `simulation` or `ecu` event, each start, each stop;
-- `clock` (`clock`: the state's), in simulation time, as above;
+- `clock` (`clock`: the state's), as above;
 - `reset`, when a Simulation starts: browsers drop the Trace, consoles and notes they hold.
 
 Each event gets a **sequence number** `seq`, from 1, increasing by one for each event of this `netsim gui` process. Numbering and delivering an event happen under one lock, so every listener gets events in `seq` order, whichever thread emits them. Listeners must only queue them.
@@ -131,7 +130,6 @@ Every route below answers the Workspace's state, except where said.
 | `DELETE /api/ecus/<index>` | | Removes it. |
 | `PUT /api/network` | `{"file": path \| null, "value": name \| null}` | Sets the network; `null` or empty goes back to the manifests'. |
 | `PUT /api/rest-of-bus` | `{"enabled": bool}` | Plays the Rest of Bus or not. |
-| `PUT /api/simulation-time` | `{"enabled": bool}` | Runs the next Simulation in simulation time or not. |
 | `PUT /api/pace` | `{"pace": "real_time" \| "fastest"}` | Sets the pace, at any moment. |
 | `POST /api/open` | `{"path": path}` | Opens a Simulation file. |
 | `POST /api/save` | `{"path": path}` or `{}` | Saves (to the Workspace's file without a path). |
@@ -186,7 +184,7 @@ Any other GET or HEAD serves the built front end, embedded in the binary when it
 | batch delay | 50 ms |
 | history batch | 5000 events |
 | keepalive | 15 s |
-| browser backlog | 200,000 events; in simulation time the Simulation waits at 2000 |
-| patience with a browser, in simulation time | 5 s |
+| browser backlog | 200,000 events; the Simulation waits at 2000 |
+| patience with a browser | 5 s |
 | clock events | every 200 ms |
 | body limit | 1 MiB |

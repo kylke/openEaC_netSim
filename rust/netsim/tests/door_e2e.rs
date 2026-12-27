@@ -1,42 +1,51 @@
 // SPDX-License-Identifier: Apache-2.0
 //! End to end against openEaC's Door ECU Application, built at
 //! testbed/build/mps2-an386/apps/door/. Its door-run script starts QEMU inside
-//! openEaC's dev container (tools/dev), with the repository mounted: its Bus
-//! Channel socket appears at the same place on the host. Skipped without the
+//! openEaC's dev container (tools/dev), with the repository mounted: its step
+//! pipes appear at the same place on the host. Skipped without the
 //! build, podman, or the container image (never built from here: it is large).
 
 #[path = "../../netsim-core/tests/common/mod.rs"]
 mod common;
 
-use std::io::{BufRead, BufReader, Read};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::sync::Mutex;
+use std::time::Duration;
 
 use common::{change_json, door_star, needs_openeac, write_manifest, TempDir};
 use netsim_core::codec::decode;
-use netsim_core::ecu::Ecu;
-use netsim_core::network;
-use netsim_core::rest_of_bus::RestOfBus;
+use netsim_core::simulation::{Event, SetupEcu, SimulationSetup, SimulationTime};
 
 const PERIOD_US: i64 = 100_000;
 const TOLERANCE_US: i64 = 1_000; // task scheduling in the ECU, not host jitter: times are ECU times
 
 struct Door {
     openeac: PathBuf,
-    socket: PathBuf,
+    /// Where it was built, and its step pipes are.
+    folder: PathBuf,
     /// door-run, relative to openEaC's root (where tools/dev runs it).
     run: String,
 }
 
 impl Door {
-    fn command(&self) -> Vec<String> {
-        vec![self.openeac.join("tools/dev").display().to_string(), self.run.clone()]
+    /// Its ECU Manifest, outside openEaC: tools/dev then runs the command from
+    /// openEaC's root, in the container.
+    fn manifest(&self, folder: &Path) -> PathBuf {
+        let network = door_star(&self.openeac);
+        let manifest = write_manifest(folder, &["Body"], "Door", Some((&network, None)), "door.ecu.json");
+        change_json(
+            &manifest,
+            serde_json::json!({
+                "command": [self.openeac.join("tools/dev"), self.run, "--step"],
+                "step": {"in": self.folder.join("door.step.in"), "out": self.folder.join("door.step.out")},
+            }),
+        );
+        manifest
     }
 }
 
-/// One Door at a time: the tests share its socket and its container.
+/// One Door at a time: the tests share its pipes and its container.
 static ONE_DOOR: Mutex<()> = Mutex::new(());
 
 /// The Door, or `None` (with a note) when it cannot run here.
@@ -71,159 +80,20 @@ fn door() -> Option<Door> {
         return None;
     }
     Some(Door {
-        socket: dir.join("door.can0.sock"),
         run: "testbed/build/mps2-an386/apps/door/door-run".into(),
+        folder: dir,
         openeac,
     })
 }
 
-/// The manifest's command runs from its folder (outside openEaC: tools/dev
-/// then runs it from openEaC's root, in the container).
+/// Two runs of 2 s of simulation time: what the Door and the Bcm that netsim
+/// plays say to each other, and the same Trace each time.
 #[test]
-fn netsim_starts_the_door_from_its_manifest_and_plays_the_bcm() {
+fn netsim_runs_the_door_from_its_manifest_and_plays_the_bcm() {
     let _one = ONE_DOOR.lock().unwrap_or_else(|e| e.into_inner());
     let Some(door) = door() else { return };
     let tmp = TempDir::new();
-    let manifest = write_manifest(
-        tmp.path(),
-        &[("Body", door.socket.to_str().unwrap())],
-        "Door",
-        Some((&door_star(&door.openeac), None)),
-        "door.ecu.json",
-    );
-    change_json(&manifest, serde_json::json!({ "command": door.command() }));
-    let mut netsim = Command::new(env!("CARGO_BIN_EXE_netsim"))
-        .args([
-            "rest-of-bus",
-            "--host-time",
-            "--manifest",
-            manifest.to_str().unwrap(),
-            "--format",
-            "jsonl",
-            "--connect-timeout",
-            "60",
-        ])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let err = Arc::new(Mutex::new(Vec::<String>::new()));
-    let (e, stderr) = (err.clone(), netsim.stderr.take().unwrap());
-    let reader = std::thread::spawn(move || {
-        for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-            e.lock().unwrap().push(line);
-        }
-    });
-    let mut stdout = netsim.stdout.take().unwrap();
-    let out = std::thread::spawn(move || {
-        let mut text = String::new();
-        let _ = stdout.read_to_string(&mut text);
-        text
-    });
-    let deadline = Instant::now() + Duration::from_secs(90);
-    while !err.lock().unwrap().iter().any(|l| l.starts_with("door| LockRequest")) && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    std::thread::sleep(Duration::from_millis(1500)); // more than the 200 ms timeout, many times over
-    Command::new("kill").args(["-TERM", &netsim.id().to_string()]).status().unwrap();
-    let status = netsim.wait().unwrap();
-    let out = out.join().unwrap();
-    reader.join().unwrap();
-    let err = err.lock().unwrap().clone();
-    let log = err.join("\n");
-    assert_eq!(status.code(), Some(0), "{log}");
-    assert!(
-        err.iter()
-            .any(|l| l == "netsim: door: Bus Channel Body: controller 0, protocol version 2"),
-        "{log}"
-    );
-    let entries: Vec<serde_json::Value> = out.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
-    let status: Vec<&serde_json::Value> = entries.iter().filter(|e| e["dir"] == "rx" && e["name"] == "DoorStatus").collect();
-    assert!(status.len() >= 10, "{log}");
-    assert_eq!(
-        status[0]["signals"],
-        serde_json::json!({"DoorOpen": 0, "DoorLocked": 1, "DoorAngle": 0x123, "DoorTemp": 21})
-    );
-    let periods: Vec<i64> = status
-        .windows(2)
-        .map(|w| w[1]["time_us"].as_i64().unwrap() - w[0]["time_us"].as_i64().unwrap())
-        .collect();
-    assert!(periods.iter().all(|p| (p - PERIOD_US).abs() <= TOLERANCE_US), "{periods:?}");
-    assert!(entries.iter().filter(|e| e["dir"] == "rx").all(|e| e["problem"].is_null()));
-    assert!(entries.iter().any(|e| e["dir"] == "tx" && e["name"] == "BcmCommand"));
-    let lock: Vec<&String> = err.iter().filter(|l| l.starts_with("door| LockRequest")).collect();
-    assert!(!lock.is_empty(), "{log}");
-    assert!(!lock[..lock.len() - 1].iter().any(|l| *l == "door| LockRequest lost"), "{log}"); // the last may follow netsim's stop
-    assert!(!door.socket.exists());
-}
-
-fn next_status(ecu: &Ecu) -> netsim_core::channel::Frame {
-    let channel = ecu.channel("Body").unwrap();
-    loop {
-        let frame = channel.receive(Duration::from_secs(2)).expect("a DoorStatus within 2 s");
-        if frame.can_id == 0x120 {
-            return frame;
-        }
-    }
-}
-
-#[test]
-fn the_library_runs_the_door_and_plays_the_bcm() {
-    let _one = ONE_DOOR.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(door) = door() else { return };
-    let network = Arc::new(network::load(&door_star(&door.openeac), None).unwrap());
-    let ecu = Ecu::new(door.command(), [("Body", &door.socket)])
-        .connect_timeout(Duration::from_secs(60))
-        .cwd(&door.openeac)
-        .start()
-        .unwrap();
-    let bcm = RestOfBus::new(network.clone(), ["Door"], ecu.channels()).start().unwrap();
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        ecu.wait_console("^LockRequest 0$", Duration::from_secs(10)).unwrap();
-        ecu.drain_console();
-        bcm.set(&[("LockRequest", 2)]).unwrap();
-        ecu.wait_console("^LockRequest 2$", Duration::from_secs(5)).unwrap();
-        next_status(&ecu); // possibly built before the request
-        let status = network.frame("DoorStatus").unwrap();
-        let locked = decode(status, next_status(&ecu).data())
-            .into_iter()
-            .find(|(n, _)| *n == "DoorLocked")
-            .unwrap()
-            .1;
-        assert_eq!(locked, 0);
-        bcm.silence("Bcm");
-        ecu.wait_console("^LockRequest lost$", Duration::from_secs(2)).unwrap();
-    }));
-    bcm.stop();
-    ecu.stop();
-    if let Err(panic) = result {
-        std::panic::resume_unwind(panic);
-    }
-}
-
-/// Two runs of 2 s of simulation time, in the container: the same Trace.
-#[test]
-fn the_door_runs_in_simulation_time() {
-    let _one = ONE_DOOR.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(door) = door() else { return };
-    let tmp = TempDir::new();
-    let manifest = write_manifest(
-        tmp.path(),
-        &[("Body", door.socket.to_str().unwrap())],
-        "Door",
-        Some((&door_star(&door.openeac), None)),
-        "door.ecu.json",
-    );
-    let folder = door.socket.parent().unwrap();
-    let mut command = door.command();
-    command.push("--step".into());
-    change_json(
-        &manifest,
-        serde_json::json!({
-            "channels": [{"bus": "Body", "kind": "can", "controller": 0, "socket": door.socket}],
-            "step": {"command": command, "in": folder.join("door.step.in"), "out": folder.join("door.step.out")},
-        }),
-    );
+    let manifest = door.manifest(tmp.path());
     let run = || {
         let o = Command::new(env!("CARGO_BIN_EXE_netsim"))
             .args(["rest-of-bus", "--manifest", manifest.to_str().unwrap(), "--connect-timeout", "60"])
@@ -237,6 +107,7 @@ fn the_door_runs_in_simulation_time() {
     };
     let out = run();
     let entries: Vec<serde_json::Value> = out.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert!(entries.iter().all(|e| e["problem"].is_null()), "{out}");
     let times = |name: &str| -> Vec<i64> {
         let sent = entries.iter().filter(|e| e["name"] == name);
         sent.map(|e| e["sim_us"].as_i64().unwrap()).collect()
@@ -248,5 +119,54 @@ fn the_door_runs_in_simulation_time() {
         status.windows(2).all(|w| (w[1] - w[0] - PERIOD_US).abs() <= TOLERANCE_US),
         "{status:?}"
     );
+    let first = entries.iter().find(|e| e["name"] == "DoorStatus").unwrap();
+    assert_eq!(
+        first["signals"],
+        serde_json::json!({"DoorOpen": 0, "DoorLocked": 1, "DoorAngle": 0x123, "DoorTemp": 21})
+    );
     assert_eq!(run(), out);
+}
+
+#[test]
+fn the_library_runs_the_door_and_plays_the_bcm() {
+    let _one = ONE_DOOR.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(door) = door() else { return };
+    let tmp = TempDir::new();
+    let time = SimulationTime {
+        held: true,
+        ..SimulationTime::default()
+    };
+    let simulation = SimulationSetup::new(vec![SetupEcu::new(door.manifest(tmp.path()), false)])
+        .create_with(Duration::from_secs(60), time, &[])
+        .unwrap();
+    let events = simulation.subscribe(1 << 16).events;
+    simulation.start().unwrap();
+    // Until that time: what the Door's console said, and its last DoorStatus's DoorLocked.
+    let run_until = |ms: u64| {
+        assert!(simulation.run_until(Duration::from_millis(ms)));
+        let (mut console, mut locked) = (Vec::new(), None);
+        for event in events.try_iter() {
+            match &*event {
+                Event::Console { line, .. } => console.push(line.clone()),
+                Event::Trace(t) => {
+                    if let Some(status) = t.network_frame().filter(|f| f.name == "DoorStatus") {
+                        let signals = decode(status, t.frame.data());
+                        locked = signals.into_iter().find(|(n, _)| *n == "DoorLocked").map(|(_, v)| v);
+                    }
+                }
+                _ => {}
+            }
+        }
+        (console, locked)
+    };
+    let said = |console: &[String], line: &str| console.iter().any(|l| l == line);
+    let (console, locked) = run_until(100);
+    assert!(said(&console, "LockRequest 0") && locked == Some(1), "{console:?} {locked:?}");
+    simulation.set(&[("LockRequest", 2)]).unwrap();
+    let (console, locked) = run_until(400);
+    assert!(said(&console, "LockRequest 2") && locked == Some(0), "{console:?} {locked:?}");
+    simulation.silence("Bcm");
+    let (console, _) = run_until(700);
+    assert!(said(&console, "LockRequest lost"), "{console:?}");
+    simulation.stop();
 }

@@ -95,25 +95,14 @@ pub struct CheckedSetup {
 }
 
 impl CheckedSetup {
-    /// Whether it can run in simulation time, with these kinds of outside
-    /// connections; the error says what cannot.
-    pub fn check_simulation_time(&self, kinds: &[Arc<dyn ConnectionKind>]) -> Result<(), SimulationError> {
-        let connections = self.connect(kinds)?;
-        if let Some((kind, _)) = connections.first().filter(|(kind, _)| !kind.has_clock()) {
-            return Err(SimulationError::Setup(format!(
-                "connections[0]: buses cannot be shared through {} in simulation time",
-                kind.name()
-            )));
-        }
-        if connections.len() > 1 {
-            let text = "connections[1]: in simulation time there can be only one: the Simulation follows its clock";
-            return Err(SimulationError::Setup(text.into()));
-        }
-        run::check_steps(&self.ecus)
+    /// Whether it can run with these kinds of outside connections; the error
+    /// says why not.
+    pub fn check_kinds(&self, kinds: &[Arc<dyn ConnectionKind>]) -> Result<(), SimulationError> {
+        self.connect(kinds).map(|_| ())
     }
 
-    /// Its outside connections, each with its kind, which has checked it.
-    fn connect(&self, kinds: &[Arc<dyn ConnectionKind>]) -> Result<Vec<Connected>, SimulationError> {
+    /// Its outside connection with its kind, which has checked it.
+    fn connect(&self, kinds: &[Arc<dyn ConnectionKind>]) -> Result<Option<Connected>, SimulationError> {
         let mut connections = Vec::new();
         for (i, c) in self.connections.iter().enumerate() {
             let fail = |text: String| SimulationError::Setup(format!("connections[{i}]: {text}"));
@@ -124,7 +113,11 @@ impl CheckedSetup {
             kind.check(c).map_err(fail)?;
             connections.push((kind.clone(), c.clone()));
         }
-        Ok(connections)
+        if connections.len() > 1 {
+            let text = "connections[1]: there can be only one: the Simulation follows its clock";
+            return Err(SimulationError::Setup(text.into()));
+        }
+        Ok(connections.pop())
     }
 }
 
@@ -263,9 +256,8 @@ impl SimulationSetup {
     }
 
     /// Loads the manifests and the network, checks them against each other,
-    /// and makes the Simulation (stopped), which runs in simulation time, as fast
-    /// as the computer can (adr/0007). Fails when an ECU under test cannot, and
-    /// names it. It has no outside connections: [`create_with`](Self::create_with)
+    /// and makes the Simulation (stopped), which runs as fast as the computer can
+    /// (adr/0007). It has no outside connections: [`create_with`](Self::create_with)
     /// makes one that does.
     pub fn create(&self, connect_timeout: std::time::Duration) -> Result<Simulation, SimulationError> {
         self.create_with(connect_timeout, SimulationTime::default(), &[])
@@ -280,9 +272,8 @@ impl SimulationSetup {
         kinds: &[Arc<dyn ConnectionKind>],
     ) -> Result<Simulation, SimulationError> {
         let checked = self.check()?;
-        checked.check_simulation_time(kinds)?;
-        let connection = checked.connect(kinds)?.pop(); // one at most
-        Simulation::on_shared_clock(
+        let connection = checked.connect(kinds)?;
+        Simulation::with_connection(
             checked.network,
             checked.ecus,
             checked.rest_of_bus,
@@ -290,23 +281,6 @@ impl SimulationSetup {
             time,
             connection,
         )
-    }
-
-    /// As `create_with`, to run in host time, through the ECUs' Bus Channels.
-    pub fn create_in_host_time(
-        &self,
-        connect_timeout: std::time::Duration,
-        kinds: &[Arc<dyn ConnectionKind>],
-    ) -> Result<Simulation, SimulationError> {
-        let checked = self.check()?;
-        let connections = checked.connect(kinds)?;
-        Ok(Simulation::with_connections(
-            checked.network,
-            checked.ecus,
-            checked.rest_of_bus,
-            connect_timeout,
-            connections,
-        ))
     }
 
     /// Loads the manifests and the network and checks them against each other.

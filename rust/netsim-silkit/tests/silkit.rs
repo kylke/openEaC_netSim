@@ -12,10 +12,11 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex, OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::{Duration, Instant};
 
-use common::{door_star, frame_bytes, hello, needs_openeac, write_manifest, Act, EcuSide, StepEcu, TempDir};
+use common::{door_star, needs_openeac, Act, StepEcu, TempDir, EXTENDED};
 use netsim_core::connection::{ConnectionKind, SetupConnection, SharedBus};
 use netsim_core::simulation::{Event, Pace, SetupEcu, Simulation, SimulationSetup, SimulationTime};
 use netsim_core::trace::Dir;
@@ -213,23 +214,43 @@ fn connection(settings: serde_json::Value) -> SetupConnection {
     }
 }
 
-/// The Door under test (a fake ECU side), and the Bcm played outside.
-fn door(tmp: &TempDir, openeac: &Path, library: Option<&Path>, settings: serde_json::Value) -> (EcuSide, Arc<Simulation>) {
-    let side = EcuSide::new(tmp.join("door.sock"));
-    let manifest = write_manifest(tmp.path(), &[("Body", side.path.to_str().unwrap())], "Door", None, "door.ecu.json");
-    let setup = SimulationSetup {
-        connections: vec![connection(settings)],
-        ..SimulationSetup::new(vec![SetupEcu::new(manifest, false)]).with_network(door_star(openeac), None)
+/// The Door under test (a fake ECU) that sends its status in every 10th Step,
+/// and the Bcm played outside; at real time, as the tools here have no clock.
+fn door(tmp: &TempDir, openeac: &Path, library: Option<&Path>, settings: serde_json::Value) -> (StepEcu, Simulation) {
+    let time = SimulationTime {
+        pace: Pace::RealTime,
+        ..SimulationTime::default()
     };
-    let kinds: [Arc<dyn ConnectionKind>; 1] = [Arc::new(SilKit::new(library))];
-    (side, Arc::new(setup.create_in_host_time(5 * SECOND, &kinds).unwrap()))
+    door_in(tmp, openeac, library, settings, time)
 }
 
-fn start(simulation: &Arc<Simulation>, side: &EcuSide) {
-    let s = simulation.clone();
-    let starting = std::thread::spawn(move || s.start());
-    side.send(&hello(2, 0));
-    starting.join().unwrap().unwrap();
+fn door_in(
+    tmp: &TempDir,
+    openeac: &Path,
+    library: Option<&Path>,
+    settings: serde_json::Value,
+    time: SimulationTime,
+) -> (StepEcu, Simulation) {
+    static MADE: AtomicUsize = AtomicUsize::new(0);
+    let door = StepEcu::new(tmp.path(), &format!("door{}", MADE.fetch_add(1, Ordering::Relaxed)), |s| {
+        let us = s.until_ns / 1000;
+        let sends = us % 10_000 == 2; // it joined at 2 us of its clock
+        let frame = (0, 0x120, vec![2, 1, 0, 0, 0, 0, 0, 0], us as u32 - 500);
+        Act::Done(if sends { vec![frame] } else { Vec::new() })
+    });
+    let setup = SimulationSetup {
+        connections: vec![connection(settings)],
+        ..SimulationSetup::new(vec![SetupEcu::new(door.manifest(tmp.path(), "door", "Door"), false)]).with_network(door_star(openeac), None)
+    };
+    let kinds: [Arc<dyn ConnectionKind>; 1] = [Arc::new(SilKit::new(library))];
+    let simulation = setup.create_with(5 * SECOND, time, &kinds).unwrap();
+    (door, simulation)
+}
+
+/// (id, data) of every Frame an ECU got.
+fn got(door: &StepEcu) -> Vec<(u32, Vec<u8>)> {
+    let frames = door.steps().into_iter().flat_map(|s| s.got);
+    frames.map(|(_, id, data)| (id, data)).collect()
 }
 
 #[test]
@@ -240,45 +261,46 @@ fn an_outside_tool_plays_the_bcm() {
     let _guard = with_others();
     let tmp = TempDir::new();
     let (_registry, uri) = registry(&silkit);
-    let (side, simulation) = door(&tmp, &openeac, Some(&library(&silkit)), json!({"registry": uri}));
+    let _controller = controller(&silkit, &uri, &["netsim"]);
+    let (door, simulation) = door(&tmp, &openeac, Some(&library(&silkit)), json!({"registry": uri}));
     let mut events = Events::of(&simulation);
-    start(&simulation, &side);
+    simulation.start().unwrap();
     events.wait_note(&format!("joined {uri} as netsim"));
     let mut bcm = Peer::new(&silkit, &uri, "Bcm", "CAN1");
     events.wait_note("silkit: Bcm joined SIL Kit");
 
     // To the outside. SIL Kit joins the two controllers some time after the
     // peer is ready, so the first Frames may be missed.
-    until("the Bcm receives", || {
-        side.send(&frame_bytes(0x120, &[2, 1, 0x23, 0x15, 0, 0, 0, 0], 100));
-        std::thread::sleep(Duration::from_millis(20));
-        !bcm.received().is_empty()
-    });
-    assert_eq!(bcm.received()[0], "120 0 0201231500000000");
+    until("the Bcm receives", || !bcm.received().is_empty());
+    assert_eq!(bcm.received()[0], "120 0 0201000000000000");
 
-    // From the outside: standard, extended, without data; then what a Bus Channel cannot carry.
+    // From the outside: standard, extended, without data; then what netsim does not simulate.
     bcm.send("200 0 02000000");
     bcm.send("18daf110 200 0102");
     bcm.send("201 0 -");
-    until("the Door receives", || side.frames().len() == 3);
+    until("the Door receives", || got(&door).len() == 3);
+    let mut frames = got(&door);
+    frames.sort(); // those that reach netsim in the same Step go by their ids
     assert_eq!(
-        side.frames(),
-        [(0x200, vec![2, 0, 0, 0]), (0x18daf110, vec![1, 2]), (0x201, vec![])]
+        frames,
+        [(0x200, vec![2, 0, 0, 0]), (0x201, vec![]), (0x18daf110 | EXTENDED, vec![1, 2])]
     );
     bcm.send("200 1000 02000000"); // CAN FD
     bcm.send("200 10 -"); // remote
     events.wait_note("silkit: bus Body: dropped a CAN FD frame");
     events.wait_note("silkit: bus Body: dropped a remote frame");
     let unknown = Some("unknown".to_string());
+    let mut outside = events.outside();
+    outside.sort();
     assert_eq!(
-        events.outside(),
-        [(0x200, false, None), (0x18daf110, true, unknown.clone()), (0x201, false, unknown)]
+        outside,
+        [(0x200, false, None), (0x201, false, unknown.clone()), (0x18daf110, true, unknown)]
     );
-    assert_eq!(side.frames().len(), 3); // nothing from the Rest of Bus: the Bcm is played outside
+    assert_eq!(got(&door).len(), 3); // nothing from the Rest of Bus: the Bcm is played outside
 
     bcm.leave();
     events.wait_note("silkit: Bcm left SIL Kit");
-    side.send(&frame_bytes(0x120, &[0; 8], 200)); // to nobody: no error
+    std::thread::sleep(Duration::from_millis(50)); // the Door sends to nobody: no error
     simulation.stop();
     assert!(!events.notes().iter().any(|n| n.contains("cannot send")), "{:?}", events.notes());
 }
@@ -297,10 +319,15 @@ fn the_rest_of_bus_alone_for_an_outside_tool() {
         ..SimulationSetup::new(Vec::new()).with_network(door_star(&openeac), None)
     };
     let kinds: [Arc<dyn ConnectionKind>; 1] = [Arc::new(SilKit::new(Some(&library(&silkit))))];
-    let simulation = setup.create_in_host_time(SECOND, &kinds).unwrap();
+    let time = SimulationTime {
+        pace: Pace::RealTime,
+        ..SimulationTime::default()
+    };
+    let simulation = setup.create_with(SECOND, time, &kinds).unwrap();
     let bcm = Peer::new(&silkit, &uri, "Bcm", "CAN1");
     for _ in 0..3 {
         let before = bcm.received().len();
+        let _controller = controller(&silkit, &uri, &["netsim"]);
         simulation.start().unwrap();
         until("the Bcm receives the Door's Frames", || {
             let received = bcm.received();
@@ -320,23 +347,20 @@ fn tools_and_the_registry_may_end_while_the_simulation_runs() {
     let _guard = with_others();
     let tmp = TempDir::new();
     let (registry, uri) = registry(&silkit);
-    let (side, simulation) = door(&tmp, &openeac, Some(&library(&silkit)), json!({"registry": uri, "name": "bus"}));
+    let _controller = controller(&silkit, &uri, &["bus"]);
+    let (door, simulation) = door(&tmp, &openeac, Some(&library(&silkit)), json!({"registry": uri, "name": "bus"}));
     let mut events = Events::of(&simulation);
-    start(&simulation, &side);
+    simulation.start().unwrap();
     let first = Peer::new(&silkit, &uri, "Bcm", "CAN1");
     events.wait_note("silkit: Bcm joined SIL Kit");
     drop(first); // killed
     events.wait_note("silkit: Bcm left SIL Kit");
     let mut second = Peer::new(&silkit, &uri, "Bcm", "CAN1");
-    until("the second Bcm receives", || {
-        side.send(&frame_bytes(0x120, &[0; 8], 100));
-        std::thread::sleep(Duration::from_millis(20));
-        !second.received().is_empty()
-    });
+    until("the second Bcm receives", || !second.received().is_empty());
     drop(registry);
     std::thread::sleep(Duration::from_millis(100));
     second.send("200 0 01000000");
-    until("the Door receives", || side.frames().len() == 1);
+    until("the Door receives", || got(&door).len() == 1);
     simulation.stop();
 }
 
@@ -348,15 +372,14 @@ fn a_registry_that_is_not_there_and_a_name_that_is_taken() {
     let _guard = with_others();
     let tmp = TempDir::new();
     let nobody = format!("silkit://127.0.0.1:{}", free_port());
-    let (side, simulation) = door(&tmp, &openeac, Some(&library(&silkit)), json!({"registry": nobody}));
+    let (ecu, simulation) = door(&tmp, &openeac, Some(&library(&silkit)), json!({"registry": nobody}));
     let error = simulation.start().unwrap_err().to_string();
     assert!(error.starts_with("silkit: ") && error.contains("egistry"), "{error}");
-    assert!(!side.connected(Duration::ZERO));
-    drop(side);
+    assert!(ecu.steps().is_empty());
 
     let (_registry, uri) = registry(&silkit);
     let _taken = Peer::new(&silkit, &uri, "netsim", "CAN1");
-    let (_side, simulation) = door(&tmp, &openeac, Some(&library(&silkit)), json!({"registry": uri}));
+    let (_door, simulation) = door(&tmp, &openeac, Some(&library(&silkit)), json!({"registry": uri}));
     let error = simulation.start().unwrap_err().to_string();
     assert!(error.starts_with("silkit: "), "{error}");
     eprintln!("{error}");
@@ -376,7 +399,7 @@ fn a_library_that_is_missing_or_not_sil_kit() {
             "silkit: libc.so.6 is not a SIL Kit 5 library: it has no SilKit_Version_Major",
         ),
     ] {
-        let (_side, simulation) = door(&tmp, &openeac, Some(Path::new(file)), json!({}));
+        let (_door, simulation) = door(&tmp, &openeac, Some(Path::new(file)), json!({}));
         let error = simulation.start().unwrap_err().to_string();
         assert!(error.starts_with(message), "{error}");
     }
@@ -400,7 +423,7 @@ fn settings_are_checked_without_sil_kit() {
     }
 }
 
-// In simulation time: SIL Kit's virtual time leads (adr/0007)
+// SIL Kit's virtual time leads (adr/0007)
 
 /// SIL Kit's own program that says who starts together.
 fn controller(silkit: &Path, registry: &str, names: &[&str]) -> Program {
@@ -438,21 +461,8 @@ fn printed(mut tool: Program) -> Vec<String> {
     lines
 }
 
-/// The Door as an ECU that sends its status in the middle of every 10th Step.
 fn stepped_door(tmp: &TempDir, openeac: &Path, silkit: &Path, registry: &str, time: SimulationTime) -> (StepEcu, Simulation) {
-    let door = StepEcu::new(tmp.path(), "door", |s| {
-        let us = s.until_ns / 1000;
-        let sends = us % 10_000 == 2; // it joined at 2 us of its clock
-        let frame = (0, 0x120, vec![2, 1, 0, 0, 0, 0, 0, 0], us as u32 - 500);
-        Act::Done(if sends { vec![frame] } else { Vec::new() })
-    });
-    let setup = SimulationSetup {
-        connections: vec![connection(json!({"registry": registry}))],
-        ..SimulationSetup::new(vec![SetupEcu::new(door.manifest(tmp.path(), "door", "Door"), false)]).with_network(door_star(openeac), None)
-    };
-    let kinds: [Arc<dyn ConnectionKind>; 1] = [Arc::new(SilKit::new(Some(&library(silkit))))];
-    let simulation = setup.create_with(5 * SECOND, time, &kinds).unwrap();
-    (door, simulation)
+    door_in(tmp, openeac, Some(&library(silkit)), json!({"registry": registry}), time)
 }
 
 fn lasting(duration: Duration) -> SimulationTime {
@@ -466,7 +476,7 @@ fn lasting(duration: Duration) -> SimulationTime {
 fn trace(events: &mut Events) -> Vec<(u64, u32)> {
     events.1.extend(events.0.try_iter());
     let entries = events.1.iter().filter_map(|e| match &**e {
-        Event::Trace(t) => Some((t.sim_us.unwrap(), t.frame.can_id)),
+        Event::Trace(t) => Some((t.sim_us, t.frame.can_id)),
         _ => None,
     });
     entries.collect()
@@ -538,7 +548,7 @@ fn a_tool_that_stops_the_run_ends_the_simulation() {
     let bcm = clocked(&silkit, &uri, "Bcm", 1_000, 50, "200");
     simulation.start().unwrap();
     assert!(simulation.wait(20 * SECOND), "{:?}", events.notes());
-    let time = simulation.simulation_time().unwrap();
+    let time = simulation.simulation_time();
     assert!((48..=50).contains(&time.as_millis()), "{time:?}");
     simulation.stop();
     events.wait_note("silkit: the outside ended the run, at 0.0");
@@ -561,7 +571,7 @@ fn the_simulation_waits_for_a_tool_and_ends_when_it_is_killed() {
     let mut events = Events::of(&simulation);
     let bcm = clocked(&silkit, &uri, "Bcm", 1_000, 0, "200");
     simulation.start().unwrap();
-    let now = || simulation.simulation_time().unwrap();
+    let now = || simulation.simulation_time();
     until("it runs", || now() > Duration::from_millis(20));
 
     let signal = |signal: &str| {
@@ -599,7 +609,7 @@ fn the_start_waits_for_the_system_controller_and_says_so() {
     simulation.start().unwrap();
     events.wait_note(&format!("as in: sil-kit-system-controller --connect-uri {uri} netsim Bcm"));
     until("it says so", || simulation.waits_for().as_deref() == Some("silkit"));
-    assert_eq!(simulation.simulation_time(), Some(Duration::ZERO));
+    assert_eq!(simulation.simulation_time(), Duration::ZERO);
     let _controller = controller(&silkit, &uri, &["netsim", "Bcm"]);
     assert!(simulation.wait(20 * SECOND));
     simulation.stop();

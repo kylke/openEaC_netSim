@@ -84,20 +84,7 @@ impl ConnectionKind for Outside {
         Ok(())
     }
 
-    fn open(&self, _setup: &SetupConnection, _events: ConnectionEvents) -> Result<Box<dyn OutsideConnection>, String> {
-        panic!("opened without its clock");
-    }
-
-    fn has_clock(&self) -> bool {
-        true
-    }
-
-    fn open_with_clock(
-        &self,
-        _setup: &SetupConnection,
-        events: ConnectionEvents,
-        step: Duration,
-    ) -> Result<Box<dyn OutsideConnection>, String> {
+    fn open(&self, _setup: &SetupConnection, events: ConnectionEvents, step: Duration) -> Result<Box<dyn OutsideConnection>, String> {
         let mut state = self.state.lock().unwrap();
         state.events = Some(events);
         state.step = Some(step);
@@ -180,7 +167,7 @@ fn told(events: &Subscription) -> (Vec<(u64, Dir, u32)>, Vec<String>) {
     let (mut trace, mut notes) = (Vec::new(), Vec::new());
     for event in events.events.try_iter() {
         match &*event {
-            Event::Trace(t) => trace.push((t.sim_us.unwrap(), t.dir, t.frame.can_id)),
+            Event::Trace(t) => trace.push((t.sim_us, t.dir, t.frame.can_id)),
             Event::Note { text, .. } => notes.push(text.clone()),
             _ => {}
         }
@@ -279,7 +266,7 @@ fn the_simulation_waits_for_the_outside_and_says_so() {
         assert!(Instant::now() < deadline);
         std::thread::sleep(5 * MS);
     }
-    assert_eq!((simulation.simulation_time(), door.steps().len()), (Some(4 * MS), 4));
+    assert_eq!((simulation.simulation_time(), door.steps().len()), (4 * MS, 4));
     outside.grant(true);
     assert!(simulation.wait(10 * SECOND));
     assert_eq!(simulation.waits_for(), None);
@@ -344,7 +331,7 @@ fn a_run_until_and_a_duration_may_end_within_a_step() {
     assert!(simulation.run_until(2 * MS));
     assert_eq!(steps(), 2); // to know what was sent up to there
     assert!(!simulation.run_until(SECOND));
-    assert_eq!(simulation.simulation_time(), Some(5 * MS));
+    assert_eq!(simulation.simulation_time(), 5 * MS);
     simulation.stop();
     let until: Vec<u64> = door.steps().iter().map(|s| s.until_ns).collect();
     assert_eq!(until, [1_002_000, 2_002_000, 4_002_000, 5_002_000]);
@@ -368,7 +355,7 @@ fn the_rest_of_bus_plays_for_the_outside_alone() {
 }
 
 #[test]
-fn only_one_connection_with_a_clock_can_be_followed() {
+fn there_can_be_only_one_connection() {
     let tmp = TempDir::new();
     let door = StepEcu::new(tmp.path(), "door", |_| Act::Done(Vec::new()));
     let Some(mut setup) = setup(&[door.manifest(tmp.path(), "door", "Door")], &[]) else {
@@ -393,7 +380,7 @@ TWO = network(language = 1, contributor = "oem", buses = [bus(name = b, bitrate 
     setup.connections.push(second);
     let setup = setup.with_network(network, None);
     let error = refused(&setup, &kinds);
-    let one = "connections[1]: in simulation time there can be only one: the Simulation follows its clock";
+    let one = "connections[1]: there can be only one: the Simulation follows its clock";
     assert_eq!(error, one);
 }
 
@@ -403,7 +390,7 @@ fn it_ends_when_no_ecu_under_test_starts() {
     let door = StepEcu::new(tmp.path(), "door", |_| Act::Done(Vec::new()));
     let manifest = door.manifest(tmp.path(), "door", "Door");
     let mut step: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&manifest).unwrap()).unwrap();
-    step["step"]["command"] = serde_json::json!(["false"]);
+    step["command"] = serde_json::json!(["false"]);
     step["step"]["in"] = "none.in".into();
     step["step"]["out"] = "none.out".into();
     std::fs::write(&manifest, step.to_string()).unwrap();

@@ -37,7 +37,7 @@ pub struct SetupConnection {
 }
 
 /// A Frame that arrives from outside, as its kind of connection got it. The
-/// Simulation decides whether a Bus Channel can carry it.
+/// Simulation refuses what is not a classic CAN data frame.
 #[derive(Debug, Clone, Copy)]
 pub struct OutsideFrame<'a> {
     pub can_id: u32,
@@ -47,7 +47,7 @@ pub struct OutsideFrame<'a> {
     /// A CAN FD or CAN XL frame.
     pub fd: bool,
     pub data: &'a [u8],
-    /// When it was sent, on the connection's clock: only for a Simulation that follows it.
+    /// When it was sent, on the connection's clock.
     pub time_ns: u64,
 }
 
@@ -92,25 +92,11 @@ pub trait ConnectionKind: Send + Sync {
     /// Refuses settings that are wrong, without connecting to anything.
     fn check(&self, setup: &SetupConnection) -> Result<(), String>;
 
-    /// Joins the buses. An error stops the Simulation from starting.
-    fn open(&self, setup: &SetupConnection, events: ConnectionEvents) -> Result<Box<dyn OutsideConnection>, String>;
-
-    /// Whether a Simulation in simulation time can follow its clock
-    /// (adr/0007): `open_with_clock` works.
-    fn has_clock(&self) -> bool {
-        false
-    }
-
-    /// As `open`, for a Simulation in simulation time: it follows the clock the
-    /// outside tools share, in steps of `step` from 0 (`OutsideConnection::next_step`).
-    fn open_with_clock(
-        &self,
-        _setup: &SetupConnection,
-        _events: ConnectionEvents,
-        _step: Duration,
-    ) -> Result<Box<dyn OutsideConnection>, String> {
-        Err("it has no clock to follow".into())
-    }
+    /// Joins the buses, and the clock the outside tools share: the Simulation
+    /// follows it (adr/0007), in steps of `step` from 0
+    /// ([`OutsideConnection::next_step`]). An error stops the Simulation from
+    /// starting.
+    fn open(&self, setup: &SetupConnection, events: ConnectionEvents, step: Duration) -> Result<Box<dyn OutsideConnection>, String>;
 }
 
 /// How waiting for the next step of a shared clock ended.
@@ -129,16 +115,13 @@ pub enum NextStep {
 
 /// An open connection.
 pub trait OutsideConnection: Send + Sync {
-    /// Sends a Frame on a bus (the network's name of it), on a thread of that
-    /// bus's own: it may wait.
+    /// Sends a Frame on a bus (the network's name of it), on the clock's thread.
     fn send(&self, bus: &str, can_id: u32, data: &[u8], extended: bool) -> Result<(), String>;
 
-    /// Opened with a clock: says that the Simulation has finished its step, if it
+    /// Says that the Simulation has finished its step, if it
     /// runs one, and waits until it may run the next, asking `go_on` now and
     /// then. What the first step waits for is for the connection to note.
-    fn next_step(&self, _go_on: &mut dyn FnMut() -> bool) -> NextStep {
-        NextStep::Broken("it has no clock to follow".into())
-    }
+    fn next_step(&self, go_on: &mut dyn FnMut() -> bool) -> NextStep;
 
     /// Leaves the buses. Nothing is received once it returns, and `send` does
     /// nothing.

@@ -13,8 +13,8 @@ fn the_network_comes_from_the_manifests_when_they_agree() {
     let Some(openeac) = needs_openeac() else { return };
     let tmp = TempDir::new();
     let door = door_star(&openeac);
-    let a = write_manifest(tmp.path(), &[("Body", "a.sock")], "Door", Some((&door, Some("DOOR"))), "a.ecu.json");
-    let b = write_manifest(tmp.path(), &[("Body", "b.sock")], "Bcm", Some((&door, Some("DOOR"))), "b.ecu.json");
+    let a = write_manifest(tmp.path(), &["Body"], "Door", Some((&door, Some("DOOR"))), "a.ecu.json");
+    let b = write_manifest(tmp.path(), &["Body"], "Bcm", Some((&door, Some("DOOR"))), "b.ecu.json");
     change_json(&b, json!({"application": "bcm"}));
     let setup = SimulationSetup::new(vec![SetupEcu::new(&a, false), SetupEcu::new(&b, false)]);
     assert_eq!(setup.check().unwrap().network.name, "DOOR");
@@ -24,20 +24,8 @@ fn the_network_comes_from_the_manifests_when_they_agree() {
 fn manifests_naming_different_networks_need_the_simulations() {
     let Some(openeac) = needs_openeac() else { return };
     let tmp = TempDir::new();
-    let a = write_manifest(
-        tmp.path(),
-        &[("Body", "a.sock")],
-        "Door",
-        Some((&door_star(&openeac), None)),
-        "a.ecu.json",
-    );
-    let b = write_manifest(
-        tmp.path(),
-        &[("Body", "b.sock")],
-        "Bcm",
-        Some((&body_star(&openeac), None)),
-        "b.ecu.json",
-    );
+    let a = write_manifest(tmp.path(), &["Body"], "Door", Some((&door_star(&openeac), None)), "a.ecu.json");
+    let b = write_manifest(tmp.path(), &["Body"], "Bcm", Some((&body_star(&openeac), None)), "b.ecu.json");
     change_json(&b, json!({"application": "bcm"}));
     let setup = SimulationSetup::new(vec![SetupEcu::new(&a, false), SetupEcu::new(&b, false)]);
     let error = setup.check().unwrap_err().to_string();
@@ -51,7 +39,7 @@ fn manifests_naming_different_networks_need_the_simulations() {
 #[test]
 fn no_network_at_all() {
     let tmp = TempDir::new();
-    let a = write_manifest(tmp.path(), &[("Body", "a.sock")], "Door", None, "door.ecu.json");
+    let a = write_manifest(tmp.path(), &["Body"], "Door", None, "door.ecu.json");
     let error = SimulationSetup::new(vec![SetupEcu::new(&a, false)])
         .check()
         .unwrap_err()
@@ -63,7 +51,7 @@ fn no_network_at_all() {
 fn a_network_file_that_is_missing() {
     let tmp = TempDir::new();
     let none = tmp.join("none.star");
-    let a = write_manifest(tmp.path(), &[("Body", "a.sock")], "Door", Some((&none, None)), "door.ecu.json");
+    let a = write_manifest(tmp.path(), &["Body"], "Door", Some((&none, None)), "door.ecu.json");
     let error = SimulationSetup::new(vec![SetupEcu::new(&a, false)])
         .check()
         .unwrap_err()
@@ -75,7 +63,7 @@ fn a_network_file_that_is_missing() {
 fn an_ecu_under_test_twice() {
     let Some(openeac) = needs_openeac() else { return };
     let tmp = TempDir::new();
-    let door = write_manifest(tmp.path(), &[("Body", "/nowhere")], "Door", None, "door.ecu.json");
+    let door = write_manifest(tmp.path(), &["Body"], "Door", None, "door.ecu.json");
     let setup =
         SimulationSetup::new(vec![SetupEcu::new(&door, false), SetupEcu::new(&door, false)]).with_network(body_star(&openeac), None);
     assert_eq!(setup.check().unwrap_err().to_string(), "ECU `Door` is under test twice");
@@ -85,7 +73,7 @@ fn an_ecu_under_test_twice() {
 fn a_simulation_file_round_trips_with_relative_paths() {
     let tmp = TempDir::new();
     std::fs::create_dir(tmp.join("ecus")).unwrap();
-    let manifest = write_manifest(&tmp.join("ecus"), &[("Body", "door.sock")], "Door", None, "door.ecu.json");
+    let manifest = write_manifest(&tmp.join("ecus"), &["Body"], "Door", None, "door.ecu.json");
     let setup = SimulationSetup {
         rest_of_bus: false,
         ..SimulationSetup::new(vec![SetupEcu::new(&manifest, true)]).with_network(tmp.join("net/body.star"), Some("BODY"))

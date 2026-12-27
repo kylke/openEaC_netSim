@@ -1,18 +1,18 @@
 {
   "exit": 0,
   "stderr": [
-    "netsim: door: Bus Channel Body closed",
-    "netsim: door: Bus Channel Body: controller 0, protocol version 2",
+    "netsim: door: its step pipes closed",
+    "netsim: door: joined at 0.000002 s of its clock: step protocol version 1, CAN controllers 0",
     "netsim: door: the manifest has no command: attaching to the running ECU",
     "netsim: network BODY: oem"
   ],
   "stdout": [
-    "ecu     100000 us  rx Body 0x120 DoorStatus  DoorOpen=closed DoorLocked=1 DoorAngle=291 DoorTemp=21 degC",
-    "ecu    1000000 us  rx Body 0x121 DoorWindow  WindowPos=512",
-    "ecu    1000001 us  rx Body 0x555  ab  [unknown]",
-    "ecu    1000002 us  rx Body 0x120 DoorStatus  DoorOpen=open DoorLocked=0 DoorAngle=0 DoorTemp=0 degC  [length 1, expected 8]",
-    "ecu    1000003 us  rx Body 0x200 BcmCommand  LockRequest=2 VehicleSpeed=46.6 km/h  [length 8, expected 4; sent by Bcm in the network]",
-    "ecu 4294967295 us  rx Body 0x120 DoorStatus  DoorOpen=open DoorLocked=1 DoorAngle=4095 DoorTemp=-1 degC",
-    "ecu          5 us  rx Body 0x01abcdef  0000000000000000  [unknown]"
+    "sim        100 us  rx Body 0x120 DoorStatus  DoorOpen=closed DoorLocked=1 DoorAngle=291 DoorTemp=21 degC",
+    "sim       1100 us  rx Body 0x121 DoorWindow  WindowPos=512",
+    "sim       1200 us  rx Body 0x555  ab  [unknown]",
+    "sim       1300 us  rx Body 0x120 DoorStatus  DoorOpen=open DoorLocked=0 DoorAngle=0 DoorTemp=0 degC  [length 1, expected 8]",
+    "sim       1400 us  rx Body 0x200 BcmCommand  LockRequest=2 VehicleSpeed=46.6 km/h  [length 8, expected 4; sent by Bcm in the network]",
+    "sim       1500 us  rx Body 0x120 DoorStatus  DoorOpen=open DoorLocked=1 DoorAngle=4095 DoorTemp=-1 degC",
+    "sim       1600 us  rx Body 0x01abcdef  0000000000000000  [unknown]"
   ]
 }

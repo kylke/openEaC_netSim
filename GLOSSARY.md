@@ -1,6 +1,6 @@
 # Network Simulator
 
-A host-side tool that plays the Bus Side of the Bus Channels of emulated ECUs: it runs ECU Applications as ECUs under test, simulates the Rest of Bus around them from a network model, and shows the Frames it sees. Terms marked _(openEaC)_ are openEaC's, with the same name and meaning: their definitions here keep what netsim needs, and openEaC's `GLOSSARY.md` has them in full.
+A host-side tool that plays the buses of emulated ECUs: it runs ECU Applications as ECUs under test, simulates the Rest of Bus around them from a network model, and shows the Frames it sees. Terms marked _(openEaC)_ are openEaC's, with the same name and meaning: their definitions here keep what netsim needs, and openEaC's `GLOSSARY.md` has them in full.
 
 ## Network
 
@@ -51,16 +51,8 @@ _Avoid_: CompuMethod, scaling, encoding
 ## Bus
 
 **ECU Application** _(openEaC)_:
-An Application that implements one ECU of a Network Description and contains no test code; its buses leave the emulator through Bus Channels.
+An Application that implements one ECU of a Network Description and contains no test code; it runs in an emulator, which the Network Simulator lets run one Step at a time.
 _Avoid_: firmware, ECU image
-
-**Bus Channel** _(openEaC)_:
-The byte stream through which an emulated CAN controller's Frames leave the emulator, one per controller; it has a single client.
-_Avoid_: virtual bus, tunnel, CAN socket
-
-**Bus Side** _(openEaC)_:
-The program at the other end of a Bus Channel; this tool's role.
-_Avoid_: far end, peer
 
 **Outside connection**:
 A Simulation's link to programs or hardware outside it, through which they share some of its buses; the first kind is SIL Kit.
@@ -75,27 +67,23 @@ A bus of the network that a Simulation shares with outside tools through SIL Kit
 _Avoid_: SIL Kit network, bridge
 
 **ECU time**:
-The ECU's own clock, carried by each Frame it sends (`time_us`); the only time in which its periods and timeouts are judged.
+The ECU's own clock, carried by each Frame it sends (`time_us`); netsim turns it into simulation time.
 _Avoid_: timestamp, arrival time
-
-**Host time**:
-The clock of the computer netsim runs on, in which netsim schedules the Rest of Bus and stamps what it sends; it says nothing of an ECU's timing.
-_Avoid_: real time, bus time
 
 **Simulation time**:
 The one clock shared by the ECUs under test, the Rest of Bus and the Trace, which moves on only when every ECU under test has finished its Step.
-_Avoid_: virtual time, bus time, lockstep
+_Avoid_: virtual time, bus time, host time, lockstep
 
 **Step**:
 The stretch of Simulation time an ECU under test runs before it stops, hands over the Frames it sent and waits for the next one.
 _Avoid_: tick, cycle, slice
 
 **ECU under test**:
-An ECU that an ECU Application plays on its Bus Channels, and that the Bus Side therefore leaves out of the Rest of Bus; a Simulation may have several.
+An ECU that an ECU Application plays, and that the Network Simulator therefore leaves out of the Rest of Bus; a Simulation may have several.
 _Avoid_: DUT, target, device
 
 **Rest of Bus** _(openEaC)_:
-The other ECUs of a network, simulated by the Bus Side of a Bus Channel.
+The other ECUs of a network, which the Network Simulator plays around the ECUs under test.
 _Avoid_: residual bus, restbus, peer
 
 **Trace**:
@@ -103,7 +91,7 @@ The Frames seen on the buses of a Simulation in order, those the ECUs under test
 _Avoid_: log, dump, capture
 
 **ECU Manifest**:
-The file that tells the Network Simulator how to run one ECU Application and attach to it: the ECU it plays, the network it implements, how to start it, and which Bus Channel is on which bus. It is written by hand next to the ECU Application, one per build of it, or a build writes it.
+The file that tells the Network Simulator how to run one ECU Application and attach to it: the ECU it plays, the network it implements, how to start it, and which of its CAN controllers is on which bus. It is written by hand next to the ECU Application, one per build of it, or a build writes it.
 _Avoid_: ECU description, run description, config
 
 **Simulation**:
@@ -115,7 +103,7 @@ The file that saves what a Simulation is made of (its network, its ECUs under te
 _Avoid_: project file, session file, config
 
 **Note**:
-A message the Network Simulator gives the person running a Simulation, about it or one of its ECUs under test (how a Bus Channel started, why an ECU under test ended); not part of the Trace.
+A message the Network Simulator gives the person running a Simulation, about it or one of its ECUs under test (how an ECU under test started, why it ended); not part of the Trace.
 _Avoid_: log, warning, message (alone)
 
 **Host Run** _(openEaC)_:
@@ -123,5 +111,5 @@ A build and test run of openEaC's Test Bed with the tools installed on the host 
 _Avoid_: native build, local build
 
 **Network Simulator**:
-This tool: the Bus Side that runs ECU Applications as ECUs under test on one simulated network, plays the Rest of Bus around them and shows the Trace, from its command or its GUI.
+This tool: it runs ECU Applications as ECUs under test on one simulated network, plays the Rest of Bus around them and shows the Trace, from its command or its GUI.
 _Avoid_: rest-bus tool, harness, CANoe

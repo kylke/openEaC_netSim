@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: accepted; since 0007, netsim schedules the Rest of Bus in simulation time
 ---
 
 # netsim judges no timing

@@ -129,19 +129,17 @@ fn resets(events: &[(u64, String)]) -> Vec<u64> {
 fn a_reconnecting_browser_gets_the_reset_of_a_simulation_started_since_its_last_event_only() {
     let Some(openeac) = needs_openeac() else { return };
     let tmp = TempDir::new();
-    // No command: attached to, and its socket is not there, so the Simulation
+    // No command: attached to, and its pipes are not there, so the Simulation
     // ends at once; starting it is what makes the reset.
-    let socket = tmp.join("none.sock");
     let manifest = write_manifest(
         tmp.path(),
-        &[("Body", socket.to_str().unwrap())],
+        &["Body"],
         "Door",
         Some((&door_star(&openeac), Some("DOOR"))),
         "door.ecu.json",
     );
     let gui = Gui::start(&["--manifest", manifest.to_str().unwrap(), "--connect-timeout", "0.2"]);
     gui.call("PUT", "/api/rest-of-bus", "{\"enabled\": false}");
-    gui.call("PUT", "/api/simulation-time", "{\"enabled\": false}");
     let before = gui.call("GET", "/api/state", "")["seq"].as_u64().unwrap();
     assert!(before > 0, "the edit made a state event");
     gui.call("POST", "/api/start", "{}");

@@ -1,5 +1,5 @@
 ---
-status: accepted; amended by 0006 (a crate for SIL Kit, and `libloading`)
+status: accepted; amended by 0006 (a crate for SIL Kit, and `libloading`) and by 0007 (one clock's thread, in place of the reader and writer threads)
 ---
 
 # netsim is a Rust workspace, and its core is the API

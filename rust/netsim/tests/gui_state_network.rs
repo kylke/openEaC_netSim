@@ -32,7 +32,7 @@ NET = network(language = 1, contributor = "oem", buses = [bus(name = "Body"), bu
         ),
     );
     // The state shows a network once the setup has an ECU under test.
-    let door = write_manifest(tmp.path(), &[("Body", "door.sock")], "Door", None, "door.ecu.json");
+    let door = write_manifest(tmp.path(), &["Body"], "Door", None, "door.ecu.json");
     let mut child = Command::new(env!("CARGO_BIN_EXE_netsim"))
         .args([
             "gui",

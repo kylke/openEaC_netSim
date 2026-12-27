@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-//! netsim: the Bus Side of the Bus Channels of emulated ECUs (adr/0004).
+//! netsim: plays the CAN buses of emulated ECUs (adr/0004).
 //!
-//! Exit status: 0 when stopped (or at the end of --duration), or when every ECU under test closed a Bus
-//! Channel or exited; 1 when an ECU under test cannot be started, or a Bus
-//! Channel or an outside connection cannot be reached; 2 on a usage, manifest, Simulation file or
-//! network error; 3 when an ECU speaks a Bus Channel protocol version this
-//! tool does not know.
+//! Exit status: 0 when stopped (or at the end of --duration), or when every
+//! ECU under test ended; 1 when an ECU under test cannot be started or
+//! reached, or an outside connection cannot be opened or go on; 2 on a usage,
+//! manifest, Simulation file or network error; 3 when an ECU speaks a version
+//! of the step protocol this tool does not know.
 
 mod gui;
 mod signals;
@@ -23,17 +23,17 @@ use netsim_core::show::{show_json, show_text};
 use netsim_core::simulation::{EcuState, Event, Failure, Pace, SetupEcu, SimulationSetup, SimulationTime};
 use netsim_silkit::SilKit;
 
-/// Events kept for the output: about 2 s of four full 1 Mbit/s buses.
+/// Events that may wait for the output before the Simulation waits for it.
 const OUTPUT_BUFFER: usize = 65_536;
 /// How often the output is printed: the longest a Trace line waits.
 const OUTPUT_TICK: Duration = Duration::from_millis(1);
 const EXIT_OK: u8 = 0;
-const EXIT_CHANNEL: u8 = 1;
+const EXIT_START: u8 = 1;
 const EXIT_USAGE: u8 = 2;
 const EXIT_PROTOCOL: u8 = 3;
 
 #[derive(Parser)]
-#[command(name = "netsim", about = "The Bus Side of the CAN Bus Channels of emulated ECUs.")]
+#[command(name = "netsim", about = "Plays the CAN buses of emulated ECUs: runs them on a simulated network.")]
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
@@ -127,20 +127,17 @@ impl SilKitArgs {
     }
 }
 
-/// Running in simulation time, unless told otherwise (adr/0007).
+/// How simulation time passes (adr/0007).
 #[derive(Args)]
 struct TimeArgs {
-    /// run in host time instead of simulation time: every ECU under test on a clock of its own, through its Bus Channels. For ECU Manifests without a `step`
-    #[arg(long)]
-    host_time: bool,
     /// the size of a Step, in milliseconds (default 1)
-    #[arg(long, value_name = "MS", conflicts_with = "host_time", value_parser = |text: &str| micros(text, 1e3))]
+    #[arg(long, value_name = "MS", value_parser = |text: &str| micros(text, 1e3))]
     step_size: Option<Duration>,
     /// at most as fast as real time
-    #[arg(long, conflicts_with = "host_time")]
+    #[arg(long)]
     real_time: bool,
     /// stop after this much simulation time, in seconds
-    #[arg(long, value_name = "S", conflicts_with = "host_time", value_parser = |text: &str| micros(text, 1e6))]
+    #[arg(long, value_name = "S", value_parser = |text: &str| micros(text, 1e6))]
     duration: Option<Duration>,
 }
 
@@ -155,14 +152,14 @@ fn micros(text: &str, unit: f64) -> Result<Duration, String> {
 }
 
 impl TimeArgs {
-    fn simulation_time(&self) -> Option<SimulationTime> {
+    fn simulation_time(&self) -> SimulationTime {
         let default = SimulationTime::default();
-        (!self.host_time).then_some(SimulationTime {
+        SimulationTime {
             step: self.step_size.unwrap_or(default.step),
             pace: if self.real_time { Pace::RealTime } else { Pace::Fastest },
             duration: self.duration,
             held: false,
-        })
+        }
     }
 }
 
@@ -172,7 +169,7 @@ struct RunningArgs {
     time: TimeArgs,
     #[command(flatten)]
     library: LibraryArgs,
-    /// how long to wait for each socket (default 30 s)
+    /// how long to wait for each ECU under test to answer (default 30 s)
     #[arg(long, value_name = "S", default_value_t = 30.0)]
     connect_timeout: f64,
     /// Trace format (default text)
@@ -237,7 +234,7 @@ struct GuiArgs {
     /// only print the URL
     #[arg(long)]
     no_browser: bool,
-    /// how long to wait for each socket (default 30 s)
+    /// how long to wait for each ECU under test to answer (default 30 s)
     #[arg(long, value_name = "S", default_value_t = 30.0)]
     connect_timeout: f64,
 }
@@ -253,7 +250,7 @@ enum Command {
     },
     /// run the ECUs under test, play every other ECU of the network around them, and print the Trace, until stopped
     RestOfBus(SimulateArgs),
-    /// run the ECUs under test and print each Frame they send, decoded, with its ECU time
+    /// run the ECUs under test and print each Frame they send, decoded
     Trace(SimulateArgs),
     /// run a saved Simulation (spec/simulation-file.md)
     Run(RunArgs),
@@ -338,11 +335,8 @@ fn print_events(events: std::sync::mpsc::Receiver<Arc<Event>>, format: TraceForm
 fn simulate(setup: Result<SimulationSetup, String>, running: &RunningArgs, save: Option<&PathBuf>) -> Result<u8, String> {
     let setup = setup?;
     let timeout = Duration::try_from_secs_f64(running.connect_timeout).map_err(|_| "--connect-timeout must be a number of seconds")?;
-    let simulation = match running.time.simulation_time() {
-        Some(time) => setup.create_with(timeout, time, &running.library.kinds()),
-        None => setup.create_in_host_time(timeout, &running.library.kinds()),
-    };
-    let simulation = Arc::new(simulation.map_err(|e| e.to_string())?);
+    let made = setup.create_with(timeout, running.time.simulation_time(), &running.library.kinds());
+    let simulation = Arc::new(made.map_err(|e| e.to_string())?);
     if let Some(path) = save {
         // once it is known to make a Simulation
         setup
@@ -352,9 +346,8 @@ fn simulate(setup: Result<SimulationSetup, String>, running: &RunningArgs, save:
     }
     let network = simulation.network();
     note(&format!("network {}: {}", network.name, network.contributors.join(", ")));
-    // A slow reader of the output must not slow the bus (docs/user/cli.md,
-    // Output): past this many events waiting, the Trace loses entries and a
-    // note says so. In simulation time, the Simulation waits instead.
+    // The Simulation waits for a slow reader of the output (docs/user/cli.md,
+    // Output); once stopped, no longer than a second.
     let subscription = simulation.subscribe(OUTPUT_BUFFER);
     let (format, quiet) = (running.format, running.quiet);
     let printer = std::thread::spawn(move || print_events(subscription.events, format, quiet));
@@ -378,13 +371,13 @@ fn simulate(setup: Result<SimulationSetup, String>, running: &RunningArgs, save:
     let took = since.elapsed().as_secs_f64();
     simulation.stop();
     simulation.unsubscribe(subscription.id);
-    let ran = simulation.simulation_time().map(|t| t.as_secs_f64());
+    let ran = simulation.simulation_time().as_secs_f64();
     let ecus = simulation.ecus();
     let broke = simulation.clock_broke();
     drop(simulation); // the aborter sees it is the last one
     let _ = aborter.join();
     let _ = printer.join();
-    if let Some(ran) = ran.filter(|_| started) {
+    if started {
         note(&format!(
             "ran {ran:.3} s of simulation time in {took:.1} s ({:.1} times real time)",
             ran / took
@@ -394,7 +387,7 @@ fn simulate(setup: Result<SimulationSetup, String>, running: &RunningArgs, save:
     Ok(if failed(Failure::Protocol) {
         EXIT_PROTOCOL
     } else if !started || broke || failed(Failure::Start) {
-        EXIT_CHANNEL
+        EXIT_START
     } else {
         EXIT_OK
     })

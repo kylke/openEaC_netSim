@@ -14,8 +14,8 @@ use common::{door_star, needs_openeac, write_manifest, TempDir};
 fn saved(command: &str, attach: bool) -> Option<serde_json::Value> {
     let openeac = needs_openeac()?;
     let tmp = TempDir::new();
-    // No ECU side serves this socket: the run fails to connect, after saving.
-    let door = write_manifest(tmp.path(), &[("Body", "none.sock")], "Door", None, "door.ecu.json");
+    // No ECU has these pipes: the run cannot reach it, after saving.
+    let door = write_manifest(tmp.path(), &["Body"], "Door", None, "door.ecu.json");
     let file = tmp.join("door.sim.json");
     let path = |p: &std::path::Path| p.to_str().unwrap().to_string();
     let mut args = vec![
@@ -32,7 +32,6 @@ fn saved(command: &str, attach: bool) -> Option<serde_json::Value> {
         "--connect-timeout".into(),
         "0.1".into(),
         "--quiet".into(),
-        "--host-time".into(),
         "--save".into(),
         path(&file),
     ]);

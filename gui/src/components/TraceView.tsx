@@ -96,7 +96,6 @@ export function TraceView({ trace, units }: Props) {
         <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
           {virtualizer.getVirtualItems().map((item) => {
             const e = rows[item.index];
-            const time = timeText(e);
             return (
               <div
                 key={item.key}
@@ -105,8 +104,8 @@ export function TraceView({ trace, units }: Props) {
                 style={{ position: "absolute", top: 0, left: 0, right: 0, height: ROW, transform: `translateY(${item.start}px)` }}
                 onClick={() => setSelected(e)}
               >
-                <span className={`num clock-${time.clock}`} title={`${time.clock === "ecu" ? "ECU" : time.clock} time`}>
-                  {time.text}
+                <span className="num" title="simulation time">
+                  {timeText(e)}
                 </span>
                 <span className="dir">{e.dir}</span>
                 <span>{e.bus}</span>
@@ -128,7 +127,6 @@ export function TraceView({ trace, units }: Props) {
 }
 
 function Details({ entry, units, onClose }: { entry: Entry; units: Record<string, string>; onClose: () => void }) {
-  const time = timeText(entry);
   return (
     <div className="details">
       <div className="row">
@@ -137,7 +135,7 @@ function Details({ entry, units, onClose }: { entry: Entry; units: Record<string
         </strong>
         <span className="muted small">
           {entry.dir} on {entry.bus}
-          {entry.ecu ? ` from ${entry.ecu}` : ""} · {time.clock} time {time.text} s · data {entry.data || "-"}
+          {entry.ecu ? ` from ${entry.ecu}` : ""} · simulation time {timeText(entry)} s · data {entry.data || "-"}
         </span>
         <span className="grow" />
         <button className="link" onClick={onClose}>

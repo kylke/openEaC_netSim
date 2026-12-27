@@ -55,7 +55,13 @@ A hello in place of the `done` of a Step means that the ECU initialized its CAN 
 
 ## 3. Framing
 
-As on a Bus Channel (`spec/bus-channel.md`, section 3): each record is encoded with COBS and followed by one `0x00`. A run of bytes that does not decode, and an empty record, are dropped. In version 1 a record is at most 21 bytes, so at most 23 bytes on the wire; a receiver may drop a longer run.
+Each record is encoded with **COBS** (Consistent Overhead Byte Stuffing, Cheshire and Baker, 1999) and followed by one `0x00` byte. COBS removes every `0x00` from the record, so `0x00` appears on the wire only as a delimiter.
+
+- **Sending:** encode the record with COBS, append `0x00`, write both.
+- **Receiving:** collect bytes up to the next `0x00` (not included), COBS-decode them; that is one record.
+- An empty record (two `0x00` in a row) carries nothing and is ignored. A sender may send a `0x00` alone to make sure the receiver starts at a record boundary.
+- A run of bytes that does not COBS-decode is dropped; the receiver continues with the next `0x00`. This is how a receiver resynchronizes after garbage, or when it takes over.
+- In version 1, a record is at most 21 bytes, so at most 23 bytes on the wire with its COBS byte and delimiter; it never reaches the 254-byte runs where COBS uses the code `0xFF`. A receiver may drop a longer run.
 
 ## 4. Records
 
@@ -79,9 +85,20 @@ Exactly 18 bytes. The ECU side sends one when its CAN driver initializes and one
 |---|---|---|---|
 | 0 | type | u8 | `0x01` |
 | 1 | `controller_id` | u8 | the `id` of the CAN controller that sends or receives the frame |
-| 2 | `frame` | `11 + length` bytes | a whole frame record of a Bus Channel (`spec/bus-channel.md`, section 4), its type byte included |
+| 2 | `frame` | `11 + length` bytes | the frame, a frame record |
 
-Exactly `13 + length` bytes. In the frame record, `time_us` of a frame the ECU sends is the ECU's time when its CAN Interface handed it to the driver (`Can_Write`), in µs, rounded down. It wraps after 2^32 µs (about 71.6 minutes); the times of the Step's `done` and of the one before tell how often. In a frame to the ECU it is 0.
+Exactly `13 + length` bytes. The **frame record** inside is:
+
+| Offset | Field | Type | Value |
+|---|---|---|---|
+| 0 | type | u8 | `0x01` |
+| 1 | `can_id` | u32 | the CAN identifier without flag bits: 11 bits (`0` to `0x7FF`) or, when `extended`, 29 bits (`0` to `0x1FFFFFFF`) |
+| 5 | `flags` | u8 | bit 0 `extended` (29-bit id), bit 1 `remote` (remote frame); bits 2 to 7 are 0 |
+| 6 | `length` | u8 | the number of data bytes, `0` to `8` (not a DLC code) |
+| 7 | `time_us` | u32 | ECU side → clock side: see below. Clock side → ECU side: `0` |
+| 11 | `data` | `length` bytes | the frame's data |
+
+A sender must set the bits of `flags` it does not use to 0. `time_us` of a frame the ECU sends is the ECU's time when its CAN Interface handed it to the driver (`Can_Write`), in µs, rounded down. It wraps after 2^32 µs (about 71.6 minutes); the times of the Step's `done` and of the one before tell how often. In a frame to the ECU it is 0.
 
 ### hello request (`0x02`), clock side → ECU side
 
@@ -115,7 +132,7 @@ Exactly 9 bytes.
 A receiver (either side) must drop, without other effect:
 
 - a run that does not decode, a record of an unknown type or of the wrong size, and a record that only the receiver's own side sends;
-- a frame whose frame record a Bus Channel would drop (`spec/bus-channel.md`, section 5);
+- a frame that is not exactly `13 + length` bytes, whose `length` is above 8, whose frame record is not of type `0x01`, or that is a remote frame;
 - a frame for a controller the ECU does not have.
 
 The ECU side also drops the frames for a CAN controller that is not started: those before the first `run` come during `Can_Init`, so none of them is received.
@@ -123,7 +140,7 @@ The ECU side also drops the frames for a CAN controller that is not started: tho
 ## 6. Flow control
 
 - **Clock side → ECU side:** any number of frames may come before a `run`. The ECU's software takes time to receive each one, and other interrupts of the ECU may run between two of them. A Step with more frames than it can receive in that time ends late. Smaller Steps bring the frames closer to when a real bus would.
-- **ECU side → clock side:** as on a Bus Channel, `Can_Write` returns `CAN_BUSY` when the driver's queue is full. A frame counts as on the bus, and is confirmed (`CanIf_TxConfirmation`), once its record is written to the pipe, during the Step.
+- **ECU side → clock side:** `Can_Write` returns `CAN_BUSY` when the driver's queue is full, as a real controller with full mailboxes does. A frame counts as on the bus, and is confirmed (`CanIf_TxConfirmation`), once its record is written to the pipe, during the Step. Stopping the controller drops the frames not yet written to the pipe, unconfirmed.
 
 ## 7. Versions
 
@@ -150,11 +167,13 @@ A receiver must drop each of these (section 5):
 | Vector | Why | On the wire |
 |---|---|---|
 | bad COBS | the code `05` announces 4 more bytes, 2 follow | `05 01 02 00` |
+| last group one byte short | a BcmCommand (`data=01341201`) that lost its last byte: the code `05` announces 4 more bytes, 3 follow | `02 01 02 01 02 02 01 01 02 04 01 01 01 05 01 34 12 00` |
 | unknown type | type `0x7f` | `03 7f 01 00` |
 | hello request without its token | a hello request is exactly 5 bytes | `02 02 00` |
 | run of 8 bytes | a run is exactly 9 bytes | `05 03 40 42 0f 01 01 01 01 00` |
 | run of 10 bytes | a run is exactly 9 bytes | `05 03 40 42 0f 01 01 01 01 02 01 00` |
-| frame of a Bus Channel | no `controller_id` | `02 01 02 02 01 01 02 04 01 01 01 05 01 02 03 04 00` |
+| frame record alone | no `controller_id` | `02 01 02 02 01 01 02 04 01 01 01 05 01 02 03 04 00` |
 | frame record of another type | the frame record starts with `02` | `02 01 02 02 02 02 01 01 02 01 01 01 01 02 01 00` |
+| 9 data bytes | `length` above 8 | `02 01 04 01 20 01 01 01 02 09 01 01 01 0a 01 02 03 04 05 06 07 08 09 00` |
 | size and length disagree | `length=4`, 2 data bytes | `02 01 04 01 01 02 01 01 02 04 01 01 01 03 01 02 00` |
 | remote frame | `flags` bit 1 | `02 01 04 01 01 02 01 02 02 01 01 01 01 01 00` |

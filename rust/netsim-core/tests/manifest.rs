@@ -13,12 +13,13 @@ use serde_json::{json, Value};
 
 fn door() -> Value {
     json!({
-        "format": "netsim-ecu/1",
+        "format": "netsim-ecu/2",
         "application": "door",
         "ecu": "Door",
         "network": {"file": "../networks/door.star", "value": "DOOR"},
         "command": ["./door-run", "--fast"],
-        "channels": [{"bus": "Body", "kind": "can", "controller": 0, "socket": "door.can0.sock"}],
+        "channels": [{"bus": "Body", "kind": "can", "controller": 0}],
+        "step": {"in": "door.step.in", "out": "/pipes/out"},
     })
 }
 
@@ -54,9 +55,12 @@ fn paths_are_relative_to_the_manifest() {
     assert_eq!(m.network_value.as_deref(), Some("DOOR"));
     let [channel] = &m.channels[..] else { panic!() };
     assert_eq!(
-        (channel.bus.as_str(), channel.kind.as_str(), channel.controller, &channel.socket),
-        ("Body", "can", Some(0), &tmp.join("door.can0.sock"))
+        (channel.bus.as_str(), channel.kind.as_str(), channel.controller),
+        ("Body", "can", 0)
     );
+    let pipes = (tmp.join("door.step.in"), PathBuf::from("/pipes/out")); // an absolute one stays
+    assert_eq!((m.step.input.clone(), m.step.output.clone()), pipes);
+    assert!(m.process().is_some());
 }
 
 #[test]
@@ -67,91 +71,86 @@ fn a_program_without_a_slash_is_found_on_path() {
 }
 
 #[test]
-fn absolute_paths_stay() {
+fn without_a_command_and_a_network_it_can_only_be_attached_to() {
     let tmp = TempDir::new();
-    let data = with(json!({"channels": [{"bus": "Body", "kind": "can", "socket": "/run/door.sock"}]}));
-    assert_eq!(
-        manifest::load(&write(tmp.path(), &data)).unwrap().channels[0].socket,
-        PathBuf::from("/run/door.sock")
-    );
-}
-
-#[test]
-fn only_format_application_ecu_and_channels_are_required() {
-    let tmp = TempDir::new();
-    let m = manifest::load(&write(tmp.path(), &only(&["format", "application", "ecu", "channels"]))).unwrap();
-    assert!(m.command.is_none() && m.network_file.is_none() && m.network_value.is_none());
+    let m = manifest::load(&write(tmp.path(), &only(&["format", "application", "ecu", "channels", "step"]))).unwrap();
+    assert!(m.process().is_none() && m.command.is_none() && m.network_file.is_none() && m.network_value.is_none());
 }
 
 #[test]
 fn refused() {
+    let can = |bus: &str, controller: Value| json!({"bus": bus, "kind": "can", "controller": controller});
     let cases = [
-        (json!({"format": "netsim-ecu/2"}), "format 'netsim-ecu/2' is not known"),
+        (json!({"format": "netsim-ecu/3"}), "format 'netsim-ecu/3' is not known"),
         (json!({"colour": "red"}), "unknown key 'colour'"),
-        (json!({"ecu": ""}), "ecu must be a non-empty string"),
-        (json!({"command": []}), "command must be a non-empty list"),
-        (json!({"command": "./door-run"}), "command must be a non-empty list"),
-        (json!({"network": {"value": "DOOR"}}), "network.file must be"),
-        (
-            json!({"network": {"file": "x.star", "values": "DOOR"}}),
-            "unknown network key 'values'",
-        ),
-        (json!({"channels": []}), "channels must be a non-empty list"),
-        (
-            json!({"channels": [{"bus": "Body", "kind": "ethernet", "socket": "s"}]}),
-            "channel kind 'ethernet' is not known",
-        ),
-        (
-            json!({"channels": [{"bus": "Body", "kind": "can", "socket": "a"}, {"bus": "Body", "kind": "can", "socket": "b"}]}),
-            "bus `Body` has two",
-        ),
-        (
-            json!({"channels": [{"bus": "Body", "kind": "can", "socket": "s", "controller": -1}]}),
-            "controller must be",
-        ),
-        (json!({"channels": [{"bus": "Body", "kind": "can"}]}), "channels[0].socket must be"),
-    ];
-    for (change, message) in cases {
-        let tmp = TempDir::new();
-        let path = write(tmp.path(), &with(change.clone()));
-        let error = manifest::load(&path).unwrap_err().to_string();
-        assert!(error.contains(message), "{change}: {error}");
-        assert!(error.starts_with(&format!("{}: ", path.display())), "{error}");
-    }
-}
-
-/// What `refused` does not reach of spec/ecu-manifest.md.
-#[test]
-fn refused_too() {
-    let cases = [
         (json!({"application": ""}), "application must be a non-empty string"),
+        (json!({"ecu": ""}), "ecu must be a non-empty string"),
+        (json!({"command": []}), "command must be a non-empty list of strings"),
+        (json!({"command": "./door-run"}), "command must be a non-empty list of strings"),
         (
             json!({"command": ["./door-run", ""]}),
             "command must be a non-empty list of strings",
         ),
         (json!({"command": ["./door-run", 1]}), "command must be a non-empty list of strings"),
         (json!({"network": "../networks/door.star"}), "network must be an object"),
+        (json!({"network": {"value": "DOOR"}}), "network.file must be a non-empty string"),
         (
             json!({"network": {"file": "x.star", "value": ""}}),
             "network.value must be a non-empty string",
         ),
+        (
+            json!({"network": {"file": "x.star", "values": "DOOR"}}),
+            "unknown network key 'values'",
+        ),
+        (json!({"channels": []}), "channels must be a non-empty list"),
         (json!({"channels": ["Body"]}), "channels[0] must be an object"),
         (
-            json!({"channels": [{"bus": "Body", "kind": "can", "socket": "s", "id": 0}]}),
-            "unknown channels[0] key 'id'",
+            json!({"channels": [{"bus": "Body", "kind": "ethernet", "controller": 0}]}),
+            "channel kind 'ethernet' is not known",
         ),
         (
-            json!({"channels": [{"bus": "Body", "kind": "can", "socket": "s", "controller": 0.5}]}),
-            "channels[0].controller must be a non-negative integer",
+            json!({"channels": [{"bus": "Body", "kind": "can", "controller": 0, "socket": "s"}]}),
+            "unknown channels[0] key 'socket'",
         ),
+        (
+            json!({"channels": [can("Body", json!(0)), can("Body", json!(1))]}),
+            "bus `Body` has two channels",
+        ),
+        (
+            json!({"channels": [can("A", json!(2)), can("B", json!(2))]}),
+            "controller 2 has two channels",
+        ),
+        (json!({"step": null}), "step must be an object with in and out"),
+        (json!({"step": 1}), "step must be an object with in and out"),
+        (json!({"step": {"in": "i"}}), "step.out must be a non-empty string"),
+        (json!({"step": {"in": "i", "out": "o", "speed": 1}}), "unknown step key 'speed'"),
     ];
-    for (change, message) in cases {
+    let controllers = [json!(null), json!(-1), json!(0.5), json!(32), json!("0")].map(|c| {
+        (
+            json!({"channels": [can("A", json!(0)), can("B", c)]}),
+            "channels[1].controller must be an integer from 0 to 31",
+        )
+    });
+    for (change, message) in cases.into_iter().chain(controllers) {
         let tmp = TempDir::new();
         let path = write(tmp.path(), &with(change.clone()));
         let error = manifest::load(&path).unwrap_err().to_string();
         assert!(error.contains(message), "{change}: {error}");
         assert!(error.starts_with(&format!("{}: ", path.display())), "{error}");
     }
+}
+
+/// One written for an earlier netsim says what to do, whatever else it holds.
+#[test]
+fn the_earlier_format() {
+    let tmp = TempDir::new();
+    let path = tmp.write("door.ecu.json", &json!({"format": "netsim-ecu/1", "colour": "red"}).to_string());
+    let expected = "format 'netsim-ecu/1' is of an earlier netsim, which this one no longer reads: write it as 'netsim-ecu/2' \
+                    (spec/ecu-manifest.md, From netsim-ecu/1)";
+    assert_eq!(
+        manifest::load(&path).unwrap_err().to_string(),
+        format!("{}: {expected}", path.display())
+    );
 }
 
 /// The file must be a JSON object, and its format is checked before anything else.
@@ -160,9 +159,9 @@ fn an_object_whose_format_is_checked_first() {
     let tmp = TempDir::new();
     let path = tmp.write("door.ecu.json", "[]");
     assert!(manifest::load(&path).unwrap_err().to_string().contains("must be a JSON object"));
-    let path = tmp.write("other.ecu.json", &json!({"format": "netsim-ecu/2", "colour": "red"}).to_string());
+    let path = tmp.write("other.ecu.json", &json!({"format": "netsim-ecu/3", "colour": "red"}).to_string());
     let error = manifest::load(&path).unwrap_err().to_string();
-    assert!(error.contains("format 'netsim-ecu/2' is not known"), "{error}");
+    assert!(error.contains("format 'netsim-ecu/3' is not known"), "{error}");
 }
 
 #[test]
@@ -195,7 +194,7 @@ fn check_against_the_network() {
         .contains("ECU `Gateway` is not in network DOOR"));
     let chassis = manifest::load(&write(
         tmp.path(),
-        &with(json!({"channels": [{"bus": "Chassis", "kind": "can", "socket": "s"}]})),
+        &with(json!({"channels": [{"bus": "Chassis", "kind": "can", "controller": 0}]})),
     ))
     .unwrap();
     assert!(chassis
@@ -203,59 +202,4 @@ fn check_against_the_network() {
         .unwrap_err()
         .to_string()
         .contains("bus `Chassis` is not in network DOOR (it has Body)"));
-}
-
-#[test]
-fn an_attach_only_manifest_has_no_process() {
-    let tmp = TempDir::new();
-    let m = manifest::load(&write(tmp.path(), &only(&["format", "application", "ecu", "channels"]))).unwrap();
-    let error = m.ecu_process().err().unwrap().to_string();
-    assert!(error.contains("can only be attached to"), "{error}");
-}
-
-#[test]
-fn how_to_run_it_in_simulation_time() {
-    let tmp = TempDir::new();
-    let step = json!({"command": ["./door-run", "--step"], "in": "door.step.in", "out": "/pipes/out"});
-    let m = manifest::load(&write(tmp.path(), &with(json!({ "step": step })))).unwrap();
-    assert!(m.step_process().is_some());
-    let step = m.step.unwrap();
-    assert_eq!(step.command.unwrap(), [tmp.join("door-run").to_str().unwrap(), "--step"]);
-    assert_eq!((step.input, step.output), (tmp.join("door.step.in"), PathBuf::from("/pipes/out")));
-    let m = manifest::load(&write(tmp.path(), &door())).unwrap();
-    assert!(m.step.is_none() && m.step_process().is_none());
-}
-
-#[test]
-fn a_step_that_is_refused() {
-    let tmp = TempDir::new();
-    let step = json!({"in": "i", "out": "o"});
-    let channels = |ids: [Value; 2]| -> Value {
-        let [a, b] = ids;
-        json!([{"bus": "A", "kind": "can", "controller": a, "socket": "a"}, {"bus": "B", "kind": "can", "controller": b, "socket": "b"}])
-    };
-    for (change, text) in [
-        (json!({"step": 1}), "step must be an object"),
-        (json!({"step": {"in": "i"}}), "step.out must be a non-empty string"),
-        (json!({"step": {"in": "i", "out": "o", "speed": 1}}), "unknown step key 'speed'"),
-        (
-            json!({"step": {"in": "i", "out": "o", "command": []}}),
-            "step.command must be a non-empty list of strings",
-        ),
-        (
-            json!({"step": step, "channels": channels([json!(0), json!(null)])}),
-            "step: channels[1] needs its controller",
-        ),
-        (
-            json!({"step": step, "channels": channels([json!(2), json!(2)])}),
-            "step: controller 2 has two channels",
-        ),
-        (
-            json!({"step": step, "channels": channels([json!(0), json!(32)])}),
-            "step: channels[1].controller 32 is not between 0 and 31",
-        ),
-    ] {
-        let error = manifest::load(&write(tmp.path(), &with(change))).unwrap_err().to_string();
-        assert!(error.ends_with(text), "{error}");
-    }
 }

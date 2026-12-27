@@ -4,29 +4,104 @@
 //! This module holds the records, and netsim's end of an ECU's pipes, which
 //! the clock of a Simulation drives (`docs/design/simulation-time.md`).
 
+use std::fmt;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use crate::channel::{cobs_decode, cobs_encode, frame_record, parse_record, Frame, ProtocolError, Record, MAX_LENGTH, MAX_RECORD};
+use crate::frame::{Frame, MAX_LENGTH};
 use crate::sys::{self, O_NONBLOCK};
 
 /// The step protocol version netsim speaks.
 pub const STEP_VERSION: u8 = 1;
 /// The most bytes of a write the host never cuts (`PIPE_BUF`).
 const WRITE_MAX: usize = 4096;
+/// The type, id, flags, length and time of a frame record, before its data.
+const FRAME_HEADER: usize = 11;
 /// The longest run of bytes between two zeros that can hold a record: a frame
 /// record behind its type and controller, and the COBS code.
-const RUN_MAX: usize = 2 + MAX_RECORD + 1;
+const RUN_MAX: usize = 2 + FRAME_HEADER + MAX_LENGTH + 1;
 
 const RECORD_HELLO: u8 = 0x00;
 const RECORD_FRAME: u8 = 0x01;
 const RECORD_HELLO_REQUEST: u8 = 0x02;
 const RECORD_RUN: u8 = 0x03;
 const RECORD_DONE: u8 = 0x04;
+const FLAG_EXTENDED: u8 = 0x01;
+const FLAG_REMOTE: u8 = 0x02;
+
+/// A run of bytes that is not valid COBS.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MalformedCobs;
+
+impl fmt::Display for MalformedCobs {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("malformed COBS record")
+    }
+}
+
+impl std::error::Error for MalformedCobs {}
+
+/// Appends the COBS encoding of `data` to `out`, followed by its `0x00`.
+pub fn cobs_encode(data: &[u8], out: &mut Vec<u8>) {
+    let mut code_pos = out.len();
+    out.push(0);
+    let mut code: u8 = 1;
+    for &byte in data {
+        if byte == 0 {
+            out[code_pos] = code;
+            code_pos = out.len();
+            out.push(0);
+            code = 1;
+        } else {
+            out.push(byte);
+            code += 1;
+            if code == 0xFF {
+                out[code_pos] = code;
+                code_pos = out.len();
+                out.push(0);
+                code = 1;
+            }
+        }
+    }
+    out[code_pos] = code;
+    out.push(0);
+}
+
+/// Appends the record that `run` (the bytes between two zeros, without them)
+/// encodes to `out`. A code of 0, or one that announces more bytes than the run
+/// holds, is malformed: the last group must end at the end of the run.
+pub fn cobs_decode(run: &[u8], out: &mut Vec<u8>) -> Result<(), MalformedCobs> {
+    let mut i = 0;
+    while i < run.len() {
+        let code = run[i] as usize;
+        if code == 0 || i + code > run.len() {
+            return Err(MalformedCobs);
+        }
+        out.extend_from_slice(&run[i + 1..i + code]);
+        i += code;
+        if code != 0xFF && i < run.len() {
+            out.push(0);
+        }
+    }
+    Ok(())
+}
+
+/// The ECU speaks a version of the protocol netsim does not know. Its
+/// `Display` starts with the path of the pipe it was read from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProtocolError(pub String);
+
+impl fmt::Display for ProtocolError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for ProtocolError {}
 
 /// A record the clock side keeps. Times are the ECU's, from its CAN driver's start.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,7 +124,7 @@ pub enum StepRecord {
 }
 
 /// The record a decoded `record` is, or `None` for one the clock side drops.
-pub fn parse_step_record(record: &[u8], host_time: Instant) -> Option<StepRecord> {
+pub fn parse_step_record(record: &[u8]) -> Option<StepRecord> {
     let u64_at = |i: usize| u64::from_le_bytes(record[i..i + 8].try_into().expect("8 bytes"));
     match *record.first()? {
         RECORD_HELLO if record.len() == 18 => Some(StepRecord::Hello {
@@ -58,16 +133,38 @@ pub fn parse_step_record(record: &[u8], host_time: Instant) -> Option<StepRecord
             time_ns: u64_at(6),
             token: u32::from_le_bytes(record[14..18].try_into().expect("4 bytes")),
         }),
-        RECORD_FRAME if record.len() > 2 => match parse_record(&record[2..], host_time)? {
-            Record::Frame(frame) => Some(StepRecord::Frame {
-                controller: record[1],
-                frame,
-            }),
-            Record::Hello { .. } => None,
-        },
+        RECORD_FRAME if record.len() > 2 => Some(StepRecord::Frame {
+            controller: record[1],
+            frame: parse_frame_record(&record[2..])?,
+        }),
         RECORD_DONE if record.len() == 9 => Some(StepRecord::Done { time_ns: u64_at(1) }),
         _ => None,
     }
+}
+
+/// The Frame of a frame record: not one of a wrong size, with more than 8 data
+/// bytes, or a remote frame.
+fn parse_frame_record(record: &[u8]) -> Option<Frame> {
+    if record.len() < FRAME_HEADER || record[0] != RECORD_FRAME {
+        return None;
+    }
+    let u32_at = |i: usize| u32::from_le_bytes(record[i..i + 4].try_into().expect("4 bytes"));
+    let (flags, data) = (record[5], &record[FRAME_HEADER..]);
+    if data.len() != record[6] as usize || flags & FLAG_REMOTE != 0 {
+        return None;
+    }
+    Frame::new(u32_at(1), data, u32_at(7), flags & FLAG_EXTENDED != 0)
+}
+
+/// Appends a frame record (before COBS). `data` holds at most 8 bytes.
+pub fn frame_record(can_id: u32, data: &[u8], extended: bool, time_us: u32, out: &mut Vec<u8>) {
+    debug_assert!(data.len() <= MAX_LENGTH);
+    out.push(RECORD_FRAME);
+    out.extend_from_slice(&can_id.to_le_bytes());
+    out.push(if extended { FLAG_EXTENDED } else { 0 });
+    out.push(data.len() as u8);
+    out.extend_from_slice(&time_us.to_le_bytes());
+    out.extend_from_slice(data);
 }
 
 /// Appends a Frame for the ECU's controller, as it goes on the pipe. `data`
@@ -132,6 +229,14 @@ pub struct StepPipes {
     /// The ECU has said something: from then on, the end of the stream is its end.
     /// Before, the emulator may not have opened the pipe yet.
     heard: bool,
+}
+
+impl Drop for StepPipes {
+    /// Unlocks by hand: a program being started by another thread holds a copy
+    /// of the open files until it runs, and would keep the lock that long.
+    fn drop(&mut self) {
+        let _ = self.output.unlock();
+    }
 }
 
 impl StepPipes {
@@ -236,7 +341,7 @@ impl StepPipes {
                 if cobs_decode(run, &mut decoded).is_err() {
                     continue;
                 }
-                let Some(record) = parse_step_record(&decoded, Instant::now()) else {
+                let Some(record) = parse_step_record(&decoded) else {
                     continue;
                 };
                 if let StepRecord::Hello { version, .. } = record {
@@ -327,3 +432,25 @@ pub(crate) fn wake(input: &Path) {
 pub const OPEN_RETRY: Duration = Duration::from_millis(5);
 /// How long a wait lasts before its caller is asked again.
 pub const WAIT_SLICE: Duration = Duration::from_millis(50);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_lock_ends_with_the_pipes_even_where_a_copy_of_them_is_open() {
+        let folder = std::env::temp_dir().join(format!("netsim-step-lock-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let (input, output) = (folder.join("in"), folder.join("out"));
+        let made = std::process::Command::new("mkfifo").args([&input, &output]).status().unwrap();
+        assert!(made.success());
+        let _ecu = OpenOptions::new().read(true).write(true).open(&input).unwrap();
+        let pipes = StepPipes::open(&input, &output).unwrap().unwrap();
+        assert!(StepPipes::open(&input, &output).is_err());
+        let copy = pipes.output.try_clone().unwrap();
+        drop(pipes);
+        assert!(StepPipes::open(&input, &output).unwrap().is_some());
+        drop(copy);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+}

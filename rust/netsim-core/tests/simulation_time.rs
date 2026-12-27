@@ -55,12 +55,12 @@ impl Run {
     fn end(self) -> Ended {
         assert!(self.simulation.wait(20 * SECOND), "it has not ended");
         let ecus = self.simulation.ecus();
-        let time = self.simulation.simulation_time().unwrap();
+        let time = self.simulation.simulation_time();
         self.simulation.stop();
         let (mut trace, mut notes, mut lost) = (Vec::new(), Vec::new(), 0);
         for event in self.events.events.try_iter() {
             match &*event {
-                Event::Trace(t) => trace.push((t.sim_us.unwrap(), t.dir, t.frame.can_id)),
+                Event::Trace(t) => trace.push((t.sim_us, t.dir, t.frame.can_id)),
                 Event::Note { text, .. } => notes.push(text.clone()),
                 Event::Lagged(n) => lost += n,
                 _ => {}
@@ -334,12 +334,12 @@ fn the_pace_changes_while_it_runs() {
     let run = Run::start(&setup, paced);
     let started = Instant::now();
     std::thread::sleep(300 * MS);
-    let ran = run.simulation.simulation_time().unwrap();
+    let ran = run.simulation.simulation_time();
     // never faster than real time; how much slower depends on the computer
     assert!(ran > 20 * MS && ran <= started.elapsed() + 100 * MS, "{ran:?}");
     run.simulation.set_pace(Pace::Fastest);
     let deadline = Instant::now() + 20 * SECOND;
-    while run.simulation.simulation_time().unwrap() < 2 * started.elapsed() + SECOND {
+    while run.simulation.simulation_time() < 2 * started.elapsed() + SECOND {
         assert!(Instant::now() < deadline, "no faster than real time");
         std::thread::sleep(MS);
     }
@@ -366,10 +366,9 @@ fn what_an_ecu_must_have() {
 #[test]
 fn an_ecu_that_is_not_there() {
     let tmp = TempDir::new();
-    let manifest = write_manifest(tmp.path(), &[("Body", "s")], "Door", None, "door.ecu.json");
+    let manifest = write_manifest(tmp.path(), &["Body"], "Door", None, "door.ecu.json");
     let step = serde_json::json!({
-        "channels": [{"bus": "Body", "kind": "can", "controller": 0, "socket": "s"}],
-        "step": {"command": ["sh", "-c", "echo no ECU here; exit 3"], "in": "none.in", "out": "none.out"},
+        "command": ["sh", "-c", "echo no ECU here; exit 3"],
     });
     common::change_json(&manifest, step);
     let Some(setup) = setup(&[manifest], false) else { return };
@@ -379,24 +378,15 @@ fn an_ecu_that_is_not_there() {
 }
 
 #[test]
-fn what_cannot_run_in_simulation_time_is_refused() {
+fn what_cannot_run_is_refused() {
     let tmp = TempDir::new();
     let door = StepEcu::new(tmp.path(), "door", quiet);
-    let bcm = write_manifest(tmp.path(), &[("Body", "s")], "Bcm", None, "bcm.ecu.json");
-    common::change_json(&bcm, serde_json::json!({"application": "bcm"}));
-    let manifests = [door.manifest(tmp.path(), "door", "Door"), bcm.clone()];
+    let manifests = [door.manifest(tmp.path(), "door", "Door")];
     let Some(mut setup) = setup(&manifests, true) else { return };
     let refused = |setup: &SimulationSetup, time| {
         let result = setup.create_with(SECOND, time, &[]);
         result.err().unwrap().to_string()
     };
-    let no_step = format!(
-        "{}: bcm cannot run in simulation time: its ECU Manifest has no `step`. Add one, which says how to run it one Step at a \
-         time (spec/ecu-manifest.md, Simulation time), or run in host time",
-        bcm.display()
-    );
-    assert_eq!(refused(&setup, SimulationTime::default()), no_step);
-    setup.ecus.pop();
     let step = SimulationTime {
         step: Duration::ZERO,
         ..SimulationTime::default()
@@ -528,10 +518,10 @@ fn a_file_in_place_of_a_pipe_is_left_alone() {
     let tmp = TempDir::new();
     let file = tmp.path().join("precious.bin");
     std::fs::write(&file, b"0123456789").unwrap();
-    let manifest = common::write_manifest(tmp.path(), &[("Body", "unused.sock")], "Door", None, "door.ecu.json");
+    let manifest = common::write_manifest(tmp.path(), &["Body"], "Door", None, "door.ecu.json");
     let changes = serde_json::json!({
-        "channels": [{"bus": "Body", "kind": "can", "controller": 0, "socket": "unused.sock"}],
-        "step": {"command": ["sleep", "5"], "in": file, "out": file},
+        "command": ["sleep", "5"],
+        "step": {"in": file, "out": file},
     });
     common::change_json(&manifest, changes);
     let Some(setup) = setup(&[manifest], false) else { return };
@@ -565,11 +555,11 @@ fn it_stands_still_where_it_was_told_to() {
     let sim = &run.simulation;
     assert!(sim.run_until(Duration::ZERO));
     std::thread::sleep(50 * MS);
-    assert_eq!((door.steps().len(), sim.simulation_time()), (0, Some(Duration::ZERO)));
+    assert_eq!((door.steps().len(), sim.simulation_time()), (0, Duration::ZERO));
     // between two Steps: the last one is shorter, and its Frame is told
     assert!(sim.run_until(Duration::from_micros(1_500)));
-    assert_eq!(sim.simulation_time(), Some(Duration::from_micros(1_500)));
-    let traced = |e: &Event| matches!(e, Event::Trace(t) if t.sim_us == Some(1_500));
+    assert_eq!(sim.simulation_time(), Duration::from_micros(1_500));
+    let traced = |e: &Event| matches!(e, Event::Trace(t) if t.sim_us == 1_500);
     assert!(run.events.events.try_iter().any(|e| traced(&e)));
     assert!(sim.run_until(MS), "a time already reached");
     assert!(sim.run_until(3 * MS));
@@ -657,17 +647,8 @@ fn waiting_for_a_time_that_never_comes() {
 /// says its hello, runs `script`, and stays.
 fn with_console(tmp: &TempDir, script: &str, act: impl FnMut(&common::FakeStep) -> Act + Send + 'static) -> Option<SimulationSetup> {
     let door = StepEcu::new(tmp.path(), "door", act);
-    let manifest = door.manifest(tmp.path(), "door", "Door");
+    let manifest = door.started_manifest(tmp.path(), "door", "Door", &format!("{script}; exec sleep 20"));
     let bcm = StepEcu::new(tmp.path(), "bcm", quiet).manifest(tmp.path(), "bcm", "Bcm");
-    let mut hello = vec![0x00, 1];
-    hello.extend(1u32.to_le_bytes());
-    hello.extend([0; 12]); // at 0 of its clock, not asked for
-    let wire: String = common::step_wire(&hello).iter().map(|b| format!("\\{b:03o}")).collect();
-    let script = format!("printf '\\000{wire}' > {}; {script}; exec sleep 20", door.output.display());
-    common::change_json(
-        &manifest,
-        serde_json::json!({"step": {"in": door.input, "out": door.output, "command": ["sh", "-c", script]}}),
-    );
     setup(&[manifest, bcm], false)
 }
 
@@ -700,7 +681,7 @@ fn a_run_until_that_comes_before_it_stands_is_not_lost() {
     std::thread::sleep(50 * MS);
     assert!(lines.load(Ordering::SeqCst) < 200, "it does not stand yet");
     assert!(simulation.run_until(2 * MS));
-    assert_eq!(simulation.simulation_time(), Some(2 * MS));
+    assert_eq!(simulation.simulation_time(), 2 * MS);
 }
 
 #[test]
@@ -733,16 +714,16 @@ fn run_until_makes_a_free_simulation_stand_and_the_latest_time_counts() {
     let sim = &run.simulation;
     std::thread::sleep(50 * MS);
     assert!(sim.run_until(MS)); // long passed
-    let stands = sim.simulation_time().unwrap();
+    let stands = sim.simulation_time();
     std::thread::sleep(20 * MS);
-    assert_eq!(sim.simulation_time(), Some(stands));
+    assert_eq!(sim.simulation_time(), stands);
 
     let (late, early) = (stands + SECOND, stands + 5 * MS);
     std::thread::scope(|scope| {
         let first = scope.spawn(|| sim.run_until(late));
-        while sim.simulation_time() == Some(stands) {}
+        while sim.simulation_time() == stands {}
         assert!(sim.run_until(early));
         assert!(first.join().unwrap());
     });
-    assert_eq!(sim.simulation_time(), Some(late));
+    assert_eq!(sim.simulation_time(), late);
 }

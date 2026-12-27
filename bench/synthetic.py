@@ -66,12 +66,13 @@ def frame_ids(ecu_index, frames_per_ecu):
     return [0x100 + ecu_index * frames_per_ecu + f for f in range(frames_per_ecu)]
 
 
-def manifest(folder, name, ecu, channels, network=None, value=None):
-    """An ECU Manifest without a command (always attached to). channels: {bus: socket}."""
-    body = {"format": "netsim-ecu/1", "application": name, "ecu": ecu,
-            "channels": [{"bus": b, "kind": "can", "socket": s} for b, s in channels.items()]}
-    if network is not None:
-        body["network"] = {"file": str(network), **({"value": value} if value else {})}
+def manifest(folder, name, ecu, bus):
+    """An ECU Manifest without a command (always attached to), and its step pipes, which it makes."""
+    pipes = {"in": f"{name}.step.in", "out": f"{name}.step.out"}
+    for pipe in pipes.values():
+        os.mkfifo(os.path.join(folder, pipe))
+    body = {"format": "netsim-ecu/2", "application": name, "ecu": ecu,
+            "channels": [{"bus": bus, "kind": "can", "controller": 0}], "step": pipes}
     path = os.path.join(folder, f"{name}.ecu.json")
     with open(path, "w") as out:
         json.dump(body, out)

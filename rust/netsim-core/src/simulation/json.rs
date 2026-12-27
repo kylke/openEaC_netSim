@@ -44,15 +44,7 @@ impl EcuInfo {
         opt_str(out, self.failure.map(|f| f.name()));
         out.push_str(", \"frames_sent_by\": ");
         opt_str(out, self.frames_sent_by.map(|f| f.name()));
-        let _ = write!(out, ", \"ended_mid_run\": {}, \"dropped\": {{", self.ended_mid_run);
-        for (i, (bus, n)) in self.dropped.iter().enumerate() {
-            if i > 0 {
-                out.push_str(", ");
-            }
-            json_str(bus, out);
-            let _ = write!(out, ": {n}");
-        }
-        out.push('}');
+        let _ = write!(out, ", \"ended_mid_run\": {}", self.ended_mid_run);
     }
 
     /// As Python's `EcuUnderTest.info()`.

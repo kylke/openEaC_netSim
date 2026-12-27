@@ -1,86 +1,90 @@
 // SPDX-License-Identifier: Apache-2.0
 //! How a Simulation and its ECUs under test end (docs/design/simulation.md,
-//! States and Ending): an ECU whose command exits while its channels are
-//! open, and the Simulation's own states.
+//! States and Ending): an ECU whose command exits, and the Simulation's own states.
 
 mod common;
 
 use std::sync::{mpsc, Arc};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use common::{change_json, door_star, hello, needs_openeac, write_manifest, EcuSide, TempDir};
-use netsim_core::simulation::{EcuState, Event, SetupEcu, SimState, Simulation, SimulationSetup};
+use common::{door_star, needs_openeac, Act, FakeStep, StepEcu, TempDir};
+use netsim_core::simulation::{EcuState, Event, Failure, SetupEcu, SimState, Simulation, SimulationSetup, SimulationTime};
 
 const SECOND: Duration = Duration::from_secs(1);
 
-fn until(timeout: Duration, mut condition: impl FnMut() -> bool) {
-    let deadline = Instant::now() + timeout;
-    while !condition() {
-        assert!(Instant::now() < deadline, "timed out");
-        std::thread::sleep(Duration::from_millis(10));
-    }
-}
-
-/// A Door whose command is the shell `script`, its Bus Channel served by a
-/// fake ECU side in this process; the Simulation started, the side's hello
-/// sent. The side serves its socket once the command runs: netsim removes the
-/// file at the socket's path before it starts the command.
-fn door(tmp: &TempDir, script: &str) -> (Arc<Simulation>, mpsc::Receiver<Arc<Event>>, EcuSide) {
-    let openeac = needs_openeac().unwrap();
-    let socket = tmp.join("door.sock");
-    let manifest = write_manifest(tmp.path(), &[("Body", socket.to_str().unwrap())], "Door", None, "door.ecu.json");
-    let script = format!("touch started; {script}");
-    change_json(&manifest, serde_json::json!({ "command": ["sh", "-c", script] }));
-    let simulation = Arc::new(
-        SimulationSetup::new(vec![SetupEcu::new(&manifest, false)])
-            .with_network(door_star(&openeac), None)
-            .create_in_host_time(5 * SECOND, &[])
-            .unwrap(),
-    );
+/// A started Simulation, at real time, of a Door that netsim starts: its
+/// command is the shell `script`.
+fn door(
+    tmp: &TempDir,
+    script: &str,
+    act: impl FnMut(&FakeStep) -> Act + Send + 'static,
+) -> Option<(Simulation, mpsc::Receiver<Arc<Event>>)> {
+    let openeac = needs_openeac()?;
+    let manifest = StepEcu::new(tmp.path(), "door", act).started_manifest(tmp.path(), "door", "Door", script);
+    let time = SimulationTime {
+        pace: netsim_core::simulation::Pace::RealTime,
+        ..SimulationTime::default()
+    };
+    let simulation = SimulationSetup::new(vec![SetupEcu::new(&manifest, false)])
+        .with_network(door_star(&openeac), None)
+        .create_with(5 * SECOND, time, &[])
+        .unwrap();
     let events = simulation.subscribe(1 << 16).events;
-    let (done, started) = mpsc::channel();
-    let s = simulation.clone();
-    std::thread::spawn(move || {
-        s.start().unwrap();
-        let _ = done.send(());
-    });
-    until(10 * SECOND, || tmp.join("started").exists());
-    let side = EcuSide::new(socket);
-    side.send(&hello(2, 0));
-    started.recv_timeout(10 * SECOND).expect("start() returned");
-    (simulation, events, side)
+    simulation.start().unwrap();
+    Some((simulation, events))
 }
 
-fn notes(events: &[Arc<Event>]) -> Vec<String> {
-    events
-        .iter()
-        .filter_map(|e| match &**e {
-            Event::Note { text, .. } => Some(text.clone()),
-            _ => None,
-        })
-        .collect()
-}
-
-/// "Its command exited, its channels still open: exited", with its status;
-/// it is released, its Frames are no longer sent, and the Simulation has ended.
+/// Exited, with its status; its Frames are no longer sent, and the Simulation has ended.
 #[test]
 fn an_ecu_whose_command_exits_is_exited_with_its_status() {
-    if needs_openeac().is_none() {
-        return;
-    }
     let tmp = TempDir::new();
-    let (simulation, events, _side) = door(&tmp, "sleep 2; exit 7");
+    let go = tmp.join("go");
+    let script = format!("while [ ! -e {} ]; do sleep 0.01; done; exit 7", go.display());
+    let Some((simulation, events)) = door(&tmp, &script, move |s| match s.until_ns {
+        ..50_000_000 => Act::Done(Vec::new()),
+        _ => {
+            std::fs::write(&go, "").unwrap();
+            Act::End(Vec::new())
+        }
+    }) else {
+        return;
+    };
     assert_eq!(simulation.ecus()[0].state, EcuState::Running);
-    until(10 * SECOND, || simulation.wait(Duration::from_millis(50)));
+    assert!(simulation.wait(10 * SECOND));
     let ecu = &simulation.ecus()[0];
     assert_eq!(ecu.state, EcuState::Exited);
     assert_eq!(ecu.reason.as_deref(), Some("exited with status 7"));
-    assert_eq!(ecu.failure, None);
-    assert_eq!(ecu.frames_sent_by, None);
-    assert!(ecu.ended_mid_run);
+    assert_eq!((ecu.failure, ecu.frames_sent_by, ecu.ended_mid_run), (None, None, true));
     // the last ECU under test: the note is only the reason
-    let seen: Vec<Arc<Event>> = events.try_iter().collect();
-    assert!(notes(&seen).iter().any(|n| n == "door: exited with status 7"), "{:?}", notes(&seen));
+    let noted = |e: Arc<Event>| matches!(&*e, Event::Note { text, .. } if text == "door: exited with status 7");
+    assert!(events.try_iter().any(noted));
+    simulation.stop();
+}
+
+/// An ECU that starts again with a protocol version netsim does not know is
+/// failed, not merely closed.
+#[test]
+fn an_ecu_that_starts_again_with_an_unknown_version_is_failed() {
+    let tmp = TempDir::new();
+    let mut n = 0;
+    let act = move |_: &FakeStep| {
+        n += 1;
+        if n == 3 {
+            Act::RestartAs(9)
+        } else {
+            Act::Done(Vec::new())
+        }
+    };
+    let Some((simulation, _events)) = door(&tmp, "exec sleep 30", act) else {
+        return;
+    };
+    assert!(simulation.wait(10 * SECOND));
+    let ecu = &simulation.ecus()[0];
+    assert_eq!(
+        (ecu.state, ecu.failure, ecu.ended_mid_run),
+        (EcuState::Failed, Some(Failure::Protocol), true)
+    );
+    assert!(ecu.reason.as_deref().unwrap_or("").contains("protocol version 9"), "{ecu:?}");
     simulation.stop();
 }
 
@@ -88,11 +92,10 @@ fn an_ecu_whose_command_exits_is_exited_with_its_status() {
 /// again; only a stopped Simulation can start.
 #[test]
 fn the_simulation_goes_through_its_states() {
-    if needs_openeac().is_none() {
-        return;
-    }
     let tmp = TempDir::new();
-    let (simulation, events, _side) = door(&tmp, "sleep 30");
+    let Some((simulation, events)) = door(&tmp, "exec sleep 30", |_| Act::Done(Vec::new())) else {
+        return;
+    };
     assert_eq!(simulation.state(), SimState::Running);
     let again = simulation.start().unwrap_err().to_string();
     assert!(again.contains("the Simulation is running"), "{again}");
@@ -100,15 +103,12 @@ fn the_simulation_goes_through_its_states() {
     assert_eq!(simulation.state(), SimState::Stopped);
     let ecu = &simulation.ecus()[0];
     assert_eq!((ecu.state, ecu.reason.as_deref()), (EcuState::Stopped, Some("stopped")));
-    let states: Vec<SimState> = events
-        .try_iter()
-        .filter_map(|e| match &*e {
-            Event::Simulation(state) => Some(*state),
-            _ => None,
-        })
-        .collect();
+    let states = events.try_iter().filter_map(|e| match &*e {
+        Event::Simulation(state) => Some(*state),
+        _ => None,
+    });
     assert_eq!(
-        states,
+        states.collect::<Vec<_>>(),
         [SimState::Starting, SimState::Running, SimState::Stopping, SimState::Stopped]
     );
 }
