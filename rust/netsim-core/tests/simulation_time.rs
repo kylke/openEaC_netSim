@@ -540,3 +540,114 @@ fn a_file_in_place_of_a_pipe_is_left_alone() {
     run.simulation.stop();
     assert_eq!(std::fs::read(&file).unwrap(), b"0123456789");
 }
+
+fn held() -> SimulationTime {
+    SimulationTime {
+        held: true,
+        ..SimulationTime::default()
+    }
+}
+
+#[test]
+fn it_stands_still_where_it_was_told_to() {
+    let tmp = TempDir::new();
+    let door = StepEcu::new(tmp.path(), "door", |s| {
+        Act::Done(match s.until_ns {
+            1_502_000 => vec![(0, 0x120, STATUS.to_vec(), 1_502)],
+            _ => Vec::new(),
+        })
+    });
+    let Some(setup) = setup(&[door.manifest(tmp.path(), "door", "Door")], false) else {
+        return;
+    };
+    let run = Run::start(&setup, held());
+    let sim = &run.simulation;
+    assert!(sim.run_until(Duration::ZERO));
+    std::thread::sleep(50 * MS);
+    assert_eq!((door.steps().len(), sim.simulation_time()), (0, Some(Duration::ZERO)));
+    // between two Steps: the last one is shorter, and its Frame is told
+    assert!(sim.run_until(Duration::from_micros(1_500)));
+    assert_eq!(sim.simulation_time(), Some(Duration::from_micros(1_500)));
+    let traced = |e: &Event| matches!(e, Event::Trace(t) if t.sim_us == Some(1_500));
+    assert!(run.events.events.try_iter().any(|e| traced(&e)));
+    assert!(sim.run_until(MS), "a time already reached");
+    assert!(sim.run_until(3 * MS));
+    let until: Vec<u64> = door.steps().iter().map(|s| s.until_ns).collect();
+    assert_eq!(until, [1_002_000, 1_502_000, 2_502_000, 3_002_000]);
+    sim.stop();
+    assert!(!sim.run_until(4 * MS), "it does not run");
+}
+
+/// What a test changes counts from the time at which the Simulation stands.
+#[test]
+fn a_change_counts_from_where_it_stands() {
+    let tmp = TempDir::new();
+    let door = StepEcu::new(tmp.path(), "door", quiet);
+    let Some(setup) = setup(&[door.manifest(tmp.path(), "door", "Door")], true) else {
+        return;
+    };
+    let run = Run::start(&setup, held());
+    let sim = &run.simulation;
+    // BcmCommand every 50 ms, from 1 ms, and when LockRequest changes
+    assert!(sim.run_until(60 * MS));
+    sim.set(&[("LockRequest", 2)]).unwrap();
+    assert_eq!(sim.set(&[("Nothing", 2)]).unwrap_err().0, "Nothing");
+    assert!(sim.run_until(110 * MS));
+    sim.silence("Bcm");
+    assert!(sim.run_until(210 * MS));
+    sim.resume("Bcm");
+    assert!(sim.run_until(260 * MS));
+    let got: Vec<(u64, u8)> = door
+        .steps()
+        .iter()
+        .flat_map(|s| s.got.iter().map(|f| (s.from_ns / 1_000_000, f.2[0])))
+        .collect();
+    assert_eq!(got, [(1, 0), (51, 0), (60, 2), (101, 2), (251, 2)]);
+}
+
+#[test]
+fn waiting_for_a_time_that_never_comes() {
+    let tmp = TempDir::new();
+    let mut n = 0;
+    let door = StepEcu::new(tmp.path(), "door", move |_| {
+        n += 1;
+        if n == 3 {
+            Act::End(Vec::new())
+        } else {
+            Act::Done(Vec::new())
+        }
+    });
+    let bcm = StepEcu::new(tmp.path(), "bcm", |s| {
+        if s.until_ns > 2_002_000 {
+            std::thread::sleep(20 * SECOND); // as at a breakpoint
+        }
+        Act::Done(Vec::new())
+    });
+    let Some(ends) = setup(&[door.manifest(tmp.path(), "door", "Door")], false) else {
+        return;
+    };
+    let run = Run::start(&ends, held());
+    assert!(run.simulation.run_until(2 * MS));
+    assert!(!run.simulation.run_until(5 * MS), "its last ECU ended");
+
+    let hangs = setup(&[bcm.manifest(tmp.path(), "bcm", "Bcm")], false).unwrap();
+    let run = Run::start(&hangs, held());
+    std::thread::scope(|scope| {
+        let waits = scope.spawn(|| run.simulation.run_until(5 * MS));
+        std::thread::sleep(100 * MS);
+        run.simulation.stop();
+        assert!(!waits.join().unwrap(), "it was stopped");
+    });
+    // the duration is the last time to run to
+    let door = StepEcu::new(tmp.path(), "door2", quiet);
+    let ends = setup(&[door.manifest(tmp.path(), "door2", "Door")], false).unwrap();
+    let run = Run::start(
+        &ends,
+        SimulationTime {
+            held: true,
+            ..time(5 * MS)
+        },
+    );
+    assert!(run.simulation.run_until(5 * MS));
+    assert!(!run.simulation.run_until(6 * MS));
+}

@@ -57,6 +57,8 @@ pub struct SimulationTime {
     pub pace: Pace,
     /// The Simulation ends once this much time has passed in it. Whole microseconds.
     pub duration: Option<Duration>,
+    /// It stands still once started, until `Simulation::run_until` lets it go on.
+    pub held: bool,
 }
 
 impl Default for SimulationTime {
@@ -65,12 +67,26 @@ impl Default for SimulationTime {
             step: DEFAULT_STEP,
             pace: Pace::Fastest,
             duration: None,
+            held: false,
         }
     }
 }
 
 /// Frames of the Rest of Bus for the next Step, with their bus.
 type Sent = Arc<Mutex<Vec<(Arc<str>, WriteItem)>>>;
+
+/// How far the clock may go (`Simulation::run_until`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Hold {
+    /// There is no clock: the Simulation has not started, or has ended.
+    NoClock,
+    /// Until the Simulation ends.
+    Free,
+    /// Until that time (ns), where it then stands still.
+    Until(u64),
+    /// It stands still.
+    Stands,
+}
 
 /// What the Simulation keeps of its clock.
 pub(super) struct TimeState {
@@ -79,6 +95,9 @@ pub(super) struct TimeState {
     pace: Mutex<Pace>,
     now_ns: AtomicU64,
     sent: Sent,
+    held: bool,
+    /// A change is told through `Inner::stop_changed`, whose lock is taken first.
+    hold: Mutex<Hold>,
 }
 
 impl TimeState {
@@ -100,6 +119,8 @@ impl TimeState {
             pace: Mutex::new(time.pace),
             now_ns: AtomicU64::new(0),
             sent: Sent::default(),
+            held: time.held,
+            hold: Mutex::new(Hold::NoClock),
         })
     }
 
@@ -273,6 +294,7 @@ impl Inner {
         let time = self.time.as_ref().expect("a Simulation in simulation time");
         time.now_ns.store(0, Ordering::Relaxed);
         lock(&time.sent).clear();
+        *lock(&time.hold) = if time.held { Hold::Until(0) } else { Hold::Free };
         let clock = Clock {
             sim: self.clone(),
             schedule: lock(&self.rest).as_ref().map(|rest| rest.schedule()),
@@ -286,9 +308,17 @@ impl Inner {
             Ok(thread) => *lock(&self.watcher) = Some(thread),
             Err(e) => {
                 self.note(None, &format!("cannot start the clock: {}", strerror(&e)));
+                self.set_hold(Hold::NoClock);
                 self.set_ended(true);
             }
         }
+    }
+
+    fn set_hold(&self, hold: Hold) {
+        let stop = lock(&self.stop);
+        *lock(&self.time.as_ref().expect("a Simulation in simulation time").hold) = hold;
+        drop(stop);
+        self.stop_changed.notify_all();
     }
 }
 
@@ -314,23 +344,63 @@ impl Clock {
             if self.ecus.is_empty() {
                 self.now_ns = end_ns; // no later Step: what they sent last counts too
             }
-            self.deliver();
+            self.deliver_ecus();
             if self.now_ns >= end_ns || self.ecus.is_empty() {
                 break;
             }
-            let until = (self.now_ns + self.time().step_ns).min(end_ns);
+            let Some(target) = self.hold() else { break };
+            self.deliver_rest_of_bus();
+            let until = (self.now_ns + self.time().step_ns).min(end_ns).min(target);
             self.step(until);
             self.now_ns = until;
             self.time().now_ns.store(until, Ordering::Relaxed);
             self.pace();
         }
+        self.read_consoles();
+        self.sim.set_hold(Hold::NoClock);
         self.sim.set_ended(true);
     }
 
-    /// Gives the Frames sent up to now to the ECUs they are for, for the next
-    /// Step, and to the Trace: those of the ECUs in the order of their times,
-    /// then the Rest of Bus's.
-    fn deliver(&mut self) {
+    /// Stands still when it has reached the time it may run to, until it may go
+    /// on: until when (ns)? `None` when the Simulation stops.
+    fn hold(&mut self) -> Option<u64> {
+        let sim = self.sim.clone();
+        let hold = &self.time().hold;
+        let may_go = |hold: Hold, now_ns| match hold {
+            Hold::Free => Some(u64::MAX),
+            Hold::Until(t) if t > now_ns => Some(t),
+            _ => None,
+        };
+        if let Some(until) = may_go(*lock(hold), self.now_ns) {
+            return Some(until);
+        }
+        self.read_consoles();
+        self.sim.set_hold(Hold::Stands);
+        let mut stop = lock(&sim.stop);
+        let until = loop {
+            if *stop {
+                return None;
+            }
+            if let Some(until) = may_go(*lock(hold), self.now_ns) {
+                break until;
+            }
+            stop = sim.stop_changed.wait(stop).unwrap_or_else(|e| e.into_inner());
+        };
+        drop(stop);
+        self.paced_from = None; // the time it stood still is not made up for
+        Some(until)
+    }
+
+    /// Waits until the console lines the ECUs wrote so far are told.
+    fn read_consoles(&self) {
+        for process in self.ecus.iter().filter_map(|e| e.process.as_ref()) {
+            process.wait_console_read(|| !self.sim.stopping());
+        }
+    }
+
+    /// Gives the Frames the ECUs sent up to now to the ECUs they are for, for
+    /// the next Step, and to the Trace, in the order of their times.
+    fn deliver_ecus(&mut self) {
         let now_us = self.now_ns / 1000;
         // An ECU ends a Step a little late: a Frame it sent after now stays for the next.
         let (mut due, later): (Vec<Waiting>, Vec<Waiting>) = self.waiting.drain(..).partition(|w| w.time_us <= now_us);
@@ -341,8 +411,14 @@ impl Clock {
             let ecu = self.sim.ecus[w.from].ecu.clone();
             self.trace(Dir::Rx, w.bus, w.frame, Some(ecu), w.time_us);
         }
-        let ended = self.ecus.is_empty() || self.time().end_ns.is_some_and(|end| self.now_ns >= end);
-        if self.now_ns >= REST_OF_BUS_START_NS && !ended {
+    }
+
+    /// Gives the Rest of Bus's Frames that are due to the ECUs and the Trace.
+    fn deliver_rest_of_bus(&mut self) {
+        let now_us = self.now_ns / 1000;
+        // Before the first Step no CAN controller is started: an ECU would
+        // miss the Frames sent once at start.
+        if self.now_ns >= REST_OF_BUS_START_NS {
             if let Some(schedule) = &mut self.schedule {
                 let _ = schedule.send_due(self.now_ns); // its sinks never fail
             }
@@ -569,6 +645,41 @@ impl Simulation {
     pub fn simulation_time(&self) -> Option<Duration> {
         let time = self.inner.time.as_ref()?;
         Some(Duration::from_nanos(time.now_ns.load(Ordering::Relaxed)))
+    }
+
+    /// Runs until that simulation time, counted from the start, and stands
+    /// still there: true once it does. What the ECUs sent and wrote on their
+    /// consoles up to then has been told; what `set()` and `silence()` then
+    /// change counts from there. False when the Simulation ended or was stopped
+    /// before, does not run, or is in host time. A time already reached
+    /// changes nothing.
+    ///
+    /// It waits for ever for an ECU, and for a subscriber whose channel is full:
+    /// one read by this same thread needs room for all that comes meanwhile.
+    pub fn run_until(&self, time: Duration) -> bool {
+        let sim = &self.inner;
+        let Some(state) = &sim.time else { return false };
+        let target = u64::try_from(time.as_nanos())
+            .unwrap_or(u64::MAX)
+            .div_ceil(1000)
+            .saturating_mul(1000);
+        let reached = || state.now_ns.load(Ordering::Relaxed) >= target;
+        let mut stop = lock(&sim.stop);
+        if *lock(&state.hold) == Hold::NoClock {
+            return false;
+        }
+        if !reached() {
+            *lock(&state.hold) = Hold::Until(target);
+            sim.stop_changed.notify_all();
+        }
+        loop {
+            match *lock(&state.hold) {
+                Hold::Stands | Hold::NoClock => return reached() && !*stop,
+                Hold::Free if reached() => return true,
+                Hold::Free | Hold::Until(_) => {}
+            }
+            stop = sim.stop_changed.wait(stop).unwrap_or_else(|e| e.into_inner());
+        }
     }
 
     /// Changes how fast simulation time passes, at any moment. It does nothing

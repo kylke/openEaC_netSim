@@ -4,7 +4,8 @@
 
 use std::collections::VecDeque;
 use std::fmt;
-use std::io::{self, BufRead, BufReader};
+use std::io::{self, Read};
+use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -13,11 +14,14 @@ use std::time::{Duration, Instant};
 
 use crate::channel::{BusChannel, ConnectOptions, Frame, ProtocolError};
 use crate::paths::strerror;
+use crate::sys::wait_ready;
 
 /// How long each channel's hello may take once connected.
 pub const HELLO_WAIT: Duration = Duration::from_secs(5);
 /// From SIGTERM to SIGKILL, when stopping.
 pub const STOP_GRACE: Duration = Duration::from_secs(10);
+/// How often to look whether the console has been read.
+const CONSOLE_RETRY: Duration = Duration::from_micros(200);
 
 /// A listener of one bus's Frames: (bus, frame).
 pub type BusListener = Arc<dyn Fn(&str, &Frame) + Send + Sync>;
@@ -154,6 +158,7 @@ impl Builder {
         if let Some(cwd) = &self.cwd {
             command.current_dir(cwd);
         }
+        let console_pipe = reader.try_clone().map_err(EcuError::Spawn)?;
         let child = command.spawn().map_err(EcuError::Spawn)?;
         drop(command); // closes our copies of the pipe's write end
         let inner = Arc::new(Inner {
@@ -162,6 +167,7 @@ impl Builder {
             status: Mutex::new(None),
             channels: Mutex::new(Vec::new()),
             console: Arc::new(ConsoleState::default()),
+            console_pipe,
             stopped: AtomicBool::new(false),
             builder: self,
         });
@@ -194,6 +200,8 @@ struct Console {
     lines: Vec<String>,
     /// Lines no wait_console() or drain_console() has read yet.
     unread: VecDeque<String>,
+    /// The reader has read bytes whose lines are not all here, or not told yet.
+    busy: bool,
     ended: bool,
 }
 
@@ -211,6 +219,8 @@ struct Inner {
     status: Mutex<Option<i32>>,
     channels: Mutex<Vec<(String, BusChannel)>>,
     console: Arc<ConsoleState>,
+    /// To see whether the console holds bytes that are not read yet.
+    console_pipe: io::PipeReader,
     /// `stop()` ran: dropping the last clone does not stop it again.
     stopped: AtomicBool,
     builder: Builder,
@@ -356,6 +366,25 @@ impl Ecu {
         }
     }
 
+    /// Waits until every line that is in the console's pipe now has been read
+    /// and told to the listener; gives up when `go_on` is false. For an ECU
+    /// that stands still: it writes no more meanwhile.
+    pub(crate) fn wait_console_read(&self, mut go_on: impl FnMut() -> bool) {
+        loop {
+            {
+                let console = lock(&self.inner.console.lines);
+                let left = || wait_ready(self.inner.console_pipe.as_raw_fd(), None, Duration::ZERO);
+                if console.ended || (!console.busy && !left()) {
+                    return;
+                }
+            }
+            if !go_on() {
+                return;
+            }
+            std::thread::sleep(CONSOLE_RETRY);
+        }
+    }
+
     /// Marks every console line printed so far as read.
     pub fn drain_console(&self) {
         lock(&self.inner.console.lines).unread.clear();
@@ -423,16 +452,9 @@ fn exit_code(status: std::process::ExitStatus) -> i32 {
     status.code().unwrap_or_else(|| -status.signal().unwrap_or(0))
 }
 
-fn read_console(console: &ConsoleState, on_console: Option<&ConsoleListener>, reader: io::PipeReader) {
-    let mut reader = BufReader::new(reader);
-    let mut bytes = Vec::new();
-    loop {
-        bytes.clear();
-        match reader.read_until(b'\n', &mut bytes) {
-            Ok(0) | Err(_) => break,
-            Ok(_) => {}
-        }
-        let line = String::from_utf8_lossy(&bytes).trim_end_matches(['\r', '\n']).to_string();
+fn read_console(console: &ConsoleState, on_console: Option<&ConsoleListener>, mut reader: io::PipeReader) {
+    let tell = |bytes: &[u8]| {
+        let line = String::from_utf8_lossy(bytes).trim_end_matches(['\r', '\n']).to_string();
         {
             let mut lines = lock(&console.lines);
             lines.lines.push(line.clone());
@@ -442,7 +464,60 @@ fn read_console(console: &ConsoleState, on_console: Option<&ConsoleListener>, re
         if let Some(f) = on_console {
             f(&line);
         }
+    };
+    let mut chunk = [0; 8192];
+    let mut line = Vec::new();
+    loop {
+        // busy from before the bytes leave the pipe: wait_console_read() sees
+        // them in one place or the other
+        while !wait_ready(reader.as_raw_fd(), None, Duration::from_secs(3600)) {}
+        lock(&console.lines).busy = true;
+        let n = match reader.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        };
+        for part in chunk[..n].split_inclusive(|b| *b == b'\n') {
+            line.extend_from_slice(part);
+            if part.ends_with(b"\n") {
+                tell(&line);
+                line.clear();
+            }
+        }
+        lock(&console.lines).busy = false;
+    }
+    if !line.is_empty() {
+        tell(&line);
     }
     lock(&console.lines).ended = true;
     console.changed.notify_all();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Also with a listener that is slow, and a line that is not finished.
+    #[test]
+    fn a_console_is_read_to_its_end() {
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let listener = told.clone();
+        let script = "for i in 1 2 3 4 5; do echo $i; done; printf 6; echo x > $0; sleep 20";
+        let done = std::env::temp_dir().join(format!("netsim-console-{}", std::process::id()));
+        let ecu = Ecu::new(["sh", "-c", script, done.to_str().unwrap()], [] as [(&str, &str); 0])
+            .on_console(move |line| {
+                std::thread::sleep(Duration::from_millis(20));
+                lock(&listener).push(line.to_string());
+            })
+            .spawn()
+            .unwrap();
+        while !done.exists() {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        std::fs::remove_file(&done).unwrap();
+        ecu.wait_console_read(|| true);
+        assert_eq!(*lock(&told), ["1", "2", "3", "4", "5"]);
+        ecu.stop();
+    }
 }
