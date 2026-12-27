@@ -37,7 +37,7 @@ impl Door {
         change_json(
             &manifest,
             serde_json::json!({
-                "command": [self.openeac.join("tools/dev"), self.run, "--step"],
+                "command": [self.openeac.join("tools/dev"), self.run],
                 "step": {"in": self.folder.join("door.step.in"), "out": self.folder.join("door.step.out")},
             }),
         );

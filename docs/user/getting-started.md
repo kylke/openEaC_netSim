@@ -73,7 +73,7 @@ netsim starts the Door with the manifest's command, plays the Bcm (the other ECU
 
 ```
 netsim: network DOOR: oem, door-supplier
-netsim: door: starting …/door-run --step
+netsim: door: starting …/door-run
 netsim: door: step protocol version 1, CAN controllers 0
 sim       1000 us  tx Body 0x200 BcmCommand  LockRequest=0 VehicleSpeed=0 km/h
 door| LockRequest 0

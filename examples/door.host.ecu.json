@@ -3,7 +3,7 @@
   "application": "door",
   "ecu": "Door",
   "network": {"file": "../../openEaC/testbed/networks/door-supplier/door.star", "value": "DOOR"},
-  "command": ["../../openEaC/testbed/build/host-mps2-an386/apps/door/door-run", "--step"],
+  "command": ["../../openEaC/testbed/build/host-mps2-an386/apps/door/door-run"],
   "channels": [
     {"bus": "Body", "kind": "can", "controller": 0}
   ],
