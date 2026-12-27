@@ -53,9 +53,9 @@ One line per entry:
 - A problem follows after two spaces, in brackets. Trailing spaces are removed.
 
 ```
-sim      50000 us  tx Body 0x200 BcmCommand  LockRequest=0 VehicleSpeed=0 km/h
+sim      51000 us  tx Body 0x200 BcmCommand  LockRequest=0 VehicleSpeed=0 km/h
 sim      60000 us  ext Body 0x200 BcmCommand  LockRequest=2 VehicleSpeed=0 km/h
-sim     100068 us  rx Body 0x120 DoorStatus  DoorOpen=closed DoorLocked=1 DoorAngle=291 DoorTemp=21 degC
+sim     110067 us  rx Body 0x120 DoorStatus  DoorOpen=closed DoorLocked=1 DoorAngle=291 DoorTemp=21 degC
 sim    1000001 us  rx Body 0x555  ab  [unknown]
 sim    1000002 us  rx Body 0x120 DoorStatus  DoorOpen=open DoorLocked=0 DoorAngle=0 DoorTemp=0 degC  [length 1, expected 8]
 ```

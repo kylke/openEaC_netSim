@@ -33,7 +33,7 @@ netsim: silkit: played outside: Bcm
 netsim: silkit: Bcm joined SIL Kit
 ```
 
-What outside tools send is in the Trace as `ext`. `--save` keeps the options (but the library) in a Simulation file, which `netsim run` and `netsim gui` run; give them `--silkit-library` too. The GUI cannot edit a connection yet. [The command line](cli.md#options-shared-by-several-commands) lists the options.
+What outside tools send is in the Trace as `ext`. `--save` keeps the options (but the library) in a Simulation file, which `netsim run` and `netsim gui` run; give them `--silkit-library` too. The GUI cannot edit a connection. [The command line](cli.md#options-shared-by-several-commands) lists the options.
 
 **Name every ECU that a tool plays.** Otherwise the Rest of Bus plays it as well, and both send its Frames. The Trace flags the tool's: `[sent by Bcm in the network]`. The other way round, an ECU you name and no tool plays is silent. It is also silent on the buses you do not share, with a note: `Bcm is not played on bus Chassis, which silkit does not share`.
 

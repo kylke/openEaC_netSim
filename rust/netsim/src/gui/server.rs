@@ -41,7 +41,7 @@ const BATCH: Duration = Duration::from_millis(50);
 const KEEPALIVE: Duration = Duration::from_secs(15);
 /// Events per batch when a browser catches up.
 const HISTORY_CHUNK: usize = 5000;
-/// Events waiting for one browser; beyond, it is disconnected and catches up on reconnecting.
+/// Events that may wait for one browser; with more, it is disconnected and catches up on reconnecting.
 const CLIENT_BACKLOG: usize = 200_000;
 const MAX_BODY: usize = 1 << 20;
 
@@ -94,7 +94,7 @@ impl From<WorkspaceError> for ApiError {
     }
 }
 
-/// 18 random bytes, URL-safe base64 (Python's `secrets.token_urlsafe(18)`).
+/// 18 random bytes, as URL-safe base64.
 fn new_token() -> String {
     let mut bytes = [0u8; 18];
     std::fs::File::open("/dev/urandom")
@@ -142,7 +142,7 @@ fn closing(mut response: Response) -> Response {
     response
 }
 
-/// Percent-decoding, as Python's `urllib.parse.unquote` (`plus`: also `+` as a space).
+/// Percent-decoding; an escape that is not one stays as it is (`plus`: also `+` as a space).
 fn unquote(text: &str, plus: bool) -> String {
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -166,8 +166,7 @@ fn unquote(text: &str, plus: bool) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// The first value of each key of a query string (Python's `parse_qs`, which
-/// leaves out empty values).
+/// The first value that is not empty of each key of a query string.
 fn query(text: Option<&str>) -> HashMap<String, String> {
     let mut out = HashMap::new();
     for pair in text.unwrap_or("").split('&') {
@@ -180,7 +179,8 @@ fn query(text: Option<&str>) -> HashMap<String, String> {
     out
 }
 
-/// JSON truthiness, as Python's `bool()` of a parsed value.
+/// JSON truthiness: false for a missing value, `null`, `false`, 0, and an empty
+/// string, list or object.
 fn truthy(value: Option<&Value>) -> bool {
     match value {
         None | Some(Value::Null) => false,
@@ -730,7 +730,7 @@ mod request_tests {
         let q = query(Some("after=&token=abc&token=def&x"));
         assert_eq!(q.get("token").map(String::as_str), Some("abc"), "the first value");
         assert!(!q.contains_key("after") && !q.contains_key("x"), "{q:?}");
-        // Keys and values are form-decoded: `+` is a space, as parse_qs reads it.
+        // Keys and values are form-decoded: `+` is a space.
         let q = query(Some("path=%2Fa+b&k%65y+2=1"));
         assert_eq!(q.get("path").map(String::as_str), Some("/a b"));
         assert_eq!(q.get("key 2").map(String::as_str), Some("1"));

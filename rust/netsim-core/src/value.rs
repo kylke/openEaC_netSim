@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! A network value as plain data (openEaC adr/0008): what a network file's
 //! Starlark value holds, owned, in its order. `show --format json` writes it as
-//! the Python netsim's `json.dumps(..., indent=2)` does.
+//! Python's `json.dumps(..., indent=2)` does.
 
 use std::fmt;
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-//! A saved Simulation file reads as the Python netsim wrote it, with
-//! `json.dump(data, f, indent=2)` (spec/simulation-file.md): with several ECUs
-//! and a network, every separator and every indent.
+//! The text of a saved Simulation file (spec/simulation-file.md, Writing), as
+//! Python's `json.dump(data, f, indent=2)` writes it: with several ECUs and a
+//! network, every separator and every indent.
 
 mod common;
 

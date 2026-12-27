@@ -29,8 +29,7 @@ pub enum ByteOrder {
 }
 
 /// A number of the network value, kept as Starlark gave it: an integer stays
-/// one, so that arithmetic on it gives what the Python netsim gives (an integer
-/// factor and offset give an integer physical value).
+/// one, so that an integer factor and offset give an integer physical value.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Number {
     Int(i128),
@@ -176,7 +175,7 @@ pub struct Ecu {
     pub claimed_by: Option<String>,
 }
 
-/// Why a network cannot be read. Each `Display` is the Python netsim's message.
+/// Why a network cannot be read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NetworkError {
     /// The file cannot be read.

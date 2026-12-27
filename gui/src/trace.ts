@@ -73,7 +73,7 @@ export function idText(e: Entry): string {
 }
 
 /** As netsim's CLI prints physical values: integers as they are, others as
- * Python's "%.10g" (no float noise: 0.01 * 5000 is 50; 5e-05, 1.23456789e+12). */
+ * Python's "%.10g" (no float noise: 0.1 * 3 is 0.3; 5e-05, 1.23456789e+12). */
 export function numberText(value: number | string): string {
   if (typeof value === "string") return value;
   if (Number.isInteger(value)) return String(value);

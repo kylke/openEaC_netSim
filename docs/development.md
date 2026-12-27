@@ -11,8 +11,9 @@ bench/              load scenarios and the performance gate (Python's standard l
 spec/               file formats and protocols: step-protocol.md (openEaC's copy), ecu-manifest.md, simulation-file.md
 adr/                decisions
 docs/               this documentation: user/ (how to use netsim), design/ (how it works)
-examples/           an ECU Manifest of openEaC's Door (its Host Run), seen from this clone; openeac-blackbox/, openEaC's Black-box Tests in Rust
+examples/           an ECU Manifest of openEaC's Door (its Host Run), seen from this clone; openeac-blackbox/, the copy of openEaC's Black-box Tests
 GLOSSARY.md         the vocabulary
+PERF_REWRITE_PLAN.md, PORTING.md   history: the move from Python to Rust
 ```
 
 [Architecture](design/architecture.md) maps the crates' modules to their parts.
@@ -27,37 +28,49 @@ cargo build --release            # target/release/netsim
 cargo fmt && cargo clippy --all-targets -- -D warnings
 ```
 
-A clone made before step 7 of [the plan](../PERF_REWRITE_PLAN.md) (so is openEaC's `tools/netsim`, if it ever held the Python netsim) keeps files git ignores or never tracked, which `git pull` leaves: the old front end's build (`src/netsim/gui/static/`), `__pycache__/` and `.venv/`. `git clean -dx -n src tests .venv` lists them (`-x`, not `-X`: the old build folder is no longer ignored, and nothing under these paths is tracked any more); without `-n`, it deletes them.
-
 Clone openEaC next to this repository (`../openEaC`) to run the tests that need it, and build its Door ECU to run the end-to-end tests. Rust 1.95 or later (the workspace's `rust-version`, the Rust of Fedora 44's `cargo`, which openEaC's dev container uses).
 
 ## Tests
 
-| Tests | Check |
+In `rust/`, by crate:
+
+| `netsim-core/tests/` | Check |
 |---|---|
-| `netsim-core/tests/step_vectors.rs` | The step protocol: the spec's test vectors, read from `spec/step-protocol.md` itself. |
-| `netsim-core/tests/spec_copy.rs` | `spec/step-protocol.md` is openEaC's, verbatim under its header. |
-| `netsim-core/tests/network.rs` | Reading networks: values, choosing one, errors at their file and line, languages; `signal_bits` against `network.star`'s own; the `starlark` crate at openEaC's version. |
-| `netsim-core/tests/codec_vectors.rs` | Encoding and decoding Signals, against 818 Signals of random layouts (below). |
-| `netsim-core/tests/rest_of_bus.rs` | The Rest of Bus: which Frames, when, on change, silenced ECUs. The test holds the clock. |
-| `netsim-core/tests/manifest.rs`, `simulation_file.rs` | ECU Manifests and Simulation files: what is read, what is refused, paths. |
-| `netsim-core/tests/ecu.rs` | The ECU runner: its console, stopping, on a stand-in process. |
-| `netsim-core/tests/simulation.rs`, `simulation_ends.rs` | The Simulation: ECU states, events, who plays which ECU; how it and its ECUs end. |
-| `netsim-core/tests/simulation_time.rs` | Its clock, with fake ECUs on real pipes: Steps, the order of Frames, waiting, pace, ending, taking over. |
-| `netsim-core/tests/connections.rs` | Outside connections, with a fake kind: both directions, ECUs played outside, what is flagged or dropped, opening and closing. |
+| `step_vectors.rs` | The step protocol: the spec's test vectors, read from `spec/step-protocol.md` itself. |
+| `spec_copy.rs` | `spec/step-protocol.md` is openEaC's, verbatim under its header. |
+| `network.rs`, `network_language.rs`, `network_lookups.rs` | Reading networks: values, choosing one, errors at their file and line, languages, lookups; `signal_bits` against `network.star`'s own; the `starlark` crate at openEaC's version. |
+| `codec_vectors.rs` | Encoding and decoding Signals, against 818 Signals of random layouts (below). |
+| `show.rs`, `show_conversions.rs`, `show_order.rs` | The text of `netsim show`, where openEaC's networks do not reach it. |
+| `python_formats.rs` | Numbers and strings in Python's forms. |
+| `manifest.rs` | ECU Manifests: what is read, what is refused, paths. |
+| `ecu.rs`, `ecu_console_wakeup.rs`, `ecu_lifecycle.rs` | The ECU runner, on a stand-in process: its console, its exit status, stopping. |
+| `rest_of_bus.rs` | The Rest of Bus: which Frames, when, on change, silenced ECUs. The test holds the clock. |
+| `trace_entry.rs` | A Trace entry made from a Frame. |
+| `simulation_file.rs`, `simulation_file_text.rs`, `simulation_manifest_networks.rs` | Simulation files: what is read, what is refused, what is written; which network a Simulation plays. |
+| `simulation.rs`, `simulation_ends.rs`, `simulation_console.rs`, `simulation_starting_note.rs` | The Simulation: ECU states, events, who plays which ECU, consoles, notes; how it and its ECUs end. |
+| `event_json.rs`, `simulation_info_json.rs` | Its events and infos as JSON. |
+| `simulation_time.rs` | Its clock, with fake ECUs on real pipes: Steps, the order of Frames, waiting, pace, ending, taking over. |
+| `connections.rs` | Outside connections, with a fake kind: both directions, ECUs played outside, what is flagged or dropped, opening and closing. |
+| `shared_clock.rs` | The Simulation following the clock of its outside connection, with a fake kind. |
+
+| Others | Check |
+|---|---|
 | `netsim-silkit/tests/silkit.rs` | The `silkit` connection against the real SIL Kit: an outside tool in C (`tests/peer/peer.c`, written against SIL Kit's headers), one that follows its virtual time (`clocked.c`), its registry and system controller, and what goes wrong. |
-| `netsim/tests/cli.rs` | The `netsim` command, run as a process against fake ECUs. |
+| `netsim/tests/cli.rs`, `cli_*.rs` | The `netsim` command, run as a process against fake ECUs: its options, output and exit status. |
 | `netsim/tests/outputs.rs` | What `netsim` prints, whole: `show`, the Trace of edge cases, error messages (below). |
 | `netsim/src/gui/tests.rs` | The GUI's server through HTTP: who may call, editing, running, events, history. |
+| `netsim/tests/gui_*.rs` | The same through `netsim gui`, run as a process: answers and their headers, the event stream, reconnecting, the state's network, booleans. |
 | `netsim/tests/door_e2e.rs` | End to end against openEaC's Door ECU: through the command and an ECU Manifest, and through the library. |
-| unit tests in `netsim-core/src/` | The codec, COBS and records, the lock on an ECU's pipes, Python's formats of numbers. |
-| `gui/src/*.test.ts` | The front end's logic (Vitest): the Trace store, filters, applying events. |
+| unit tests in `netsim-core/src/` | The codec, numbers and strings in Python's forms, paths, plain values, `show`, reading a console to its end, the limits of a Step and a duration, the lock on an ECU's pipes. |
+| unit tests in `netsim-silkit/src/api.rs` | SIL Kit's structs are laid out as in its headers. |
+| unit tests in `netsim/src/gui/` | How the server reads paths and queries, the Workspace's history and speed. |
+| `gui/src/*.test.ts` | The front end's logic (Vitest): the Trace store, filters, display rules, applying events, API calls. |
 
 `netsim-core/tests/common/mod.rs` holds the shared parts: where openEaC is, its example networks, temporary folders, `StepEcu`, a fake ECU (a thread that plays the emulator on two pipes), and helpers to write ECU Manifests and records. `netsim/tests/*.rs` and the GUI server's tests use it too.
 
 - A test that needs netsim to start its ECU gives the manifest a shell command (`StepEcu::started_manifest`): it says the ECU's hello, then is its console and exit status, while the thread runs the Steps.
-- **Expected outputs** (`netsim/tests/expected/`) were recorded from the Python netsim, before it was removed. A change of output that is meant changes the docs that say it, then `NETSIM_UPDATE_EXPECTED=1 cargo test --test outputs` writes the new ones: review their difference in the same change.
-- **The codec's test vectors** (`netsim-core/tests/data/codec_vectors.json`) come from the Python netsim's codec too, from a fixed seed. They stay as they are: a fix that changes a decoded value changes the file in the same change, and says why.
+- **Expected outputs** (`netsim/tests/expected/`) are netsim's exact output. A change of output that is meant changes the docs that say it, then `NETSIM_UPDATE_EXPECTED=1 cargo test --test outputs` writes the new ones: review their difference in the same change.
+- **The codec's test vectors** (`netsim-core/tests/data/codec_vectors.json`) come from another implementation, the codec of the Python netsim that this one replaced, from a fixed seed. They stay as they are: a fix that changes a decoded value changes the file in the same change, and says why.
 
 ### What the tests need
 
@@ -91,6 +104,7 @@ They run `rust/target/release/netsim` unless `--netsim` names another command.
 - **`compare.py`** is the performance gate.
   - `check` fails when a realistic scenario costs more than 10% (and 10 ms) more CPU time than in `bench/baseline.json`, or lost a Frame, and reports whether `target` meets the target.
   - `times_real_time` and `capacity` vary by 20% or more between runs of the same code, so `check` only reports them.
+  - `record` writes a new baseline.
   - `floor` fails when `capacity` is under a fixed minimum (`FLOOR`), or lost a Frame.
 
 Timing depends on the machine, so the baseline records which machine it came from. The gate is therefore run on a developer's machine, not on CI's shared runners: before merging a change that may cost time, run `compare.py check` and put its table in the pull request. CI runs only `floor`, loose enough for its runners. `criterion` times the codec and the protocol: `cargo bench --bench codec`.
@@ -103,7 +117,7 @@ Timing depends on the machine, so the baseline records which machine it came fro
 - **rust**: the workspace on its oldest Rust (`rust-version`, 1.95) and on stable. It runs `cargo fmt --check`, clippy with warnings as errors, the tests (those of `netsim-silkit` against SIL Kit 5.0.9, downloaded and checked against its checksum), and checks that the benchmarks build. It also formats, lints and builds `examples/openeac-blackbox/`. On stable, it builds the front end first (so that netsim embeds it, and `the_built_front_end_is_served` must pass), and runs `compare.py floor`.
 - **crates**: the crate policy: `cargo-deny` (licenses, advisories, sources, `rust/deny.toml`) and `rust/check_crates.py` (the allowed list, exact versions, ages).
 
-`.github/workflows/release.yml` builds `netsim` for Linux x86_64 and aarch64 (cross-compiled, then run under QEMU's user mode), the front end embedded, on pull requests that change it. For a tag `vX.Y.Z` that matches the workspace's version, it publishes them as a GitHub release.
+`.github/workflows/release.yml` builds `netsim` for Linux x86_64 and aarch64 (cross-compiled, then run under QEMU's user mode), the front end embedded, on pull requests that change the workflow. For a tag `vX.Y.Z` that matches the workspace's version, it publishes them as a GitHub release.
 
 Actions are pinned to commit hashes, of releases at least two weeks old when they are added. Two more workflows let `@claude` answer on issues and pull requests, and review pull requests.
 
@@ -124,16 +138,16 @@ npm run build            # type checks, then builds into dist/static/
 npm run dev              # hot reload on :5173; /api goes to a netsim gui on port 7420
 ```
 
-Node 22 or later. With `npm run dev`, open `http://localhost:5173/#token=<the token netsim gui printed>`. git ignores the built files; release binaries embed them.
+Node 22 (22.12 or later) or 24, which CI uses. With `npm run dev`, open `http://localhost:5173/#token=<the token netsim gui printed>`. git ignores the built files; release binaries embed them.
 
 ## The link with openEaC
 
-netsim reads three things from openEaC, and openEaC uses netsim:
+netsim takes three things from openEaC, and openEaC uses netsim:
 
 - **The network model.** Network files `load()` openEaC's `network.star`. netsim never copies it. When openEaC changes how Signals are placed, `signal_bits_is_network_stars` in `netsim-core/tests/network.rs` fails: change `codec::signal_bits` to match ([ADR 0001](../adr/0001-python-reading-network-files-by-path.md)).
 - **The step protocol.** `spec/step-protocol.md` is openEaC's, copied verbatim under a header that says so. When openEaC's changes, `spec_copy.rs` fails: copy it again under the same header, read what changed, and make netsim's side follow.
 - **The Starlark engine's version.** The `starlark` crate is at the version of openEaC's `generator/Cargo.lock`, the engine of its Config Generator. `starlark_is_at_openeacs_version` in `netsim-core/tests/network.rs` checks it.
-- **openEaC uses netsim** as its submodule `tools/netsim`, pinned at a commit, for its Black-box Tests (`testbed/blackbox/`, a copy of `examples/openeac-blackbox/` with its own path to `netsim-core`). What they call is an API ([The library API](design/library-api.md)). Work in a clone of this repository, never in openEaC's copy of it.
+- **openEaC uses netsim** as its submodule `tools/netsim`, pinned at a commit, for its Black-box Tests (`testbed/blackbox/`, the same tests as `examples/openeac-blackbox/`, with its own path to `netsim-core`). What they call is an API ([The library API](design/library-api.md)). Work in a clone of this repository, never in openEaC's copy of it.
 
 ## Conventions
 

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Values shown as the Python netsim shows them, so that messages and the
-//! Trace's text read the same: Python's `repr()` of a float and of a string,
-//! `format(x, ".10g")`, and how `json.dumps` writes floats and strings.
+//! How netsim writes numbers and strings in messages, the Trace and JSON: in
+//! Python's forms, which its outputs have always had and their readers rely on.
+//! They are `repr()` of a float and of a string, `format(x, ".10g")`, and how
+//! `json.dumps` writes floats and strings.
 
 /// A small stack buffer to format into without allocating.
 struct Buf {

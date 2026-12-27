@@ -74,14 +74,15 @@ impl Inner {
 /// it moves on, on its own thread.
 pub struct Schedule {
     inner: Arc<Inner>,
-    /// Each periodic Frame: its place, its period and when it is due (ns).
+    /// Each periodic or mixed Frame: its place, its period and when it is due (ns).
     /// `None` before the first call.
     periodic: Option<Vec<(usize, u64, u64)>>,
 }
 
 impl Schedule {
-    /// Sends the Frames due at `now_ns`: at the first call, as a Rest of Bus
-    /// that starts; then each periodic one whose time has come, once.
+    /// Sends the Frames due at `now_ns`. The first call is the start: every
+    /// on-change Frame, then every periodic and mixed one. A later call sends
+    /// each periodic or mixed one whose time has come, once.
     pub fn send_due(&mut self, now_ns: u64) {
         let inner = &self.inner;
         if self.periodic.is_none() {
@@ -108,8 +109,9 @@ impl Schedule {
 
 /// Plays every Frame that an ECU not under test sends on the buses it was
 /// given: periodic and mixed Frames every `period_ms` from the start, on-change
-/// Frames once at start with their Signals' initial values, and on-change and
-/// mixed Frames again when `set()` changes a Signal.
+/// Frames once at start, and on-change and mixed Frames again when `set()`
+/// changes a Signal. A Frame carries its Signals' current values: the initial
+/// ones until `set()` changes them.
 pub struct RestOfBus {
     inner: Arc<Inner>,
 }
@@ -140,7 +142,7 @@ impl RestOfBus {
                     .iter()
                     .map(|s| match slot_of.get(&s.name) {
                         Some(&j) => {
-                            values[j] = s.init; // the last one's, as a dict keeps it
+                            values[j] = s.init; // of a name given twice, the last one's
                             j
                         }
                         None => {
@@ -221,6 +223,7 @@ impl RestOfBus {
         lock(&self.inner.silent).insert(ecu.to_string());
     }
 
+    /// Sends that ECU's Frames again, after `silence`.
     pub fn resume(&self, ecu: &str) {
         lock(&self.inner.silent).remove(ecu);
     }

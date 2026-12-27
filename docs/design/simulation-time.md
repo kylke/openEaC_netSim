@@ -8,7 +8,7 @@ A Simulation runs in **simulation time**: one clock for the ECUs under test, the
 
 Making a Simulation fails when:
 
-- the size of a Step, or the duration, is not a whole number of microseconds;
+- the size of a Step, or the duration, is not a whole number of microseconds, at least 1;
 - the size of a Step is less than 0.1 ms (an ECU ends each Step some 10 µs late, and would spend its time on that) or more than 30 minutes (the times of its Frames wrap).
 
 ## Reaching an ECU
@@ -19,7 +19,7 @@ An ECU under test runs through the two pipes of its manifest's `step`, with the 
 2. To an ECU it attaches to, it sends a hello request with a random token. One it started sends its hello by itself: asking for one could reach another ECU, left standing at the same pipes, before the new one gives up.
 3. It waits for the hello with that token, and drops all that comes before. An unknown version is a failure of kind `protocol`; a bus whose `controller` the ECU does not have is one of kind `start`.
 
-All this may take the connect timeout. Otherwise, and when the command exits first, the ECU has failed to start: "cannot reach it through its step pipes: no hello within 30 s".
+All this may take the connect timeout. Otherwise, and when the command exits first, the ECU has failed to start: "cannot reach it through its step pipes: no hello within 30.0 s", or "… its command exited with status 1".
 
 Simulation time starts at 0. It is the clock of every ECU netsim started. An ECU it attached to goes on from where it stands: netsim adds the difference to its times.
 
@@ -29,7 +29,7 @@ One thread (`clock`) does everything, at each moment T, from 0:
 
 1. **It hands over the Frames** sent up to T, to the ECUs of their bus and to the Trace:
    - first those the ECUs under test sent at or before T, in the order of their times, and in the setup's order at the same time. Each goes to every other ECU on its bus. An ECU ends its Step a few microseconds late: a Frame it sent after T waits for the next Step;
-   - then those of the Rest of Bus: those that `set()` made it send since the last Step, then those that are due, in the network's order.
+   - then those of the Rest of Bus: those that `set()` made it send since the last Step, then [those that are due](rest-of-bus.md#when).
 2. **It lets every ECU run** until T + one Step, or until the duration if that comes first. They run at the same time, on as many processors as there are.
 3. **It waits** until each has finished, then T moves on.
 

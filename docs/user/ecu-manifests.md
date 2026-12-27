@@ -16,7 +16,7 @@ The ECU must be able to run one Step at a time, through the [step protocol](../.
 
 ## openEaC's Door, in the dev container
 
-`openEaC/testbed/apps/door/door.ecu.json`, in this format:
+`openEaC/testbed/apps/door/door.ecu.json`:
 
 ```json
 {

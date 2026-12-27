@@ -14,7 +14,7 @@ publish.workspace = true
 starlark = "=0.14.2"
 # ECU Manifests and Simulation files.
 serde_json = { version = "=1.0.157", features = ["float_roundtrip"] }
-# Ecu::wait_console: the regular expressions of the Python API.
+# Ecu::wait_console's regular expressions.
 regex = { version = "=1.13.1", default-features = false, features = ["std", "unicode", "perf"] }
 
 [dev-dependencies]

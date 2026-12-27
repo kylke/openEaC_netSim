@@ -130,7 +130,7 @@ impl SilKitArgs {
 /// How simulation time passes (adr/0007).
 #[derive(Args)]
 struct TimeArgs {
-    /// the size of a Step, in milliseconds (default 1)
+    /// the size of a Step, in milliseconds, from 0.1 to 1800000 (default 1)
     #[arg(long, value_name = "MS", value_parser = |text: &str| micros(text, 1e3))]
     step_size: Option<Duration>,
     /// at most as fast as real time
@@ -169,10 +169,10 @@ struct RunningArgs {
     time: TimeArgs,
     #[command(flatten)]
     library: LibraryArgs,
-    /// how long to wait for each ECU under test to answer (default 30 s)
+    /// how long to wait for each ECU under test to answer, in seconds
     #[arg(long, value_name = "S", default_value_t = 30.0)]
     connect_timeout: f64,
-    /// Trace format (default text)
+    /// how to print the Trace
     #[arg(long, value_enum, default_value = "text")]
     format: TraceFormat,
     /// do not print the Trace
@@ -228,13 +228,13 @@ struct GuiArgs {
     /// an ECU Manifest to add; repeat for several
     #[arg(long, value_name = "FILE")]
     manifest: Vec<PathBuf>,
-    /// the port on 127.0.0.1 (default 7420; 0: any free one)
+    /// the port on 127.0.0.1 (0: any free one)
     #[arg(long, default_value_t = gui::server::DEFAULT_PORT)]
     port: u16,
     /// only print the URL
     #[arg(long)]
     no_browser: bool,
-    /// how long to wait for each ECU under test to answer (default 30 s)
+    /// how long to wait for each ECU under test to answer, in seconds
     #[arg(long, value_name = "S", default_value_t = 30.0)]
     connect_timeout: f64,
 }
@@ -245,12 +245,13 @@ enum Command {
     Show {
         #[command(flatten)]
         network: NetworkArgs,
+        /// how to print it
         #[arg(long, value_enum, default_value = "text")]
         format: ShowFormat,
     },
     /// run the ECUs under test, play every other ECU of the network around them, and print the Trace, until stopped
     RestOfBus(SimulateArgs),
-    /// run the ECUs under test and print each Frame they send, decoded
+    /// run the ECUs under test and print the Trace, without the Rest of Bus, until stopped
     Trace(SimulateArgs),
     /// run a saved Simulation (spec/simulation-file.md)
     Run(RunArgs),
@@ -347,7 +348,7 @@ fn simulate(setup: Result<SimulationSetup, String>, running: &RunningArgs, save:
     let network = simulation.network();
     note(&format!("network {}: {}", network.name, network.contributors.join(", ")));
     // The Simulation waits for a slow reader of the output (docs/user/cli.md,
-    // Output); once stopped, no longer than a second.
+    // Output); once stopped, for at most a second.
     let subscription = simulation.subscribe(OUTPUT_BUFFER);
     let (format, quiet) = (running.format, running.quiet);
     let printer = std::thread::spawn(move || print_events(subscription.events, format, quiet));
@@ -428,7 +429,7 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
     let result = match cli.command {
         None => {
-            // As Python's argparse says it.
+            // Two lines: clap would print the whole help.
             eprintln!("usage: netsim [-h] COMMAND ...");
             eprintln!("netsim: error: the following arguments are required: COMMAND");
             return ExitCode::from(EXIT_USAGE);

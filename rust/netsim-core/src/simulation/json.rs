@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The events and infos of a Simulation as JSON, as the Python netsim's
-//! dicts read (`docs/design/simulation.md`, Events): what the GUI sends.
+//! The events and infos of a Simulation as JSON (`docs/design/simulation.md`,
+//! Events): what the GUI sends.
 
 use std::fmt::Write;
 
@@ -47,7 +47,7 @@ impl EcuInfo {
         let _ = write!(out, ", \"ended_mid_run\": {}", self.ended_mid_run);
     }
 
-    /// As Python's `EcuUnderTest.info()`.
+    /// Its fields as one JSON object.
     pub fn to_json(&self) -> String {
         let mut out = String::from("{");
         self.write_fields(&mut out);
@@ -57,7 +57,7 @@ impl EcuInfo {
 }
 
 impl SimulationInfo {
-    /// As Python's `Simulation.info()`.
+    /// Its fields as one JSON object.
     pub fn to_json(&self) -> String {
         let mut out = String::from("{\"state\": ");
         json_str(self.state.name(), &mut out);
@@ -80,14 +80,14 @@ impl SimulationInfo {
 }
 
 impl Event {
-    /// The event as the Python netsim's dict reads, as one JSON object;
-    /// the one Python had not: `{"type": "lagged", "count": n}`.
+    /// The event as one JSON object, its `type` first.
     pub fn to_json(&self) -> String {
         let mut out = String::with_capacity(256);
         self.write_json(&mut out);
         out
     }
 
+    /// As `to_json`, appended to `out`.
     pub fn write_json(&self, out: &mut String) {
         out.push_str("{\"type\": ");
         match self {

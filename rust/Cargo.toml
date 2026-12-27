@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
-# The Rust netsim (adr/0004, PERF_REWRITE_PLAN.md). Crates are pinned to exact
-# versions, at least two weeks old when added, from adr/0004's allowed list,
-# and checked by cargo-deny (deny.toml) and check_crates.py.
+# netsim (adr/0004). Crates are pinned to exact versions, at least two weeks old
+# when added, from adr/0004's allowed list, and checked by cargo-deny
+# (deny.toml) and check_crates.py.
 [workspace]
 resolver = "2"
 members = ["netsim-core", "netsim-silkit", "netsim"]
@@ -10,7 +10,7 @@ members = ["netsim-core", "netsim-silkit", "netsim"]
 version = "0.2.0"
 edition = "2021"
 # The oldest Rust netsim is tested with. openEaC's dev container builds with
-# Fedora 44's cargo (1.100 when this was written), which is newer.
+# Fedora 44's cargo (1.100 in November 2026), which is newer.
 rust-version = "1.95"
 license = "Apache-2.0"
 publish = false

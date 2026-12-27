@@ -23,6 +23,7 @@ use serde_json::{json, Value};
 
 /// Trace entries kept for browsers that open or reload.
 pub const HISTORY: usize = 100_000;
+/// Notes kept, for the same.
 pub const NOTES: usize = 500;
 /// Console lines kept per ECU Application, as the browser keeps them (gui/src/events.ts).
 pub const CONSOLE_LINES: usize = 500;
@@ -298,8 +299,9 @@ impl Workspace {
         full
     }
 
-    /// Waits until no browser is behind: the Simulation then goes no faster than they can show it. One that takes nothing any
-    /// more is left behind; it catches up when it connects again.
+    /// Waits until no browser is behind: the Simulation then goes no faster than
+    /// they can show it. One that has taken nothing for `BROWSER_PATIENCE` is left
+    /// behind; it catches up when it connects again.
     fn wait_for_browsers(&self) {
         let since = Instant::now();
         while !self.stop_requested.load(Ordering::SeqCst) {

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Paths as the Python netsim handles them (`os.path`): lexical, never
-//! resolving links, so that the paths in messages and saved files are the
-//! same.
+//! Paths, handled as Python's `os.path` does: lexical, never resolving links,
+//! so that messages and saved files name a file as the user did.
 
 use std::io;
 use std::path::{Component, Path, PathBuf};

@@ -4,7 +4,7 @@
 import type { Event, State } from "./types";
 import type { TraceStore } from "./trace";
 
-export const CONSOLE_LINES = 500; // as netsim keeps them (gui/workspace.py)
+export const CONSOLE_LINES = 500; // as netsim keeps them (rust/netsim/src/gui/workspace.rs)
 export const GAP = "[netsim: earlier lines are no longer kept]"; // never an ECU's own line
 export const NOTES = 500;
 

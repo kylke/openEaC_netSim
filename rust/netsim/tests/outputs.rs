@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What netsim prints, whole: `show` of openEaC's networks, the Trace of edge
-//! cases, the error messages. Compared with tests/expected/, first recorded
-//! from the Python netsim (the parity check's goldens, PERF_REWRITE_PLAN.md
-//! step 7). A change of output that is meant: change the docs that say it,
+//! cases, the error messages. Compared with tests/expected/. A change of output that is meant: change the docs that say it,
 //! then `NETSIM_UPDATE_EXPECTED=1 cargo test --test outputs`, and review the
 //! difference of tests/expected/ in the same change.
 
