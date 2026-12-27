@@ -29,8 +29,8 @@ fn poll_gives_the_exit_status_or_the_signal_and_terminate_sends_sigterm() {
 
 #[test]
 fn poll_answers_while_stop_waits_for_the_command_to_end() {
-    // ignores SIGTERM for 1 s, then ends
-    let slow = Ecu::new(["sh", "-c", "trap '' TERM; echo ready; sleep 1"]).start().unwrap();
+    // ignores SIGTERM for 3 s, then ends
+    let slow = Ecu::new(["sh", "-c", "trap '' TERM; echo ready; sleep 3"]).start().unwrap();
     slow.wait_console("ready", Duration::from_secs(10)).unwrap();
     let stopping = std::thread::spawn({
         let slow = slow.clone();
@@ -39,7 +39,7 @@ fn poll_answers_while_stop_waits_for_the_command_to_end() {
     std::thread::sleep(Duration::from_millis(200));
     let asked = Instant::now();
     assert_eq!(slow.poll(), None);
-    assert!(asked.elapsed() < Duration::from_millis(400), "poll() waited for stop()");
+    assert!(asked.elapsed() < Duration::from_secs(1), "poll() waited for stop()");
     stopping.join().unwrap();
     assert_eq!(slow.poll(), Some(0));
 }

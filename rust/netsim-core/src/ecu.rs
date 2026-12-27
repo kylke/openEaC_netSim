@@ -98,8 +98,7 @@ impl Builder {
         drop(command); // closes our copies of the pipe's write end
         let inner = Arc::new(Inner {
             pid: child.id(),
-            child: Mutex::new(Some(child)),
-            status: Mutex::new(None),
+            child: Mutex::new(child),
             console: Arc::new(ConsoleState::default()),
             console_pipe,
             stopped: AtomicBool::new(false),
@@ -134,9 +133,7 @@ struct ConsoleState {
 
 struct Inner {
     pid: u32,
-    child: Mutex<Option<Child>>,
-    /// Its exit status, once it ended (negative: the signal that ended it).
-    status: Mutex<Option<i32>>,
+    child: Mutex<Child>,
     console: Arc<ConsoleState>,
     /// To see whether the console holds bytes that are not read yet.
     console_pipe: io::PipeReader,
@@ -176,22 +173,12 @@ impl Ecu {
     /// Its exit status once it has ended (negative: the signal that ended
     /// it), as Python's `Popen.poll()`.
     pub fn poll(&self) -> Option<i32> {
-        let mut status = lock(&self.inner.status);
-        if status.is_none() {
-            if let Some(child) = lock(&self.inner.child).as_mut() {
-                if let Ok(Some(s)) = child.try_wait() {
-                    *status = Some(exit_code(s));
-                }
-            }
-        }
-        *status
+        ended(&mut lock(&self.inner.child)).flatten()
     }
 
     /// Sends the command SIGTERM, without waiting for it to end.
     pub fn terminate(&self) {
-        if lock(&self.inner.status).is_none() {
-            crate::sys::terminate(self.pid());
-        }
+        terminate(&self.inner);
     }
 
     /// Every console line so far.
@@ -262,17 +249,33 @@ impl Ecu {
     }
 }
 
+/// Whether a command has ended: `None` while it runs, then its exit status, if
+/// it can be told.
+fn ended(child: &mut Child) -> Option<Option<i32>> {
+    match child.try_wait() {
+        Ok(None) => None,
+        Ok(Some(status)) => Some(Some(exit_code(status))),
+        Err(_) => Some(None),
+    }
+}
+
+/// Sends the command SIGTERM, unless it has ended (as `ended`). Both under the
+/// child's lock: nobody reaps it in between, so its process id is still its own.
+fn terminate(inner: &Inner) -> Option<Option<i32>> {
+    let mut child = lock(&inner.child);
+    let end = ended(&mut child);
+    if end.is_none() {
+        crate::sys::terminate(inner.pid);
+    }
+    end
+}
+
 /// What `Ecu::stop` does. It takes the child's lock only for a moment each
 /// time, so that `poll()` answers meanwhile.
 fn stop(inner: &Inner) {
-    let ended = || match lock(&inner.child).as_mut().map(|c| c.try_wait()) {
-        Some(Ok(None)) => None,
-        Some(Ok(Some(status))) => Some(Some(exit_code(status))),
-        Some(Err(_)) | None => Some(None),
-    };
-    let mut end = ended();
+    let ended = || ended(&mut lock(&inner.child));
+    let mut end = terminate(inner);
     if end.is_none() {
-        crate::sys::terminate(inner.pid);
         let deadline = Instant::now() + STOP_GRACE;
         while end.is_none() && Instant::now() < deadline {
             // again each time: the signal may take a while to reach the emulator (a container)
@@ -283,15 +286,10 @@ fn stop(inner: &Inner) {
             end = ended();
         }
         if end.is_none() {
-            if let Some(child) = lock(&inner.child).as_mut() {
-                let _ = child.kill();
-                let _ = child.wait();
-            }
-            end = ended();
+            let mut child = lock(&inner.child);
+            let _ = child.kill();
+            let _ = child.wait();
         }
-    }
-    if let Some(Some(code)) = end {
-        *lock(&inner.status) = Some(code);
     }
 }
 
