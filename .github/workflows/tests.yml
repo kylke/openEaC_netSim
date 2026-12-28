@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
-# netsim's tests on every pull request and push to main. openEaC (public) is
+# netsim's tests on every pull request, push to main and week: openEaC's main
+# changes without a change here, and these tests check it. openEaC (public) is
 # checked out next to netsim, as in a local clone: ../openEaC. The tests that
 # need it must run (NETSIM_REQUIRE_OPENEAC). The end-to-end tests against
-# openEaC's Door ECU do nothing here: nothing builds the Door. The gui job
+# openEaC's Door ECU run in the door job, weekly or started by hand: it builds
+# openEaC's dev image. In the other jobs they do nothing. The gui job
 # tests and builds the GUI's front end. The rust job tests the workspace
 # (rust/, adr/0004) on its oldest Rust and on stable; on stable it embeds the
 # built front end, checks netsim's capacity against a fixed floor, and builds
@@ -14,12 +16,16 @@ on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: tests-${{ github.ref }}
+  # A new push replaces the running tests, never the weekly run.
+  group: tests-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -139,6 +145,42 @@ jobs:
         run: |
           cargo build --locked --release --manifest-path rust/Cargo.toml
           python3 bench/compare.py floor
+
+  door:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out netsim
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: netsim
+
+      # With its submodules: its build needs its own netsim (tools/netsim).
+      - name: Check out openEaC (main)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: kylke/openEaC
+          path: openEaC
+          submodules: true
+          persist-credentials: false
+
+      - name: Install Rust 1.95.0
+        run: |
+          rustup toolchain install 1.95.0 --profile minimal
+          rustup default 1.95.0
+
+      - name: Build the Door in openEaC's dev container
+        working-directory: openEaC/testbed
+        run: ../tools/dev sh -c "cmake --preset mps2-an386 && cmake --build --preset mps2-an386 --target door"
+
+      - name: Test
+        working-directory: netsim/rust
+        env:
+          OPENEAC_DIR: ${{ github.workspace }}/openEaC
+          NETSIM_REQUIRE_OPENEAC: "1"
+          NETSIM_REQUIRE_DOOR: "1"
+        run: cargo test --locked -p netsim --test door_e2e
 
   crates:
     runs-on: ubuntu-latest
