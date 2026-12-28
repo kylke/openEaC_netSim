@@ -126,7 +126,7 @@ The Simulation has **ended** once no ECU under test runs any more (each is stopp
 4. The outside connections are closed.
 5. The Simulation is `stopped`, and it has ended.
 
-Stopping a started ECU sends its command `SIGTERM`, then `SIGKILL` if it has not exited after 10 s. `stop()` on a stopped Simulation does nothing. `abort()` alone only asks: it does not wait and emits nothing, and `stop()` must follow it. It takes locks, so a signal handler must not call it: the command line's handler sets a flag, and a thread that reads it calls `abort()`.
+Stopping a started ECU sends its command `SIGTERM`, again each 10 ms (a container that is still starting loses it), then `SIGKILL` if it has not exited after 10 s. `stop()` on a stopped Simulation does nothing. `abort()` alone only asks: it does not wait and emits nothing, and `stop()` must follow it. It takes locks, so a signal handler must not call it: the command line's handler sets a flag, and a thread that reads it calls `abort()`.
 
 ## Events
 

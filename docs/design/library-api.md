@@ -61,7 +61,7 @@ Raw values are `i128`: an unsigned 64-bit Signal goes beyond `i64`. Numbers of t
 | `drain_console()` | Marks every line so far as read. |
 | `pid()`, `poll()` | The command's process, and its exit status once it has exited. |
 | `terminate()` | Sends `SIGTERM`, and does not wait. |
-| `stop()` | Sends `SIGTERM`, then `SIGKILL` after 10 s (`STOP_GRACE`). Dropping the last clone of the `Ecu` does it too. |
+| `stop()` | Sends `SIGTERM`, again until it ends, then `SIGKILL` after 10 s (`STOP_GRACE`). Dropping the last clone of the `Ecu` does it too. |
 
 ## Rest of Bus
 
