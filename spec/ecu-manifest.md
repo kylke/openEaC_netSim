@@ -58,7 +58,7 @@ A reader checks the file on its own. Whether its ECU and buses are in the networ
 - Whatever is needed to start the ECU (an emulator, a container, a script) belongs in `command`: the reader knows nothing of it. openEaC's container build goes through its `tools/dev`, for example.
 - The command creates the pipes if they are missing.
 - The command runs as long as the ECU does: it is the emulator (or what waits for it), not a launcher that returns at once. When it exits, the ECU has stopped; when it exits before the ECU has said its hello, the ECU could not start.
-- The command's standard output and standard error are the ECU's console. Stopping the ECU sends it `SIGTERM`, then `SIGKILL` after 10 s.
+- The command's standard output and standard error are the ECU's console. Stopping the ECU sends it `SIGTERM`, a few more times while it goes on, then `SIGKILL` after 10 s. It gets no other open file of netsim.
 
 ## Starting and attaching
 
