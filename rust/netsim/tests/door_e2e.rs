@@ -3,7 +3,8 @@
 //! testbed/build/mps2-an386/apps/door/. Its door-run script starts QEMU inside
 //! openEaC's dev container (tools/dev), with the repository mounted: its step
 //! pipes appear at the same place on the host. Skipped without the
-//! build, podman, or the container image (never built from here: it is large).
+//! build, podman, or the container image (never built from here: it is large),
+//! unless NETSIM_REQUIRE_DOOR is set.
 
 #[path = "../../netsim-core/tests/common/mod.rs"]
 mod common;
@@ -76,6 +77,9 @@ fn door() -> Option<Door> {
         None
     };
     if let Some(reason) = why_not() {
+        if std::env::var_os("NETSIM_REQUIRE_DOOR").is_some_and(|v| !v.is_empty()) {
+            panic!("NETSIM_REQUIRE_DOOR is set, but {reason}");
+        }
         eprintln!("skipped: {reason}");
         return None;
     }

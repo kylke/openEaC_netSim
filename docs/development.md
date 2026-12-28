@@ -76,7 +76,7 @@ In `rust/`, by crate:
 | Needs | Found through | Without it |
 |---|---|---|
 | openEaC (its `network.star`, example networks, spec, `generator/Cargo.lock`) | `OPENEAC_DIR`; by default `../..` when this is openEaC's `tools/netsim` submodule, otherwise `../openEaC` | those tests pass with a note on stderr (Rust has no skip), unless `NETSIM_REQUIRE_OPENEAC=1`, which makes a missing openEaC an error |
-| the Door ECU, built in openEaC (`testbed/build/mps2-an386/apps/door/`), podman, and openEaC's dev container image | openEaC's `tools/dev` | the end-to-end tests do nothing; they never build the image (it is large) |
+| the Door ECU, built in openEaC (`testbed/build/mps2-an386/apps/door/`), podman, and openEaC's dev container image | openEaC's `tools/dev` | the end-to-end tests do nothing, unless `NETSIM_REQUIRE_DOOR=1`; they never build the image (it is large) |
 | SIL Kit (its library, registry and headers) and a C compiler (`cc`) | `NETSIM_SILKIT_DIR`: the `SilKit/` folder of an unpacked [release](https://github.com/vectorgrp/sil-kit/releases) | those tests pass with a note, unless `NETSIM_REQUIRE_SILKIT=1` |
 | the built front end (`gui/dist/static/`) | | its test does nothing, unless `NETSIM_REQUIRE_GUI=1` |
 
@@ -110,7 +110,7 @@ Timing depends on the machine, so the baseline records which machine it came fro
 
 ## CI
 
-`.github/workflows/tests.yml` runs on every pull request and every push to `main`, with openEaC checked out next to netsim from its public repository (without its Upstream submodules). The tests that need openEaC must run (`NETSIM_REQUIRE_OPENEAC`). The end-to-end tests do nothing: nothing builds the Door there.
+`.github/workflows/tests.yml` runs on every pull request, on every push to `main`, and every week (openEaC's `main` changes without a change here), with openEaC checked out next to netsim from its public repository (without its Upstream submodules). The tests that need openEaC must run (`NETSIM_REQUIRE_OPENEAC`). The end-to-end tests run only in the `door` job, weekly or started by hand, which builds the Door in openEaC's dev container (`NETSIM_REQUIRE_DOOR`).
 
 - **gui**: installs the front end's locked dependencies (`npm ci --ignore-scripts`, Node 24), runs its tests, and builds it (type checks first).
 - **rust**: the workspace on its oldest Rust (`rust-version`, 1.95) and on stable. It runs `cargo fmt --check`, clippy with warnings as errors, the tests (those of `netsim-silkit` against SIL Kit 5.0.9, downloaded and checked against its checksum), and checks that the benchmarks build. It also formats, lints and builds `examples/openeac-blackbox/`. On stable, it builds the front end first (so that netsim embeds it, and `the_built_front_end_is_served` must pass), and runs `compare.py floor`.
