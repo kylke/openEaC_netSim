@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The calls to the C library that std does not offer: sending a process
 //! SIGTERM (std's `Child::kill` sends SIGKILL), keeping our files from a
-//! command, and waiting until a pipe can be read or written. std links the C library on Linux already, so this
-//! needs no crate.
+//! command, and waiting until a pipe can be read or written. std links the C
+//! library on Linux already, so this needs no crate.
 
 use std::ffi::{c_int, c_long, c_short, c_uint, c_ulong};
 use std::os::unix::process::CommandExt;

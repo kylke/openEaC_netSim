@@ -157,13 +157,24 @@ fn a_command_that_is_not_there_does_not_start() {
 /// As a container does that is still starting.
 #[test]
 fn a_command_that_loses_the_first_sigterm_is_stopped_too() {
-    let script = "trap '' TERM; echo ready; sleep 0.5; trap - TERM; sleep 30";
+    let script = "trap '' TERM; echo ready; sleep 0.2; trap - TERM; exec sleep 30";
     let ecu = Ecu::new(["sh", "-c", script]).start().unwrap();
     ecu.wait_console("ready", LONG).unwrap();
     let begin = Instant::now();
     ecu.stop();
     assert!(begin.elapsed() < Duration::from_secs(5), "stopped after {:?}", begin.elapsed());
     assert_eq!(ecu.poll(), Some(-15));
+}
+
+/// It is not told so often that it never gets to its end.
+#[test]
+fn a_command_can_clean_up_when_it_is_stopped() {
+    let script = "trap 'sleep 0.3; echo cleaned; exit 0' TERM; echo ready; while :; do sleep 0.01; done";
+    let ecu = Ecu::new(["sh", "-c", script]).start().unwrap();
+    ecu.wait_console("ready", LONG).unwrap();
+    ecu.stop();
+    assert_eq!(ecu.poll(), Some(0));
+    ecu.wait_console("cleaned", LONG).unwrap();
 }
 
 /// A library may open files that a command would inherit, as SIL Kit does.

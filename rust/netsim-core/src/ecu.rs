@@ -17,6 +17,9 @@ use crate::sys::wait_ready;
 
 /// From SIGTERM to SIGKILL, when stopping.
 pub const STOP_GRACE: Duration = Duration::from_secs(10);
+/// Until SIGTERM is sent again: a container that is still starting loses it.
+/// Then twice as long each time: a shell that cleans up begins again with each.
+const TERM_AGAIN: Duration = Duration::from_millis(500);
 /// How often to look whether the console has been read.
 const CONSOLE_RETRY: Duration = Duration::from_micros(200);
 
@@ -240,7 +243,8 @@ impl Ecu {
         lock(&self.inner.console.lines).unread.clear();
     }
 
-    /// Stops its command: SIGTERM, then SIGKILL after 10 s.
+    /// Stops its command: SIGTERM, a few times if it goes on, then SIGKILL
+    /// after 10 s.
     pub fn stop(&self) {
         self.inner.stopped.store(true, Ordering::Relaxed);
         stop(&self.inner);
@@ -273,14 +277,20 @@ fn terminate(inner: &Inner) -> Option<Option<i32>> {
 fn stop(inner: &Inner) {
     let mut end = terminate(inner);
     if end.is_none() {
-        let deadline = Instant::now() + STOP_GRACE;
+        let begin = Instant::now();
+        let deadline = begin + STOP_GRACE;
+        let mut again = begin + TERM_AGAIN;
         while end.is_none() && Instant::now() < deadline {
             if let Some(input) = &inner.builder.step_input {
                 crate::step::wake(input);
             }
             std::thread::sleep(Duration::from_millis(10));
-            // again each time: a container that is still starting loses the signal
-            end = terminate(inner);
+            end = if Instant::now() < again {
+                ended(&mut lock(&inner.child))
+            } else {
+                again += again - begin;
+                terminate(inner)
+            };
         }
         if end.is_none() {
             let mut child = lock(&inner.child);

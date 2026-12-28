@@ -93,7 +93,7 @@ The Frames of all its controllers go through the same two pipes.
 - **Run as long as the ECU does.** netsim takes the command's exit as the ECU's end. A launcher that starts the emulator in the background and returns at once looks like an ECU that ended. If its command exits before the ECU has said its hello, the ECU could not start.
 - **Make the pipes if they are missing, then send a hello**, as the [step protocol](../../spec/step-protocol.md) says, within the connect timeout (30 s unless you give another).
 - **Print its console to stdout or stderr.** netsim shows both as the ECU's console.
-- **Stop on `SIGTERM`.** netsim sends `SIGTERM`, again until the command ends, then `SIGKILL` 10 s later. A wrapper (such as a container run) should pass the signal on, so that what it started stops too.
+- **Stop on `SIGTERM`.** netsim sends `SIGTERM`, a few more times while the command goes on, then `SIGKILL` 10 s later. A wrapper (such as a container run) should pass the signal on, so that what it started stops too.
 
 ## Checks
 
