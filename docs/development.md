@@ -141,11 +141,12 @@ Node 22 (22.12 or later) or 24, which CI uses. With `npm run dev`, open `http://
 
 ## The link with openEaC
 
-netsim takes three things from openEaC, and openEaC uses netsim:
+netsim takes three things from openEaC, openEaC uses netsim, and its SIL Kit Adapter has code for the same jobs:
 
 - **The network model.** Network files `load()` openEaC's `network.star`. netsim never copies it. When openEaC changes how Signals are placed, `signal_bits_is_network_stars` in `netsim-core/tests/network.rs` fails: change `codec::signal_bits` to match ([ADR 0001](../adr/0001-python-reading-network-files-by-path.md)).
 - **The step protocol.** `spec/step-protocol.md` is openEaC's, copied verbatim under a header that says so. When openEaC's changes, `spec_copy.rs` fails: copy it again under the same header, read what changed, and make netsim's side follow.
 - **The Starlark engine's version.** The `starlark` crate is at the version of openEaC's `generator/Cargo.lock`, the engine of its Config Generator. `starlark_is_at_openeacs_version` in `netsim-core/tests/network.rs` checks it.
+- **openEaC's SIL Kit Adapter** joins one ECU to SIL Kit without netsim. It has its own code for what netsim does too: SIL Kit's functions (`netsim-silkit/src/api.rs` is a copy in both), its clock, the step protocol, ECU Manifests, and starting and stopping an ECU. Whoever changes one of these here looks at the adapter in the same piece of work. openEaC's [MAINTAIN.md](https://github.com/kylke/openEaC/blob/main/MAINTAIN.md#changing-the-sil-kit-adapter-or-its-counterpart-in-netsim) says which files belong together, which differences are meant, and what a change needs.
 - **openEaC uses netsim** as its submodule `tools/netsim`, pinned at a commit, for its Black-box Tests (`testbed/blackbox/`, the same tests as `examples/openeac-blackbox/`, with its own path to `netsim-core`). What they call is an API ([The library API](design/library-api.md)). Work in a clone of this repository, never in openEaC's copy of it.
 
 ## Conventions
