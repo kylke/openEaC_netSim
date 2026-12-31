@@ -34,6 +34,11 @@ jobs:
       - name: Run Claude Code Review
         id: claude-review
         uses: anthropics/claude-code-action@v1
+        env:
+          # The review command launches agents. In the background, the session ends its
+          # turn to wait for them, which ends the run before they report: a green check,
+          # their findings lost. Without background tasks, the session waits for them.
+          CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1"
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           plugin_marketplaces: 'https://github.com/anthropics/claude-code.git'
@@ -43,3 +48,19 @@ jobs:
           # See https://github.com/anthropics/claude-code-action/blob/main/docs/usage.md
           # or https://code.claude.com/docs/en/cli-reference for available options
 
+      - name: Check that the review waited for its agents
+        run: |
+          log="$RUNNER_TEMP/claude-execution-output.json"
+          if [ ! -f "$log" ]; then
+            # The action skips a pull request that changes this workflow.
+            echo "::warning::No review ran on this pull request."
+            exit 0
+          fi
+          background=$(jq '[.[] | select(.type == "user") | .message.content | arrays | .[]
+            | select(.type == "tool_result") | .content
+            | if type == "array" then .[].text? else . end
+            | strings | select(startswith("Async agent launched"))] | length' "$log")
+          if [ "$background" -ne 0 ]; then
+            echo "::error::The review started $background agents in the background: it may have ended before they reported."
+            exit 1
+          fi
